@@ -1,0 +1,7 @@
+// PROTOTYPE (ADR 0013), open question 1: members of `ttp` may start and stop
+// a session without a password.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.onyks.ttp.session" && subject.isInGroup("ttp")) {
+        return polkit.Result.YES;
+    }
+});

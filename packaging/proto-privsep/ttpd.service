@@ -1,0 +1,15 @@
+# PROTOTYPE (ADR 0013). Started on demand by D-Bus activation; no idle daemon.
+[Unit]
+Description=TTP privileged service (prototype)
+
+[Service]
+Type=dbus
+BusName=org.onyks.TTP1
+ExecStart=@PYTHON@ -m ttp.ttpd
+NoNewPrivileges=yes
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

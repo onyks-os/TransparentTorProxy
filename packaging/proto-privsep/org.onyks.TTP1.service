@@ -1,0 +1,6 @@
+# PROTOTYPE (ADR 0013): D-Bus activation hands the name to systemd.
+[D-BUS Service]
+Name=org.onyks.TTP1
+Exec=/bin/false
+User=root
+SystemdService=ttpd.service

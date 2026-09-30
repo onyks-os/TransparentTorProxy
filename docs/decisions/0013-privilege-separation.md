@@ -173,10 +173,43 @@ for no benefit at TTP's call rate.
 
 ## Prototype
 
-See `proto/privsep-daemon`: a `ttpd` exposing `Status()`, `ApplyRuleset(a{sv})`
-and `DestroyRuleset()` over jeepney, with its D-Bus policy and polkit action,
-exercised in a Fedora 44 VM by an unprivileged user through `busctl`. Findings
-are recorded there and summarised here once the discussion starts.
+Branch `proto/privsep-daemon` (local, unmerged): `ttp/ttpd.py` (~110 lines of
+code, jeepney) exposing `Status()`, `ApplyRuleset(a{sv})` and `DestroyRuleset()`,
+plus four installed files - a D-Bus policy, an activation file, a `Type=dbus`
+unit and a polkit action - and a polkit rule for a `ttp` group. Exercised on
+2026-09-30 in a Fedora 44 VM, SELinux enforcing, by unprivileged users through
+`busctl`:
+
+| Scenario | Result |
+| :------- | :----- |
+| `Status()` by any user, service not running | D-Bus starts `ttpd`, which answers (`ruleset_loaded: false`) |
+| `ApplyRuleset` by a user outside the `ttp` group, no auth agent | `Access denied`; no table loaded |
+| `ApplyRuleset` by a member of `ttp` | `inet ttp` loaded; `Status()` then reports it |
+| `tor_user=root`, port 80, a non-existent user, a wrongly typed value | each refused with a specific error, before any privileged action |
+| `DestroyRuleset` by a member | table removed |
+| An undeclared method (`RunShell`) | refused |
+| polkit not running | refused with a distinct error (fail closed) |
+| SELinux AVC denials during all of the above | none |
+
+What it found, which a design document alone would not have:
+
+1. **jeepney's `send_and_get_reply` discards every other incoming message**
+   while it waits. Asking polkit on the serving connection, or waiting for the
+   `RequestName` reply, silently dropped the call that caused the activation
+   (the first caller timed out). The service needs a separate connection for
+   polkit and must queue what arrives during start-up.
+2. **jeepney does not write the serial it assigns back into the message**, so a
+   reply cannot be matched by `message.header.serial`; the serial must be taken
+   from the connection explicitly.
+3. **polkit is not installed on Fedora's cloud image.** It must become a declared
+   dependency of the packages, and the service must refuse, not allow, when it is
+   absent - which the prototype does.
+4. **Authorization by group works with a stock polkit JavaScript rule**
+   (open question 1), without touching sudoers.
+
+Not measured yet: an interactive authentication agent (`auth_admin_keep` with a
+desktop prompt), Debian and Ubuntu (package names, polkit versions), and the
+watchdog signal. None of these changes the recommendation.
 
 ## References
 
