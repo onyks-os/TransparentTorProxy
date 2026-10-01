@@ -114,9 +114,8 @@ What moves where:
 
 *For:*
 
-* Authorization becomes per action and per user (a `ttp` group allowed to start
-  and stop without a password, admins for bypass), instead of all-or-nothing
-  `sudo`.
+* Authorization becomes per action (credentials kept for a few minutes for a
+  session, asked every time for bypass), instead of all-or-nothing `sudo`.
 * No argv or environment from the caller ever reaches the root process; D-Bus
   marshals typed values and tells the service who the caller is.
 * The watchdog's killswitch becomes a bus signal: a per-user agent can finally
@@ -161,17 +160,17 @@ for no benefit at TTP's call rate.
 ## Decisions taken (2026-09-30 / 2026-10-01)
 
 1. **Option C** - a D-Bus system service with polkit - is accepted as the direction.
-2. **Authorization:** administrator authentication by default (`auth_admin_keep`).
-   Packages create an empty `ttp` group; an administrator who wants password-less
-   start/stop for a user adds that user to it, and a shipped polkit rule grants
-   `org.onyks.ttp.session` (start, stop, restart, refresh) to members. `bypass` is
-   never covered by the group.
+2. **Authorization:** administrator authentication, kept for a few minutes
+   (`auth_admin_keep`) for start, stop, restart and refresh; `auth_admin` every
+   time for bypass. No `ttp` group and no rule that skips authentication: being
+   able to stop TTP is being able to turn its protection off, and a group would
+   hand that to every process its members run.
 3. **Lifetime:** D-Bus activation, exiting when idle. Session state stays in the
    lock file and the killswitch stays with the watchdog, so no root process has
    to outlive a call.
-4. **`ttp bypass`:** stays a root CLI command for now; the alternatives (a user
-   slice exempted by TTP, or the service moving a caller-owned process into the
-   root-owned slice) are to be studied before deciding.
+4. **`ttp bypass`:** `Bypass(h pidfd)` - the service, after `auth_admin`, has
+   systemd move a process the caller owns into a root-owned exempt slice (see
+   the measurements below). It never executes a command for the caller.
 5. **GUI:** a separate repository, as a client of the service.
 6. **Notifications:** v0.5.0, through the service's `KillswitchEngaged` signal.
 7. **CVE** requested for GHSA-wc5v-93m5-3vc6.
@@ -245,7 +244,9 @@ What it found, which a design document alone would not have:
    dependency of the packages, and the service must refuse, not allow, when it is
    absent - which the prototype does.
 4. **Authorization by group works with a stock polkit JavaScript rule**
-   (open question 1), without touching sudoers.
+   (open question 1), without touching sudoers. Decision 2 then dropped the
+   group, and the rule with it; the prototype's other results do not depend on
+   it.
 
 Not measured yet: an interactive authentication agent (`auth_admin_keep` with a
 desktop prompt), Debian and Ubuntu (package names, polkit versions), and the
