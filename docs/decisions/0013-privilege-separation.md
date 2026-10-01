@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 ## Status
 
-**Proposed** — for discussion. Nothing here is implemented on `main`. A minimal
+**Proposed** — direction agreed (see *Decisions taken*); not implemented on `main`. Nothing here is implemented on `main`. A minimal
 prototype of the recommended option lives on the unmerged branch
 `proto/privsep-daemon` to measure feasibility; its findings are in *Prototype*.
 
@@ -158,18 +158,23 @@ Library: **jeepney** — pure Python, no dependencies, packaged on every target
 alternative, dbus-fast, is faster but ships compiled code into a root process
 for no benefit at TTP's call rate.
 
-## Open questions for the discussion
+## Decisions taken (2026-09-30 / 2026-10-01)
 
-1. Who may start a session without a password: nobody (`auth_admin_keep`), or a
-   `ttp` group that packages create?
-2. Is D-Bus activation acceptable, or should `ttpd` run for the life of a
-   session only (started by `Start`, exiting at `Stop`)? They differ in who tears
-   down after a crash.
-3. Does `ttp bypass` belong in the service at all, or stay a root-only CLI
-   command? It runs arbitrary argv, which is exactly what polkit rules are bad at
-   describing.
-4. The Flatpak GUI: in scope for this project, or an example client in a
-   separate repository?
+1. **Option C** - a D-Bus system service with polkit - is accepted as the direction.
+2. **Authorization:** administrator authentication by default (`auth_admin_keep`).
+   Packages create an empty `ttp` group; an administrator who wants password-less
+   start/stop for a user adds that user to it, and a shipped polkit rule grants
+   `org.onyks.ttp.session` (start, stop, restart, refresh) to members. `bypass` is
+   never covered by the group.
+3. **Lifetime:** D-Bus activation, exiting when idle. Session state stays in the
+   lock file and the killswitch stays with the watchdog, so no root process has
+   to outlive a call.
+4. **`ttp bypass`:** stays a root CLI command for now; the alternatives (a user
+   slice exempted by TTP, or the service moving a caller-owned process into the
+   root-owned slice) are to be studied before deciding.
+5. **GUI:** a separate repository, as a client of the service.
+6. **Notifications:** v0.5.0, through the service's `KillswitchEngaged` signal.
+7. **CVE** requested for GHSA-wc5v-93m5-3vc6.
 
 ## Prototype
 
