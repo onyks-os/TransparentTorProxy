@@ -176,6 +176,41 @@ for no benefit at TTP's call rate.
 6. **Notifications:** v0.5.0, through the service's `KillswitchEngaged` signal.
 7. **CVE** requested for GHSA-wc5v-93m5-3vc6.
 
+## `ttp bypass` without root: measurements (Fedora 44, kernel 6.19, nftables 1.1.6, systemd 259)
+
+An nftables `socket cgroupv2` rule can exempt a cgroup instead of a uid. What
+was measured, in a VM:
+
+| Question | Result |
+| :--- | :--- |
+| Can the rule name a cgroup that does not exist yet? | No: `cgroupv2 path fails: No such file or directory`. The path is resolved when the rule is loaded. |
+| What does the rule hold? | The cgroup's numeric id. After `rmdir` the listing shows `level 1 6581` instead of the path. |
+| The cgroup is deleted and recreated with the same path | New id; the loaded rule no longer matches it (fails closed: the bypass stops, nothing leaks). Reloading the rule matches again. The listing changes, so the watchdog's fingerprint would also trip. |
+| Can a user move their own process inside their delegated subtree? | Yes. A process under `user@1000.service/app.slice/` (where desktop applications run) was moved by its own user to a new cgroup in that subtree. |
+| ...from a login session (`session-N.scope`)? | No (`Permission denied`): the common ancestor `user-1000.slice` is root's. |
+| Can a user enter a root-owned top-level slice? | No (`Permission denied`). |
+| Can root move a user's process into it, and can the user move it back out? | Yes; no (`Permission denied`). Its children inherit the cgroup. |
+| systemd `StartTransientUnit` with `PIDFDs` + `Slice=ttpbypass.slice` on a running user process | Accepted; the process (still uid 1000) is in `/ttpbypass.slice/ttp-bypass-<pid>.scope` and its traffic matches the rule; no other user process can join the scope. |
+| Does the slice survive its last scope? | Yes: an explicitly started slice stays active with the same cgroup id. |
+| Slice naming | A `-` in a slice name means nesting: `ttp-bypass.slice` is created as `ttp.slice/ttp-bypass.slice`. |
+
+Consequences:
+
+- **An exempt cgroup inside the user's own subtree is self-service bypass.**
+  Any process of that user - malware included - can move itself there without
+  asking anyone. That option (the "user slice") is rejected.
+- **A root-owned slice, filled by the service, holds.** `ttpd` would expose
+  `Bypass(h pidfd)`: the caller passes a pidfd of a process it owns, polkit
+  requires `auth_admin`, the service checks the pidfd's owner and hands the same
+  pidfd to systemd (`StartTransientUnit`, `PIDFDs`), so there is no PID-reuse
+  race. The service never executes anything; the process already runs as the
+  user. The client side of `ttp bypass <cmd>` starts the command stopped (or
+  blocked on a pipe), gets it moved, then lets it run.
+- `PIDFDs` for scopes needs systemd 255 or later (NEWS, "CHANGES WITH 255";
+  Ubuntu 24.04 ships 255, Debian 13 and Fedora are newer, so all targets have
+  it); the slice must be started before the ruleset is loaded and kept for the
+  whole session.
+
 ## Prototype
 
 Branch `proto/privsep-daemon` (local, unmerged): `ttp/ttpd.py` (~110 lines of
