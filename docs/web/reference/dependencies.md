@@ -114,4 +114,6 @@ CI installs every package in a clean container before a release is signed
     ```
 
     `transitions` is only in the AUR, so the PKGBUILD bundles it the same way as the
-    .rpm, from a wheel pinned by SHA-256.
+    .rpm, from a wheel pinned by SHA-256. The community
+    [AUR package](https://aur.archlinux.org/packages/transparent-tor-proxy) does
+    not bundle it: it depends on the AUR package `python-transitions` instead.

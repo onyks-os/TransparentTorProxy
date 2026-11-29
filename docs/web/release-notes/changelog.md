@@ -70,6 +70,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- Arch Linux users can install TTP from the
+  [AUR](https://aur.archlinux.org/packages/transparent-tor-proxy) with
+  `yay -S transparent-tor-proxy`, thanks to Rafael Dominiquini, who packaged it
+  and maintains the package. The README and the quickstart list it next to
+  building `packaging/PKGBUILD`, as a community package to review before
+  installing.
+
 - [Startup phases and their failure
   contract](https://onyks-os.github.io/ttp/explanation/startup/) states what
   each phase of `ttp start` changes, where the first barrier falls and what a
