@@ -44,6 +44,19 @@ then install it:
     sudo dnf --setopt=localpkg_gpgcheck=1 install ./transparent-tor-proxy-*.fc45.noarch.rpm
     ```
 
+=== "Arch Linux (AUR)"
+
+    Thanks to Rafael Dominiquini, TTP is packaged in the
+    [AUR](https://aur.archlinux.org/packages/transparent-tor-proxy). Install it
+    with an AUR helper such as `yay`:
+
+    ```bash
+    yay -S transparent-tor-proxy
+    ```
+
+    The package is maintained by the community, not built by this project. As
+    with any AUR package, read its PKGBUILD before installing.
+
 === "Arch Linux (from the repository)"
 
     ```bash
