@@ -33,7 +33,7 @@ also checks before stopping the existing session; a refusal leaves that session
 in place. This is a configuration refusal, not a session with degraded DNS.
 
 The check covers all current interfaces because DNS redirection is system-wide,
-including when `--interface` names just one interface. It is an initial preflight,
+whatever `--interface` records. It is an initial preflight,
 not continuous monitoring of interfaces or policies added after session startup.
 Explicit `no` and `allow-downgrade` settings are left unchanged; neither requires
 validation unconditionally.

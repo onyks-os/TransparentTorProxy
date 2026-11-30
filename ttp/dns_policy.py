@@ -97,7 +97,7 @@ def check_dnssec_policy() -> None:
     """Reject explicit DNSSEC=yes on any current non-loopback interface.
 
     No per-link setting is changed. Checking all links matters because TTP's
-    DNS redirection is system-wide, including when --interface selects one link.
+    DNS redirection is system-wide; --interface only labels the session.
     A policy that cannot be inspected is an error, not permission to override it.
     """
     if not dns_resolved.is_resolved_active(strict=True):

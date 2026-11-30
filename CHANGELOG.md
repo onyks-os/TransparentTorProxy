@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With no default route, as on an IPv6-only host, `ttp start` recorded the
+  interface `eth0` in the session and printed "DNS set via overlay on interface
+  eth0", even where no `eth0` exists. The interface is only a label: the DNS
+  overlay and the rules are system-wide. It is now recorded as unknown, and
+  `--interface` says it is for diagnostics only. Unused code went with it:
+  `apply_dns`'s `interface` parameter, and the watchdog's `is_interface_online`
+  and `has_default_route`, which nothing called (#194).
 - The `.deb`, `.rpm` and PKGBUILD did not depend on polkit. Each creates the
   `ttp-watchdog` account, so the watchdog runs as that account and restarts a
   stopped or crashed Tor through polkit (`50-ttp-watchdog.rules`), and only

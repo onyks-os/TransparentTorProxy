@@ -53,7 +53,7 @@ Most commands require root privileges (`sudo`). Exceptions are noted in the tabl
 
 | Option                | Type  | Default     | Description                                                                                   |
 | :-------------------- | :---- | :---------- | :-------------------------------------------------------------------------------------------- |
-| `--interface`, `-i`   | `str` | Auto-detect | Network interface for DNS overlay (e.g. `eth0`, `wlan0`).                                     |
+| `--interface`, `-i`   | `str` | Auto-detect | Interface recorded in the session for diagnostics only; TTP applies to every interface.        |
 | `--bootstrap-timeout` | `int` | `180`       | Seconds to wait for Tor to reach 100% bootstrap before aborting.                              |
 | `--transport-port`, `-t` | `int` | `9041`   | Tor TransPort.                                                                                |
 | `--dns-port`, `-d`    | `int` | `9054`      | Tor DNSPort.                                                                                  |

@@ -25,8 +25,12 @@ RESOLV_CONF = Path("/etc/resolv.conf")
 RUNTIME_RESOLV = Path("/run/ttp/resolv.conf")
 
 
-def detect_active_interface() -> str:
-    """Detect the primary network interface using 'ip route'."""
+def detect_active_interface() -> str | None:
+    """The interface of the default route, or None when there is none.
+
+    Only recorded in the session, for diagnostics: TTP's DNS overlay and rules
+    are system-wide and configure no particular interface.
+    """
     try:
         result = subprocess.run(
             [resolve("ip"), "route", "show", "default"],
@@ -39,9 +43,9 @@ def detect_active_interface() -> str:
         parts = result.stdout.split()
         if "dev" in parts:
             return parts[parts.index("dev") + 1]
-    except (subprocess.CalledProcessError, IndexError):
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, IndexError):
         pass
-    return "eth0"  # Sane fallback if detection fails
+    return None
 
 
 def _is_ttp_mount(target: str) -> bool:
@@ -106,7 +110,7 @@ def _assert_is(path: Path, expected: os.stat_result) -> None:
         raise DNSError(f"{path} is no longer a private regular file; refusing to use it.")
 
 
-def apply_dns(interface: str, disable_ipv6: bool = False, dns_port: int = 9054) -> dict[str, Any]:
+def apply_dns(disable_ipv6: bool = False, dns_port: int = 9054) -> dict[str, Any]:
     """Apply Tor DNS settings using a Kernel-level overlay (mount --bind).
 
     If systemd-resolved is active, also writes a volatile drop-in configuration

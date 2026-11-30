@@ -39,7 +39,7 @@ def test_overlay_inode_is_public_but_runtime_state_stays_private(tmp_path, monke
             patch.object(dns_resolved, "apply_resolved", return_value=False),
             patch.object(dns.subprocess, "run", side_effect=mount),
         ):
-            dns.apply_dns("wlo1")
+            dns.apply_dns()
         assert os.umask(mask) == mask  # Runtime must not change the process-wide mask.
     finally:
         os.umask(old_mask)

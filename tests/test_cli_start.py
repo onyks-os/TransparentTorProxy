@@ -268,9 +268,31 @@ def test_start_with_interface_flag(
     """start --interface wlan0 -> uses wlan0 instead of auto-detect."""
     result = runner.invoke(app, ["start", "--interface", "wlan0"])
     assert result.exit_code == 0, result.output
-    assert mock_apply_dns.call_args.args[0] == "wlan0"
+    assert mock_apply_dns.call_args.args == ()
     assert mock_apply_dns.call_args.kwargs["dns_port"] == 9054
     assert mock_write.call_args.kwargs["interface"] == "wlan0"
+
+
+@patch("ttp.dns.detect_active_interface", return_value=None)
+@patch("ttp.dns.apply_dns", return_value={})
+@patch("ttp.firewall.runner._run_nft_string")
+@patch("ttp.firewall.runner._run_nft")
+@patch("ttp.firewall.runner.pwd.getpwnam", return_value=types.SimpleNamespace(pw_uid=110))
+@patch("ttp.state.write_lock")
+def test_start_without_a_default_route_records_no_interface(
+    mock_write,
+    mock_pwd,
+    mock_run_nft,
+    mock_nft_str,
+    mock_apply_dns,
+    mock_detect,
+    mock_base_start,
+):
+    """No default route: the session records no interface instead of a guess (#194)."""
+    result = runner.invoke(app, ["start"])
+    assert result.exit_code == 0, result.output
+    assert mock_write.call_args.kwargs["interface"] is None
+    assert "eth0" not in result.output
 
 
 # health check warning
