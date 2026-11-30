@@ -148,9 +148,9 @@ def _from_opening(packets: list, seen: list, opening: str) -> list:
 
     The streams start after that beacon is on the wire, so nothing before it
     is one of their attempts. Earlier phases' traffic is in the same capture,
-    and NSE (2.6.0) matches a request by source port alone, even when the
-    packet carries another stream's probe ID: a reused ephemeral port would
-    otherwise read an earlier cleartext phase as a leak. Without the beacon
+    and NSE matches a TCP SYN, which carries no probe ID, by source port
+    alone: a reused port would otherwise read an earlier cleartext phase as a
+    leak. (Without a clock map, 2.7.0's ClockMap.not_before does not apply.) Without the beacon
     in the capture nothing is dropped; the absences are unvouched then anyway.
     """
     start = next((sighting.seen_at for sighting in seen if sighting.token == opening), None)

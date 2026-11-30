@@ -69,9 +69,12 @@ nse = [
     # readiness gave no reason. Before 2.6.0, nothing NSE could read judged a
     # phase inside a VM: no portable stream, no report for a pcap QEMU wrote, no
     # beacon carrying the guest's clocks (scripts/vm/lifecycle/observer.py).
+    # Before 2.7.0, a reused source port matched a packet carrying another
+    # probe's ID, a stream its machine ended was never judged, and a pcap was
+    # read whole into memory (the chaos sweep's full-frame captures).
     # The upper bound is a real bound: 2.0.0 already rewrote
     # run_test_pipeline's signature once.
-    "network-sandbox-engine>=2.6.0,<3",
+    "network-sandbox-engine>=2.7.0,<3",
     "pyroute2",
 ]
 

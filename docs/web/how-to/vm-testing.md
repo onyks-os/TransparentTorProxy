@@ -90,7 +90,7 @@ For full kernel-level, DNS mount, and `systemd` integration testing, use the pro
 `scripts/vm/lifecycle/run.sh` takes a TTP session through shutdown, reboot and
 suspend/resume onto a new network, and judges each from a packet capture QEMU writes
 outside the guest. It needs KVM, `qemu-system-x86_64`, `genisoimage`, `curl` and a
-host Python with `network-sandbox-engine>=2.6.0` (`NSE_PYTHON`, default `python3`),
+host Python with `network-sandbox-engine>=2.7.0` (`NSE_PYTHON`, default `python3`),
 and no root:
 
 ```bash
