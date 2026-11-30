@@ -25,8 +25,9 @@ import sys
 import urllib.error
 import urllib.request
 
-#: The only URLs this probe fetches. Mirrors ttp.tor_control.VERIFY_ENDPOINTS;
-#: tests/test_netprobe.py keeps them equal.
+#: The only URLs this probe fetches, by priority: the Tor Project's API is
+#: authoritative (it returns IsTor); the others are IP reflectors that can
+#: report an address, never assert Tor routing.
 ENDPOINTS = (
     "https://check.torproject.org/api/ip",
     "https://api.ipify.org?format=json",

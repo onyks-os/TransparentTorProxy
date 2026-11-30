@@ -31,14 +31,6 @@ _PREFIX = "[bold cyan]\\[TTP][/bold cyan]"
 _LOG_PATH = Path("/run/ttp/ttp.log")
 logger = logging.getLogger("ttp")
 
-# Exit code for "the session was established, but Tor could not be verified".
-#
-# Failed verification alone does not prove that Tor carries no traffic or that
-# isolation was verified. Code 1 is a generic failure (including preflight),
-# while Click reserves 2 for usage errors. The broader degraded-state contract
-# remains pending; see docs/interfaces.md and the 0.5.0 roadmap.
-EXIT_UNVERIFIED = 3
-
 # Refused before network changes: an explicit per-link DNSSEC requirement.
 EXIT_DNSSEC_CONFLICT = 4
 

@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 
 from ttp.cli import app
 from ttp.commands import lifecycle
-from ttp.commands._common import EXIT_UNVERIFIED
+from ttp.evidence import ExitCode
 
 runner = CliRunner()
 
@@ -257,7 +257,7 @@ def test_restart_active_session(mock_read, mock_stop, mock_sleep, mock_start):
     assert kwargs["no_ipv6"] is False
 
 
-@patch("ttp.commands.stop_restart.start_command", side_effect=typer.Exit(code=EXIT_UNVERIFIED))
+@patch("ttp.commands.stop_restart.start_command", side_effect=typer.Exit(code=ExitCode.UNVERIFIED))
 @patch("time.sleep")
 @patch("ttp.commands.stop_restart._do_stop")
 @patch("ttp.state.read_lock", return_value={"pid": 1234})
@@ -272,7 +272,7 @@ def test_restart_propagates_the_unverified_exit_code(mock_read, mock_stop, mock_
     code has to survive the wrapper rather than collapsing into 0 or 1.
     """
     result = runner.invoke(app, ["restart"])
-    assert result.exit_code == EXIT_UNVERIFIED
+    assert result.exit_code == ExitCode.UNVERIFIED
     assert mock_stop.call_count == 1
 
 

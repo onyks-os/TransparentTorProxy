@@ -17,7 +17,7 @@ import urllib.request
 
 import pytest
 
-# The production verifier, `ttp.tor_control.verify_tor`, makes five attempts
+# The production verifier, `ttp.probe.verify_session`, makes five attempts
 # across several endpoints with a three-second backoff. These tests used to make
 # a single request to a single endpoint, which left them strictly less resilient
 # than the code they exist to verify: one TLS handshake dropped by an exit node
@@ -26,7 +26,7 @@ import pytest
 # on `check.torproject.org`, on a commit whose identical tree had passed the same
 # job eleven minutes earlier.
 #
-# The retry budget below deliberately mirrors verify_tor's. The endpoint list does
+# The retry budget below deliberately mirrors verify_session's. The endpoint list does
 # not: a leak test must not ask the code under test whether the code under test
 # works.
 _ATTEMPTS = 5

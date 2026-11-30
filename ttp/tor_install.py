@@ -172,7 +172,6 @@ def _assert_is_tor_system_account(tor_user: str) -> None:
 def ensure_tor_ready(
     transport_port: int = 9041,
     dns_port: int = 9054,
-    block_doh: bool = True,
     use_bridges: bool = False,
     bridges: Optional[list[str]] = None,
     disable_ipv6: bool = False,
@@ -186,7 +185,6 @@ def ensure_tor_ready(
     Args:
         transport_port: Local TCP port for Tor TransPort redirection.
         dns_port: Local UDP/TCP port for Tor DNSPort redirection.
-        block_doh: If True, blocks known DoH resolvers in firewall and torrc.
         use_bridges: If True, enables Pluggable Transport bridges.
         bridges: Optional list of bridge configuration strings.
         disable_ipv6: If True, forces IPv6 client routing off.
@@ -238,7 +236,6 @@ def ensure_tor_ready(
         tor_user,
         transport_port=transport_port,
         dns_port=dns_port,
-        block_doh=block_doh,
         use_bridges=use_bridges,
         bridges=bridges,
         disable_ipv6=disable_ipv6,

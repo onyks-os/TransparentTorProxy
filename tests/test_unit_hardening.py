@@ -94,7 +94,6 @@ def test_the_torrc_no_longer_asks_tor_to_switch_user():
         tor_user="debian-tor",
         transport_port=9041,
         dns_port=9054,
-        block_doh=False,
         use_bridges=False,
         bridges=None,
         ipv6_avail=False,

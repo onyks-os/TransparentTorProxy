@@ -190,7 +190,6 @@ def test_a_missing_transport_binary_is_named_by_its_standard_path():
             tor_user="toranon",
             transport_port=9041,
             dns_port=9054,
-            block_doh=False,
             use_bridges=True,
             bridges=["obfs4 192.0.2.1:443 AAAA cert=x iat-mode=0"],
             ipv6_avail=False,

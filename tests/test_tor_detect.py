@@ -215,8 +215,8 @@ def test_detect_tor_user_custom_passwd(mock_run):
     mock_run.return_value = MagicMock(returncode=1)  # ps fails
     with patch("ttp.tor_detect.Path.read_text") as mock_read:
         mock_read.return_value = "my-custom-tor:x:110:110::/var/lib/tor:/bin/false\n"
-        # Since 'my-custom-tor' is not in _KNOWN_USERS, it fallbacks to 'tor'
-        # Unless we update _KNOWN_USERS or improve detection.
+        # Since 'my-custom-tor' is not in TOR_ACCOUNTS, it fallbacks to 'tor'
+        # Unless we update TOR_ACCOUNTS or improve detection.
         assert _detect_tor_user() == "tor"
 
 

@@ -31,6 +31,9 @@ from ttp.paths import resolve, resolve_optional
 # Volatile runtime config path
 TORRC_PATH = Path("/run/tor/ttp/torrc")
 
+#: The Tor account's name on the distributions TTP supports, in lookup order.
+TOR_ACCOUNTS = ("debian-tor", "toranon", "tor", "_tor")
+
 
 def _check_installed() -> bool:
     """Return ``True`` if a trusted ``tor`` binary is installed.
@@ -163,10 +166,9 @@ def _detect_tor_user() -> str:
             pass
 
     # 2. Static fallback - known distro usernames.
-    _KNOWN_USERS = ("debian-tor", "toranon", "tor", "_tor")
     try:
         passwd = Path("/etc/passwd").read_text(encoding="utf-8")
-        for user in _KNOWN_USERS:
+        for user in TOR_ACCOUNTS:
             if re.search(rf"^{user}:", passwd, re.MULTILINE):
                 return user
     except OSError:

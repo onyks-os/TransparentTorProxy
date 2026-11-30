@@ -317,7 +317,7 @@ def start_command(
         if vpn_policy is not None:
             kwargs_fw["vpn"] = vpn_policy.snapshot()
 
-        firewall.apply_rules(
+        tor_uid_val = firewall.apply_rules(
             tor_user=tor_user,
             transport_port=transport_port,
             dns_port=dns_port,
@@ -358,12 +358,6 @@ def start_command(
 
     # --- Step 4: Write lock file ---
     try:
-        tor_uid_val: int | None = None
-        try:
-            tor_uid_val = int(tor_user) if tor_user.isdigit() else pwd.getpwnam(tor_user).pw_uid
-        except Exception:
-            pass
-
         kwargs_lock: dict = {}
         if users:
             kwargs_lock["bypass_users"] = users

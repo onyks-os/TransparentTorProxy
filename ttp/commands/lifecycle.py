@@ -21,6 +21,7 @@ from ttp.commands._common import (
 )
 from ttp.exceptions import FirewallError
 from ttp.paths import resolve_optional
+from ttp.tor_detect import TOR_ACCOUNTS
 
 
 def close_redirected_or_retain(lock: dict | None) -> None:
@@ -94,7 +95,7 @@ def do_stop() -> None:
         transport_port = lock.get("transport_port", 9041)
         tor_uid = get_uid_from_port(transport_port)
         if tor_uid is None:
-            for fallback_user in ("tor", "debian-tor"):
+            for fallback_user in TOR_ACCOUNTS:
                 try:
                     tor_uid = pwd.getpwnam(fallback_user).pw_uid
                     break

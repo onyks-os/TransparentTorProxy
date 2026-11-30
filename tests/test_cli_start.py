@@ -24,10 +24,10 @@ from typer.testing import CliRunner
 
 from ttp import state
 from ttp.cli import app
-from ttp.commands._common import EXIT_UNVERIFIED
-from ttp.evidence import Verification, VerificationState
+from ttp.evidence import ExitCode, Verification, VerificationState
 from ttp.exceptions import DNSError, FirewallError, StateError, TorError
 from ttp.runtime_records import RecordStore
+from ttp.tor_detect import TOR_ACCOUNTS
 
 runner = CliRunner()
 
@@ -177,7 +177,7 @@ def test_required_vpn_is_frozen_and_guard_precedes_tor(mock_base_start, monkeypa
         patch("ttp.vpn.inspect_profile", side_effect=[profile, None if condition == "changed" else profile]),
         patch("ttp.vpn_guard.retained", return_value=condition == "retained"),
         patch("ttp.vpn_guard.install", side_effect=lambda *a: events.append("guard-verified")),
-        patch("ttp.firewall.apply_rules") as rules,
+        patch("ttp.firewall.apply_rules", return_value=100) as rules,
         patch("ttp.state.write_lock") as lock,
         patch("ttp.watchdog.start_watchdog"),
     ):
@@ -294,7 +294,7 @@ def test_start_tor_verification_fails(
     `ttp restart && ...` walk onto a blocked network believing it had succeeded.
     """
     result = runner.invoke(app, ["start"])
-    assert result.exit_code == EXIT_UNVERIFIED
+    assert result.exit_code == ExitCode.UNVERIFIED
     assert "Tor Verification Inconclusive" in result.output
     assert "does not prove" in result.output
     assert "held fail-closed" not in result.output
@@ -329,7 +329,7 @@ def test_start_unverified_still_starts_the_watchdog(
     as verification failed would have silently dropped `--watchdog`.
     """
     result = runner.invoke(app, ["start", "--watchdog"])
-    assert result.exit_code == EXIT_UNVERIFIED
+    assert result.exit_code == ExitCode.UNVERIFIED
     assert mock_watchdog.call_count == 1
 
 
@@ -353,7 +353,7 @@ def test_start_tor_unit_failure_leaves_the_host_in_cleartext(
     """
     result = runner.invoke(app, ["start"])
     assert result.exit_code == 1
-    assert result.exit_code != EXIT_UNVERIFIED
+    assert result.exit_code != ExitCode.UNVERIFIED
     assert mock_nft_str.call_count == 0
     assert mock_write.call_count == 0
 
@@ -415,7 +415,7 @@ def test_start_rolls_back_a_firewall_failure(
     result = runner.invoke(app, ["start"])
 
     assert result.exit_code == 1
-    assert result.exit_code != EXIT_UNVERIFIED
+    assert result.exit_code != ExitCode.UNVERIFIED
     assert "Firewall Setup Failed" in result.output
 
     assert mock_stop_tor.call_count == 1
@@ -592,35 +592,14 @@ def test_start_rollback_never_stops_a_tor_it_does_not_own(
 # ---------------------------------------------------------------------------
 
 
-@patch("ttp.firewall.apply_rules")
-@patch("pwd.getpwnam", side_effect=KeyError("no such user"))
+@patch("ttp.firewall.apply_rules", return_value=4242)
 @patch("ttp.state.write_lock")
-def test_start_records_an_unresolvable_tor_user_as_a_null_uid(
-    mock_write,
-    mock_pwnam,
-    mock_apply_rules,
-    mock_base_start,
-):
-    """An unresolvable Tor user is swallowed, and the lock says so explicitly.
-
-    `start` wraps the UID lookup in a bare `except Exception: pass`, so a Tor
-    user that does not resolve does not stop the session - it writes
-    `tor_uid: None` into the lock instead. That is not a dead end: `do_stop()`
-    treats a missing `tor_uid` as "work it out yourself" and falls back to
-    `get_uid_from_port(transport_port)`, then to `pwd.getpwnam` on "tor" and
-    "debian-tor" in turn (`ttp/commands/lifecycle.py:42-52`).
-
-    That fallback chain is reachable *only* through this `pass`, which means it
-    was reachable only through an uncovered line. Pinning the null here is what
-    makes the chain's own tests meaningful: if this silently started writing a
-    real UID, or crashing, the fallback would become unreachable code that
-    still has tests.
-    """
+def test_start_records_the_uid_the_firewall_exempted(mock_write, mock_apply_rules, mock_base_start):
+    """The lock's tor_uid is the one the table exempts, resolved once by apply_rules."""
     result = runner.invoke(app, ["start"])
 
     assert result.exit_code == 0, result.output
-    assert mock_write.call_count == 1
-    assert mock_write.call_args.kwargs["tor_uid"] is None
+    assert mock_write.call_args.kwargs["tor_uid"] == 4242
 
 
 @patch("ttp.watchdog.start_watchdog", side_effect=RuntimeError("fork failed"))
@@ -1052,7 +1031,7 @@ def test_start_external_daemon_happy_path_fallback_user(
     assert result.exit_code == 0, result.output
     assert "Tor daemon detected operating under UID: 110" in result.output
 
-    mock_pwnam.assert_any_call("tor")
+    mock_pwnam.assert_any_call(TOR_ACCOUNTS[0])
 
 
 @patch("ttp.commands.start._is_port_listening_tcp", return_value=True)

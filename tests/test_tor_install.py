@@ -125,7 +125,6 @@ def test_start_tor_service(mock_generate, mock_write_unit, mock_label, mock_run)
         "tor",
         transport_port=9041,
         dns_port=9054,
-        block_doh=True,
         use_bridges=False,
         bridges=None,
         disable_ipv6=False,
@@ -151,7 +150,7 @@ def test_start_tor_service(mock_generate, mock_write_unit, mock_label, mock_run)
 @patch("ttp.tor_config.shutil.chown")
 @patch("ttp.tor_config.os.chmod")
 def test_generate_torrc_doh_mitigation(mock_chmod, mock_chown, mock_makedirs, tmp_path: Path):
-    """generate_torrc writes MapAddress use-application-dns.net 0.0.0.0 if block_doh is True."""
+    """generate_torrc maps the DoH canary and resolvers to 0.0.0.0."""
     runtime_dir = tmp_path / "run/tor"
     cache_dir = tmp_path / "lib/cache"
     torrc_path = runtime_dir / "torrc"
@@ -160,18 +159,12 @@ def test_generate_torrc_doh_mitigation(mock_chmod, mock_chown, mock_makedirs, tm
         patch.object(tor_config, "TOR_RUNTIME_DIR", runtime_dir),
         patch.object(tor_config, "TOR_CACHE_DIR", cache_dir),
     ):
-        # Genera con block_doh=True (default)
-        generate_torrc("debian-tor", block_doh=True)
+        generate_torrc("debian-tor")
         assert torrc_path.exists()
         content = torrc_path.read_text()
         assert "MapAddress use-application-dns.net 0.0.0.0" in content
         assert "MapAddress cloudflare-dns.com 0.0.0.0" in content
         assert "MapAddress dns.google 0.0.0.0" in content
-
-        # Genera con block_doh=False
-        generate_torrc("debian-tor", block_doh=False)
-        content_no_doh = torrc_path.read_text()
-        assert "MapAddress use-application-dns.net 0.0.0.0" not in content_no_doh
 
 
 @patch("ttp.tor_config.os.makedirs")
@@ -560,7 +553,6 @@ def test_build_torrc_content_ipv4_only():
         tor_user="debian-tor",
         transport_port=9041,
         dns_port=9054,
-        block_doh=False,
         use_bridges=False,
         bridges=None,
         ipv6_avail=False,
@@ -571,7 +563,6 @@ def test_build_torrc_content_ipv4_only():
     assert "DNSPort 9054" in content
     assert "ClientUseIPv6 0" in content
     assert "[::1]" not in content
-    assert "MapAddress" not in content
     assert "UseBridges" not in content
 
 
@@ -580,7 +571,6 @@ def test_build_torrc_content_ipv6_enabled():
         tor_user="debian-tor",
         transport_port=9041,
         dns_port=9054,
-        block_doh=False,
         use_bridges=False,
         bridges=None,
         ipv6_avail=True,
@@ -595,7 +585,6 @@ def test_build_torrc_content_block_doh():
         tor_user="debian-tor",
         transport_port=9041,
         dns_port=9054,
-        block_doh=True,
         use_bridges=False,
         bridges=None,
         ipv6_avail=False,
@@ -611,7 +600,6 @@ def test_build_torrc_content_with_bridges(mock_resolve):
         tor_user="debian-tor",
         transport_port=9041,
         dns_port=9054,
-        block_doh=False,
         use_bridges=True,
         bridges=[
             "obfs4 192.0.2.1:1234 FINGERPRINT",
@@ -631,7 +619,6 @@ def test_build_torrc_content_root_user_excludes_user_directive():
         tor_user="root",
         transport_port=9041,
         dns_port=9054,
-        block_doh=False,
         use_bridges=False,
         bridges=None,
         ipv6_avail=False,
@@ -898,8 +885,7 @@ def test_ensure_tor_ready_forwards_every_tor_option() -> None:
         patch("ttp.tor_install.detect_tor", return_value={"is_installed": True}),
         patch("ttp.tor_install.start_tor_service") as start,
     ):
-        ensure_tor_ready(block_doh=False, disable_ipv6=True, use_bridges=False)
-    assert start.call_args.kwargs["block_doh"] is False
+        ensure_tor_ready(disable_ipv6=True, use_bridges=False)
     assert start.call_args.kwargs["disable_ipv6"] is True
 
 
@@ -992,7 +978,6 @@ def test_build_torrc_refuses_a_bridge_value_that_spans_lines() -> None:
             tor_user="debian-tor",
             transport_port=9041,
             dns_port=9054,
-            block_doh=False,
             use_bridges=True,
             bridges=["obfs4 192.0.2.10:9001 cert=AAAA\nControlPort 9051"],
             ipv6_avail=False,

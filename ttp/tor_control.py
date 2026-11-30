@@ -32,20 +32,12 @@ from collections.abc import Callable
 from typing import Optional
 
 from ttp.exceptions import TorError
+from ttp.netprobe import ENDPOINTS
 
 logger = logging.getLogger("ttp")
 
-# Verification endpoints ordered by priority.
-# The Tor Project's API is authoritative (returns IsTor), the others are
-# generic IP reflectors used as fallbacks when the primary is unreachable.
 NO_ANSWER = "unknown"  # no endpoint replied at all
 MALFORMED_ANSWER = "malformed"  # an endpoint replied, but not with an IP address
-
-VERIFY_ENDPOINTS = [
-    "https://check.torproject.org/api/ip",
-    "https://api.ipify.org?format=json",
-    "https://ifconfig.me/all.json",
-]
 
 try:
     from stem import Signal
@@ -177,7 +169,7 @@ def get_exit_ip() -> str:
     ``requests`` as a dependency.
     """
     saw_reply = False
-    for endpoint in VERIFY_ENDPOINTS:
+    for endpoint in ENDPOINTS:
         data = _fetch_endpoint(endpoint)
         if data is not None:
             saw_reply = True
@@ -265,56 +257,6 @@ def wait_for_bootstrap(progress_callback: Optional[Callable[[int], None]] = None
             raise TorError("Tor bootstrap timed out.")
     except (OSError, stem.ControllerError) as e:
         raise TorError(f"Tor control socket communication failed during bootstrap: {e}") from e
-
-
-def verify_tor() -> tuple[bool, str]:
-    """Verify that traffic is actually routed through Tor.
-
-    Tries multiple endpoints for resilience. The Tor Project's API is
-    authoritative (it returns ``IsTor``); the fallback endpoints only
-    confirm we can reach the internet through *some* exit node.
-
-    Returns
-    -------
-    tuple[bool, str]
-        ``(is_tor, exit_ip)`` - whether we confirmed Tor routing,
-        and the exit IP address.
-    """
-    # What a fallback reported, kept rather than returned: a fallback cannot
-    # decide the verdict, so answering first must not end the attempts either.
-    # Returning it at once meant one slow answer from check.torproject.org -
-    # routine for Tor clients, and likeliest on a freshly built circuit - was
-    # final, and the remaining attempts never asked the authority again.
-    fallback_ip: str | None = None
-    for _attempt in range(1, 6):  # 5 attempts
-        for endpoint in VERIFY_ENDPOINTS:
-            data = _fetch_endpoint(endpoint)
-            if data is None:
-                continue
-
-            # Only the Tor Project API is authoritative for IsTor, and only
-            # because of which URL answered -- not because a field of that
-            # name is present. The fallbacks are ordinary IP echo services:
-            # whatever keys they put in their body, they may report an
-            # address, never assert Tor routing.
-            if endpoint == VERIFY_ENDPOINTS[0]:
-                if "IsTor" in data:
-                    return bool(data.get("IsTor", False)), _canonical_ip(data.get("IP")) or MALFORMED_ANSWER
-                # Trusted origin, unexpected shape: do not upgrade the verdict,
-                # and do not let a fallback speak for it either.
-                return False, _canonical_ip(data.get("IP")) or MALFORMED_ANSWER
-
-            # Fallback endpoints: we got a response, so traffic is routed
-            # through *something*. We can't confirm it's Tor, but we have an IP.
-            ip = _canonical_ip(data.get("ip") or data.get("ip_addr"))
-            fallback_ip = ip if ip is not None else fallback_ip or MALFORMED_ANSWER
-            break  # one reflector per attempt is enough; ask the authority again next time
-        time.sleep(3)
-
-    if fallback_ip is not None:
-        logger.warning("check.torproject.org did not answer in 5 attempts; exit IP from a fallback only.")
-        return False, fallback_ip
-    return False, NO_ANSWER
 
 
 def request_new_circuit() -> tuple[bool, str]:

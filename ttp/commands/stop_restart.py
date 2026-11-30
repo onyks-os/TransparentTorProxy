@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import inspect
 import time
-from pathlib import Path
-from typing import Optional
+from typing import Any
 
 import typer
 
@@ -58,95 +58,7 @@ def stop_command(
     _do_stop()
 
 
-def restart_command(
-    interface: Optional[str] = typer.Option(
-        None,
-        "--interface",
-        "-i",
-        help="Interface to record in the session, for diagnostics only (default: the default route's). TTP applies to every interface.",
-    ),
-    bootstrap_timeout: int = typer.Option(
-        180,
-        "--bootstrap-timeout",
-        help="Timeout in seconds to wait for Tor to bootstrap.",
-    ),
-    transport_port: int = typer.Option(
-        9041,
-        "--transport-port",
-        "-t",
-        help="Port for Tor's TransPort redirect.",
-    ),
-    dns_port: int = typer.Option(
-        9054,
-        "--dns-port",
-        "-d",
-        help="Port for Tor's DNSPort redirect.",
-    ),
-    allow_root: bool = typer.Option(
-        False,
-        "--allow-root",
-        help="Allow root processes to bypass Tor routing (not recommended, increases leak risk).",
-    ),
-    no_lan_bypass: bool = typer.Option(
-        False,
-        "--no-lan-bypass",
-        help="Do not bypass Tor routing for local subnets (RFC 1918 & Link-Local).",
-    ),
-    watchdog: Optional[bool] = typer.Option(
-        None,
-        "--watchdog/--no-watchdog",
-        "-w",
-        help="Start the background watchdog daemon to monitor session integrity.",
-    ),
-    bypass_user: Optional[list[str]] = typer.Option(
-        None,
-        "--bypass-user",
-        help="System user(s) to bypass Tor routing.",
-    ),
-    bypass_group: Optional[list[str]] = typer.Option(
-        None,
-        "--bypass-group",
-        help="System group(s) to bypass Tor routing.",
-    ),
-    use_bridges: bool = typer.Option(
-        False,
-        "--use-bridges",
-        help="Globally enable Tor bridges support.",
-    ),
-    bridge_file: Optional[Path] = typer.Option(
-        None,
-        "--bridge-file",
-        help="Path to a file containing Tor bridge lines.",
-    ),
-    bridge: Optional[list[str]] = typer.Option(
-        None,
-        "--bridge",
-        help="Individual Tor bridge line. Can be specified multiple times.",
-    ),
-    external_daemon: bool = typer.Option(
-        False,
-        "--external-daemon",
-        help="Run TTP in BYOD mode, delegating Tor lifecycle management to the host.",
-    ),
-    tor_uid: Optional[str] = typer.Option(
-        None,
-        "--tor-uid",
-        help="Specify the numeric UID or username of the Tor process manually in BYOD mode.",
-    ),
-    no_ipv6: bool = typer.Option(
-        False,
-        "--no-ipv6",
-        help="Force disable all IPv6 traffic (drops outgoing IPv6 to prevent leaks).",
-    ),
-    notifications: Optional[bool] = typer.Option(
-        None,
-        "--notifications/--no-notifications",
-        help="Enable optional desktop notifications for the initiating user.",
-    ),
-    notification_user: Optional[str] = typer.Option(
-        None, "--notification-user", help="Explicit non-root desktop recipient (required for direct root invocation)."
-    ),
-) -> None:
+def restart_command(**options: Any) -> None:
     """Restart the transparent Tor proxy session."""
     _require_root()
 
@@ -160,7 +72,7 @@ def restart_command(
     from ttp.settings import SettingsError, load_settings
 
     try:
-        load_settings().select(watchdog=watchdog, notifications=notifications)
+        load_settings().select(watchdog=options["watchdog"], notifications=options["notifications"])
         lock = state.read_lock(strict=True)
         if lock and lock.get("vpn"):
             print_error(
@@ -182,27 +94,12 @@ def restart_command(
     else:
         console.print(f"{_PREFIX} No active session found, starting a new one...")
 
-    # Every parameter is forwarded explicitly: omitting one would leave
-    # start_command with its ``typer.Option(...)`` default, which is an
-    # OptionInfo sentinel (truthy, not a real value) when the function is
-    # called directly instead of through the CLI parser.
-    start_command(
-        interface=interface,
-        bootstrap_timeout=bootstrap_timeout,
-        transport_port=transport_port,
-        dns_port=dns_port,
-        allow_root=allow_root,
-        no_lan_bypass=no_lan_bypass,
-        watchdog=watchdog,
-        bypass_user=bypass_user,
-        bypass_group=bypass_group,
-        use_bridges=use_bridges,
-        bridge_file=bridge_file,
-        bridge=bridge,
-        external_daemon=external_daemon,
-        tor_uid=tor_uid,
-        no_ipv6=no_ipv6,
-        notifications=notifications,
-        notification_user=notification_user,
-        require_vpn=None,
-    )
+    start_command(**options, require_vpn=None)
+
+
+# Restart takes start's options, except --require-vpn: VPN sessions must stop
+# and start explicitly. Copying the signature keeps the two lists from drifting.
+_start = inspect.signature(start_command, eval_str=True)
+restart_command.__signature__ = _start.replace(  # type: ignore[attr-defined]
+    parameters=[p for p in _start.parameters.values() if p.name != "require_vpn"]
+)
