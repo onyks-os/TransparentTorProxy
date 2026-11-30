@@ -1078,9 +1078,9 @@ mypy-extensions==1.2.0 \
     --hash=sha256:993e7a20aa5671eb41a7132cf555af30062da99729601601b9a8382b11cae768 \
     --hash=sha256:c6e275a07f1c2fc096b62940452d0eaa3f3af7de45d704787866240a7c6d5a51
     # via mypy
-network-sandbox-engine==2.6.0 \
-    --hash=sha256:36feef53e7268d067ade10297cdf9fcd095b743e433c751b7ae0dbe1db7a7169 \
-    --hash=sha256:265d444c96cf682f7e14a0c00ddd167344426d59ff0da83c3da4cfd44031ea82
+network-sandbox-engine==2.7.0 \
+    --hash=sha256:62aab75a121b428fa0475f4bf0b819f3b7e7f20de87a451135827718111408cc \
+    --hash=sha256:9cbfa83ea58b7ba3cffe35369b40633f8cbdc666862131b154c252051b1772c7
     # via transparent-tor-proxy (pyproject.toml)
 nh3==0.3.8 \
     --hash=sha256:088eddcb226811214be26cd8077e8aaee6b93561db9eb2c39dc1af29e9b9c4f6 \

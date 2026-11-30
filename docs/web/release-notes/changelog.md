@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With no default route, as on an IPv6-only host, `ttp start` recorded the
+  interface `eth0` in the session and printed "DNS set via overlay on interface
+  eth0", even where no `eth0` exists. The interface is only a label: the DNS
+  overlay and the rules are system-wide. It is now recorded as unknown, and
+  `--interface` says it is for diagnostics only. Unused code went with it:
+  `apply_dns`'s `interface` parameter, and the watchdog's `is_interface_online`
+  and `has_default_route`, which nothing called (#194).
 - The `.deb`, `.rpm` and PKGBUILD did not depend on polkit. Each creates the
   `ttp-watchdog` account, so the watchdog runs as that account and restarts a
   stopped or crashed Tor through polkit (`50-ttp-watchdog.rules`), and only
@@ -62,6 +69,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The chaos sweep judges its fault windows with NSE 2.7.0, and the `nse` extra
+  requires `network-sandbox-engine>=2.7.0`. In the guest, six NSE streams (DNS,
+  UDP and TCP in each family) run as the ordinary user, and the sweep sends
+  NSE's clocked beacons at every phase edge.
+  `scripts/vm/lifecycle/chaos_observer.py` replaces `chaos_capture.py` and its
+  own probe. The acceptance rules are the same:
+  - every guest frame to a fixture destination between a fault's beacons is
+    egress, now whatever its layout, IPv6 extension headers included;
+  - a stream idle for more than 500 ms of a fault window, by the guest's
+    clock, makes the run inconclusive;
+  - both controls must see every stream;
+  - nothing may leak during the final hold;
+  - egress counted before the evidence broke is kept.
+
+  The capture is read one record at a time, keeping only the guest's frames
+  to the fixture destinations. The automap experiment keeps its own pcap
+  reader, now in `scripts/vm/automap/capture.py`.
 - `scripts/vm/lifecycle/heal.sh` installs the `.deb` in a Debian 13 VM, where
   the watchdog runs as `ttp-watchdog` as it does for anyone who installs a
   package. It stops `ttp-tor` and requires the watchdog to restart it without a

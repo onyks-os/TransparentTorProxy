@@ -43,8 +43,6 @@ from ttp.watchdog.alerts import (
 from ttp.watchdog.integrity import (
     attempt_auto_healing,
     check_system_integrity,
-    has_default_route,
-    is_interface_online,
 )
 
 # Re-export the public API
@@ -64,8 +62,6 @@ __all__ = [
     "_write_watchdog_service_unit",
     "attempt_auto_healing",
     "check_system_integrity",
-    "has_default_route",
-    "is_interface_online",
     "run_supervisor",
     "start_watchdog",
     "stop_watchdog",

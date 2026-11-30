@@ -327,7 +327,7 @@ def test_apply_dns_refuses_a_runtime_resolver_with_a_second_link(tmp_path, monke
         patch("ttp.system_info.is_ipv6_supported", return_value=False),
         pytest.raises(DNSError, match="not a private regular file"),
     ):
-        dns.apply_dns("eth0")
+        dns.apply_dns()
     assert runtime.read_text() == "", "nothing may be written through the planted link"
 
 

@@ -63,7 +63,7 @@ def restart_command(
         None,
         "--interface",
         "-i",
-        help="Network interface to configure DNS on (auto-detected if omitted).",
+        help="Interface to record in the session, for diagnostics only (default: the default route's). TTP applies to every interface.",
     ),
     bootstrap_timeout: int = typer.Option(
         180,

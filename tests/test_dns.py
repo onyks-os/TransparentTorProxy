@@ -48,7 +48,7 @@ def test_apply_dns_overlay(_mock_resolv_conf):
     ):
         mock_run.return_value = MagicMock(returncode=0)
 
-        backup = dns.apply_dns("eth0")
+        backup = dns.apply_dns()
 
         assert backup["mode"] == "overlay"
         assert backup["mount_target"] == str(fake_resolv)
@@ -73,7 +73,7 @@ def test_apply_dns_symlink_overlay(_mock_resolv_conf):
     ):
         mock_run.return_value = MagicMock(returncode=0)
 
-        backup = dns.apply_dns("eth0")
+        backup = dns.apply_dns()
 
         assert backup["mode"] == "overlay"
         assert backup["mount_target"] == str(fake_target)
@@ -128,7 +128,7 @@ def test_apply_dns_failure():
         patch("ttp.dns_resolved.apply_resolved", return_value=False),
     ):
         with pytest.raises(DNSError, match="Command failed: mount -> error"):
-            dns.apply_dns("eth0")
+            dns.apply_dns()
 
 
 # Mount Stacking Prevention
@@ -204,7 +204,7 @@ def test_apply_dns_clears_stale_before_mount(_mock_resolv_conf):
         patch("ttp.dns.os.path.islink", return_value=False),
         patch("ttp.dns_resolved.apply_resolved", return_value=False),
     ):
-        dns.apply_dns("eth0")
+        dns.apply_dns()
 
         mock_clear.assert_called_once_with(str(fake_resolv))
         assert call_order == ["clear", "mount"]
@@ -218,7 +218,7 @@ def test_apply_dns_systemd_resolved_active(_mock_resolv_conf):
         patch("ttp.dns.os.path.islink", return_value=False),
     ):
         mock_run.return_value = MagicMock(returncode=0)
-        backup = dns.apply_dns("eth0", disable_ipv6=False, dns_port=9054)
+        backup = dns.apply_dns(disable_ipv6=False, dns_port=9054)
 
         assert backup["systemd_resolved"] is True
         mock_resolved.assert_called_once_with(dns_port=9054, disable_ipv6=False)
@@ -232,7 +232,7 @@ def test_apply_dns_systemd_resolved_inactive(_mock_resolv_conf):
         patch("ttp.dns.os.path.islink", return_value=False),
     ):
         mock_run.return_value = MagicMock(returncode=0)
-        backup = dns.apply_dns("eth0", disable_ipv6=False, dns_port=9054)
+        backup = dns.apply_dns(disable_ipv6=False, dns_port=9054)
 
         assert backup["systemd_resolved"] is False
         mock_resolved.assert_called_once_with(dns_port=9054, disable_ipv6=False)
@@ -381,7 +381,7 @@ def test_apply_dns_rolls_back_its_resolved_dropin_when_the_mount_fails(_mock_res
         patch("ttp.dns_resolved.restore_resolved") as mock_restore,
         pytest.raises(DNSError),
     ):
-        dns.apply_dns("eth0")
+        dns.apply_dns()
 
     assert mock_restore.call_count == 1
 
@@ -404,7 +404,7 @@ def test_apply_dns_does_not_roll_back_a_dropin_it_never_wrote(_mock_resolv_conf)
         patch("ttp.dns_resolved.restore_resolved") as mock_restore,
         pytest.raises(DNSError),
     ):
-        dns.apply_dns("eth0")
+        dns.apply_dns()
 
     assert mock_restore.call_count == 0
 
@@ -429,7 +429,7 @@ def test_apply_dns_reports_the_mount_failure_even_if_its_own_rollback_fails(_moc
         patch("ttp.dns_resolved.restore_resolved", side_effect=RuntimeError("dbus timeout")),
         pytest.raises(DNSError, match="Command failed: mount"),
     ):
-        dns.apply_dns("eth0")
+        dns.apply_dns()
 
 
 def test_apply_dns_wraps_an_unexpected_failure_as_dnserror(_mock_resolv_conf):
@@ -446,7 +446,7 @@ def test_apply_dns_wraps_an_unexpected_failure_as_dnserror(_mock_resolv_conf):
         patch("ttp.dns.os.open", side_effect=PermissionError("read-only /run")),
         pytest.raises(DNSError, match="Failed to apply DNS configuration"),
     ):
-        dns.apply_dns("eth0")
+        dns.apply_dns()
 
 
 def test_restore_dns_with_no_backup_is_a_no_op(_mock_resolv_conf):
@@ -519,20 +519,24 @@ def test_detect_active_interface_reads_the_default_route():
     assert mock_run.call_args.args[0][:4] == [resolve("ip"), "route", "show", "default"]
 
 
-def test_detect_active_interface_falls_back_when_there_is_no_default_route():
-    """No route, or `ip` failing outright, must not raise - `start` would abort.
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"return_value": MagicMock(returncode=0, stdout="")},
+        {"side_effect": subprocess.CalledProcessError(2, "ip")},
+        {"side_effect": subprocess.TimeoutExpired("ip", 10)},
+        {"side_effect": FileNotFoundError("ip")},
+    ],
+)
+def test_detect_active_interface_is_unknown_without_a_default_route(failure):
+    """No route, or `ip` failing outright, gives None, never a guessed name.
 
-    "eth0" is a guess, and a wrong guess means the DNS overlay is applied to an
-    interface that is not carrying the traffic. That is a real limitation, but
-    an exception here would be worse: it would fail the session before any rule
-    is applied, which is the one start path that leaves the host in cleartext.
+    The interface is only a label in the session, so None is shown as unknown
+    instead of naming an interface that may not exist (#194). Raising would be
+    worse: it would fail `start` before any rule is applied.
     """
-    with patch("ttp.dns.subprocess.run") as mock_run:
-        mock_run.return_value = MagicMock(returncode=0, stdout="")
-        assert dns.detect_active_interface() == "eth0"
-
-    with patch("ttp.dns.subprocess.run", side_effect=subprocess.CalledProcessError(2, "ip")):
-        assert dns.detect_active_interface() == "eth0"
+    with patch("ttp.dns.subprocess.run", **failure):
+        assert dns.detect_active_interface() is None
 
 
 # Mount introspection
@@ -689,7 +693,7 @@ def test_apply_dns_refuses_a_symlinked_runtime_resolv(_mock_resolv_conf, tmp_pat
         patch("ttp.dns_resolved.apply_resolved", return_value=False),
         pytest.raises(DNSError),
     ):
-        dns.apply_dns("eth0")
+        dns.apply_dns()
 
     assert victim.read_text(encoding="utf-8") == "ORIGINAL"
     mock_run.assert_not_called()
@@ -775,6 +779,6 @@ def test_apply_dns_refuses_a_runtime_file_swapped_after_the_write(_mock_resolv_c
         patch("ttp.dns_resolved.apply_resolved", return_value=False),
         pytest.raises(DNSError, match=r"was replaced|no longer a private regular file"),
     ):
-        dns.apply_dns("eth0")
+        dns.apply_dns()
 
     mock_run.assert_not_called()
