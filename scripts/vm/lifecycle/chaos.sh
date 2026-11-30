@@ -14,7 +14,8 @@
 #   VM_WORK=~/.cache/ttp-lifecycle-vm [CHAOS_ARGS="--reset-between --no-bypass"] scripts/vm/lifecycle/chaos.sh
 #
 # CHAOS_ARGS is passed to tests/chaos_monkey.py as-is (see its --help).
-# Exits with the sweep's own exit code. Needs what run.sh needs; no root.
+# Exits with the sweep's own exit code. Needs what run.sh needs, including
+# network-sandbox-engine in NSE_PYTHON for chaos_observer.py; no root.
 
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,7 +25,10 @@ mkdir -p "$VM_WORK"
 # shellcheck source=scripts/vm/lifecycle/vm.sh
 source "$HERE/vm.sh"
 
-rm -f "${VM_WORK:?}/chaos.log"
+NSE_PYTHON="${NSE_PYTHON:-python3}"
+OBS="$VM_WORK/chaos-observer"
+rm -rf "${VM_WORK:?}/chaos.log" "$OBS" "$VM_WORK/chaos-boundary"
+"$NSE_PYTHON" "$HERE/chaos_observer.py" plan "$OBS"
 trap 'vm_kill' EXIT
 
 vm_kill # a VM left running by an earlier run holds the disk this one recreates
@@ -33,6 +37,10 @@ vm_prepare
 vm_boot
 vm_wait_ready 600
 vm_install_ttp "$ROOT"
+vm_ssh 'sudo install -d /usr/local/lib/ttp-nse'
+for file in stream-agent.py beacon-agent.py chaos-streams.json; do
+    vm_ssh "sudo tee /usr/local/lib/ttp-nse/$file >/dev/null" <"$OBS/$file"
+done
 VM_CAPTURE_MAXLEN=65535 vm_capture_start chaos
 
 vm_ssh 'sudo systemd-run --quiet --unit=ttp-chaos --property=Type=exec \
@@ -57,7 +65,10 @@ vm_guest 'cat /var/tmp/chaos.log' >"$VM_WORK/chaos.log"
 rc="$(vm_guest 'cat /var/tmp/chaos.rc')"
 vm_capture_stop
 mkdir -p "$VM_WORK/chaos-boundary"
-for file in events.jsonl stimulus.jsonl; do
+# The events and each NSE stream's log (chaos_observer.STREAMS), compressed:
+# the streams log tens of MB over a long sweep.
+vm_guest 'cd /var/tmp/chaos-boundary && gzip -kf events.jsonl ./*.log'
+for file in events.jsonl.gz {dns,udp,tcp}{4,6}.log.gz; do
     # Bound every QGA reply; a long independent sweep can exceed the agent's
     # single-command output buffer. Truncated evidence must never be accepted.
     size=$(vm_guest "stat --printf=%s /var/tmp/chaos-boundary/$file")
@@ -68,10 +79,11 @@ for file in events.jsonl stimulus.jsonl; do
             base64 --decode >>"$VM_WORK/chaos-boundary/$file"
     done
     [ "$(wc -c <"$VM_WORK/chaos-boundary/$file")" -eq "$size" ] || exit 1
+    gzip -df "$VM_WORK/chaos-boundary/$file"
 done
 observation_rc=0
-python3 "$HERE/chaos_capture.py" "$VM_WORK/chaos.pcap" "$VM_WORK/chaos-boundary" \
-    "$VM_WORK/chaos-boundary-report.json" >"$VM_WORK/chaos-boundary-summary.log" || observation_rc=$?
+"$NSE_PYTHON" "$HERE/chaos_observer.py" check "$VM_WORK/chaos.pcap" "$VM_WORK/chaos-boundary" \
+    "$OBS/stream-ids.json" "$VM_WORK/chaos-boundary-report.json" >"$VM_WORK/chaos-boundary-summary.log" || observation_rc=$?
 cat "$VM_WORK/chaos-boundary-summary.log"
 grep -E '^\[(INFO\] (Injecting|Bootstrapping)|AUDIT|ALERT|CANARY|RECOVERY-VERDICT|PASS|FAIL|ERROR)' "$VM_WORK/chaos.log" || true
 vm_log "chaos sweep exited $rc"

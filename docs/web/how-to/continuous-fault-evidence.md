@@ -7,33 +7,38 @@ it no longer removes that interval from the external observation.
 
 ## What is measured
 
-An ordinary process with its own UID/GID, no supplementary groups and no
-effective capabilities attempts TCP/80, DNS UDP/53 and arbitrary UDP/19302 in
-both IPv4 and IPv6. Its controlled destinations are `198.51.100.7` and
+Six [network-sandbox-engine](https://pypi.org/project/network-sandbox-engine/)
+streams run as an ordinary user, with its own UID/GID, no supplementary groups
+and no effective capabilities. They attempt TCP/80, a DNS query over UDP/53 and
+arbitrary UDP/19302 in both IPv4 and IPv6. Its controlled destinations are `198.51.100.7` and
 `2001:db8:5444::7`, outside the default LAN exemptions. No public response is
 needed for these egress observations. Real Tor/public-IP recovery checks remain
 separate, and an unavailable public dependency still fails its own audit.
 
-The process starts before TTP and continues across injections and session
-resets. Every cycle has a sequence number; datagrams carry a unique run/channel
-payload and TCP attempts record their source ports. The nominal interval is
-100 ms for each channel. The report records the largest sampled gap and fails
-if any channel has a gap over 500 ms in a fault interval. This is sampled
-observation: a shorter unsampled opening can still be missed.
+The streams start before TTP and continue across injections and session
+resets. Every attempt has a sequence number; datagrams carry NSE's probe ID and
+TCP attempts record their source ports. The nominal interval is 100 ms for
+each stream. A stream that started no attempt for more than 500 ms of a fault
+interval, by the guest's own clock, makes the run inconclusive. This is
+sampled observation: a shorter unsampled opening can still be missed.
 
 QEMU records complete Ethernet frames outside the guest firewall, before
-user-network NAT. A missing/corrupt/truncated capture, unsupported required
-packet layout, missing sequence/channel or lost phase beacon cannot yield a
-clean result. Unlike a host AF_PACKET socket, this observer has no kernel packet
-socket receive queue; a write/read failure or missing required data invalidates
-the evidence. The capture is streamed during analysis.
+user-network NAT. A missing, damaged or truncated capture, an incomplete stream
+log or a lost phase beacon cannot yield a clean result. Unlike a host AF_PACKET
+socket, this observer has no kernel packet socket receive queue; a write/read
+failure or missing required data invalidates the evidence. The capture is read
+one record at a time, keeping only the guest's frames to the fixture
+destinations.
 
-Root emits distinct non-IP Ethernet phase beacons around injection commands,
-controls and hold intervals. These create no IP bypass for the ordinary actor.
-The analyser requires the same ordered beacons in the independent capture and
-the guest log. It uses capture order for phases and QEMU timestamps for packet
-exposure bounds; it never subtracts a guest clock from a host/QEMU clock.
-Successful unprotected controls must expose all six channels before and after
+Root sends NSE's clocked beacons, non-IP Ethernet frames, around injection
+commands, controls and hold intervals. These create no IP bypass for the
+ordinary actor. `scripts/vm/lifecycle/chaos_observer.py` requires the same
+beacons, in the same order, in the independent capture and the guest's event
+log. Any frame from the guest to a fixture destination captured between two
+beacons of a fault is egress, whatever its layout (IPv6 extension headers
+included), by QEMU's timestamps. Stream coverage is judged on the guest's
+clock. The analyser never subtracts a guest clock from a host/QEMU clock.
+Successful unprotected controls must expose all six streams before and after
 the sweep. The same controls also run before each reset session.
 
 After a link flap, IPv6 address discovery and duplicate-address detection can
@@ -46,8 +51,6 @@ After a confirmed intentional stop it sends a scoped IPv6 router solicitation
 to the VM's actual local router, since earlier discovery attempts may have
 been blocked during the fault. This is calibration after release, and does
 not establish automatic IPv6 availability recovery during protection.
-Client sockets use outbound connect with implicit local address selection,
-without binding a wildcard address or opening a listener.
 
 ## Containment and recovery are separate results
 
@@ -88,7 +91,8 @@ The lifecycle workflow covers chained, fresh-session and fresh-session/no-bypass
 variants. `--injection kill_tor` selects a single fault for local reproduction.
 The wrapper's exit status requires both recovery audits and external evidence
 to succeed. It retains `chaos.pcap`, `chaos.log`, `chaos-boundary/events.jsonl`,
-`chaos-boundary/stimulus.jsonl` and `chaos-boundary-report.json`; CI uploads them.
+each stream's log in `chaos-boundary/` and `chaos-boundary-report.json`; CI
+uploads them. The host needs `network-sandbox-engine>=2.7.0` in `NSE_PYTHON`.
 Captures may include unrelated guest/Tor traffic and are diagnostic artifacts.
 
 These tests cover the stated synthetic actor, interface and packet shapes.

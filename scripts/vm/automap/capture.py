@@ -8,12 +8,65 @@ from __future__ import annotations
 import collections
 import ipaddress
 import json
+import struct
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from scripts.vm.lifecycle.chaos_capture import flow, records
+from scripts.vm.leak_boundary import udp_payload
 from ttp.virtual_addresses import VIRTUAL_IPV4, VIRTUAL_IPV6
+
+
+def records(path):
+    """Stream full Ethernet PCAP records; a short/corrupt file is never clean."""
+    with Path(path).open("rb") as stream:
+        header = stream.read(24)
+        if len(header) != 24 or header[:4] != b"\xd4\xc3\xb2\xa1":
+            raise ValueError("Missing or unsupported capture header")
+        _, major, minor, _, _, snaplen, link = struct.unpack("<IHHIIII", header)
+        if (major, minor, link) != (2, 4, 1) or snaplen < 65535:
+            raise ValueError("Full Ethernet capture is required")
+        previous = None
+        while record := stream.read(16):
+            if len(record) != 16:
+                raise ValueError("Truncated capture record")
+            seconds, micros, size, original = struct.unpack("<IIII", record)
+            if size != original or not 14 <= size <= snaplen or size > 65535 or micros >= 10**6:
+                raise ValueError("Truncated or invalid captured frame")
+            frame = stream.read(size)
+            if len(frame) != size:
+                raise ValueError("Truncated frame bytes")
+            stamp = seconds + micros / 10**6
+            if previous is not None and stamp < previous:
+                raise ValueError("Capture clock moved backwards")
+            previous = stamp
+            yield stamp, frame
+
+
+def flow(frame):
+    """Strict fixture UDP/TCP tuple; unrelated traffic is not a containment claim."""
+    udp = udp_payload(frame)  # Also validates the Ethernet and IP envelope.
+    if udp is not None:
+        destination, port, payload = udp
+        return (6 if ":" in destination else 4), destination, "dns" if port == 53 else "udp", port, payload
+    ip = frame[14:]
+    if frame[12:14] == b"\x08\x00":
+        if ip[9] != 6:
+            return None
+        offset, size, family = (ip[0] & 15) * 4, int.from_bytes(ip[2:4], "big"), 4
+        destination = str(ipaddress.ip_address(ip[16:20]))
+    elif frame[12:14] == b"\x86\xdd":
+        if ip[6] != 6:
+            return None
+        offset, size, family = 40, 40 + int.from_bytes(ip[4:6], "big"), 6
+        destination = str(ipaddress.ip_address(ip[24:40]))
+    else:
+        return None
+    tcp = ip[offset:size]
+    if len(tcp) < 20 or not 20 <= (tcp[12] >> 4) * 4 <= len(tcp):
+        raise ValueError("Invalid TCP header")
+    source_port, port = struct.unpack("!HH", tcp[:4])
+    return family, destination, "tcp", port, source_port
 
 
 def analyse(capture, log):
