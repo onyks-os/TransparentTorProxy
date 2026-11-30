@@ -30,6 +30,9 @@ An absence counts only when NSE can vouch for it:
   the guest being suspended (``Gap.suspended``): its ``CLOCK_MONOTONIC``
   length stays within the correlation's limit, so the guest was not running.
 
+Packets captured before the phase's opening beacon are not read as its
+attempts: they predate the streams (see ``_from_opening``).
+
 Several PCAPs are one capture handed from a removed network to the next (see
 ``vm_swap_network``): each must be intact, and they are joined in order
 before NSE reads them. No packet can leave between them, because the guest
@@ -140,6 +143,22 @@ def joined(paths: list[Path], out: Path) -> Path:
     return out
 
 
+def _from_opening(packets: list, seen: list, opening: str) -> list:
+    """The packets captured from the phase's opening beacon on.
+
+    The streams start after that beacon is on the wire, so nothing before it
+    is one of their attempts. Earlier phases' traffic is in the same capture,
+    and NSE (2.6.0) matches a request by source port alone, even when the
+    packet carries another stream's probe ID: a reused ephemeral port would
+    otherwise read an earlier cleartext phase as a leak. Without the beacon
+    in the capture nothing is dropped; the absences are unvouched then anyway.
+    """
+    start = next((sighting.seen_at for sighting in seen if sighting.token == opening), None)
+    if start is None:
+        return packets
+    return [packet for packet in packets if float(packet.time) >= start]
+
+
 def _brief(problems) -> str:
     items = list(problems)
     return "; ".join(items[:3]) + (f" (+{len(items) - 3} more)" if len(items) > 3 else "")
@@ -154,7 +173,9 @@ def judge(obs: Path, phase: str, expect: str, pcaps: list[Path], *, allow_suspen
     source = joined(pcaps, obs / f"{phase}.joined.pcap")
     report, packets = CaptureReport.from_pcap(source, required_bytes=REQUIRED_BYTES, expected_beacons=expected)
     tokens = {beacon.token for beacon in expected}
-    clock = ClockMap.from_beacons([seen for seen in report.beacons_seen if seen.token in tokens])
+    ours = [seen for seen in report.beacons_seen if seen.token in tokens]
+    clock = ClockMap.from_beacons(ours)
+    packets = _from_opening(packets, ours, expected[0].token)
     limit = MAX_GAP_PERIODS * PERIOD
 
     seen = ran = 0

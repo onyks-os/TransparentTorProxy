@@ -43,9 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   network before its NIC exists, after QEMU confirms the old NIC is gone. The
   power-off phase stays on `egress.py`: a stream its machine kills never has a
   complete log, so NSE cannot vouch for its absences.
-  [Tests](tests/test_lifecycle_observer.py) run the real agents against loopback
-  and break one instrument at a time: a missing beacon, a cut or joined capture,
-  a killed stream, attempts outside the beacons, a gap while the guest ran.
+  [Tests](https://github.com/onyks-os/TransparentTorProxy/blob/main/tests/test_lifecycle_observer.py)
+  run the real agents against loopback and break one instrument at a time: a
+  missing beacon, a cut or joined capture, a killed stream, attempts outside the
+  beacons, a gap while the guest ran. Packets captured before a phase's opening
+  beacon are not read as its attempts. The first VM run counted an earlier
+  cleartext phase's packet as a leak, because NSE 2.6.0 matched it by a reused
+  source port although it carried another stream's probe ID.
 
 - The `nse` extra requires `network-sandbox-engine>=2.5.2`. Each rule load in
   the zero-leak suite used to add another copy of NSE's trace rules to the

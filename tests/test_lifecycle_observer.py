@@ -280,6 +280,26 @@ def test_damage_at_the_end_of_the_first_capture_is_not_read_as_the_next(run: Run
     assert code == observer.INCONCLUSIVE, reason
 
 
+def test_an_earlier_phase_on_a_reused_source_port_is_not_this_phase_s_attempt(run: Run) -> None:
+    """The first VM run (#189) failed this way on Fedora.
+
+    The reboot phase's cleartext stream sent from a port that an attempt of the
+    next phase reused. Its packet carries the earlier stream's probe ID and was
+    captured before this phase's opening beacon, so it cannot be this phase's.
+    """
+    before = time.time()
+    full_phase(run)
+    meta = json.loads((run.obs / f"{PHASE}-udp.stream.json").read_text())
+    output = (run.obs / f"{PHASE}-udp.log").read_bytes()
+    log = StreamLog.parse(output, meta["stream_id"], final=True, stream=observer.stream_for("udp"))
+    port = log.attempts[3].result.source.port
+    earlier = Ether() / IP(src="10.0.2.15", dst=observer.PROBE_DST)
+    earlier = earlier / UDP(sport=port, dport=observer.PORTS["udp"]) / Raw(b"nse-probe:0123456789abcdef00000033")
+    run.records.append((before - 5.0, bytes(earlier)))
+    code, reason = judge(run)
+    assert code == observer.PASS, reason
+
+
 def test_the_cli_exit_code_is_the_verdict(run: Run, capsys: pytest.CaptureFixture[str]) -> None:
     full_phase(run, leak=("udp",))
     path = run.write(run.obs / "capture.pcap")
