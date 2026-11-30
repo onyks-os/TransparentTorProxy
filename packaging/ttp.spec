@@ -134,7 +134,6 @@ fi
 %{_bindir}/ttp
 %{python3_sitelib}/ttp/
 %{python3_sitelib}/transparent_tor_proxy-*.dist-info/
-/usr/lib/transparent-tor-proxy/
 %{_unitdir}/ttp.service
 %{_datadir}/polkit-1/rules.d/50-ttp-watchdog.rules
 %dir /opt/ttp
