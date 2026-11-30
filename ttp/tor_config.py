@@ -77,7 +77,6 @@ def _build_torrc_content(
     tor_user: str,
     transport_port: int,
     dns_port: int,
-    block_doh: bool,
     use_bridges: bool,
     bridges: list[str] | None,
     ipv6_avail: bool,
@@ -91,7 +90,6 @@ def _build_torrc_content(
         tor_user: System user running the Tor daemon.
         transport_port: Local TCP port for Tor TransPort redirection.
         dns_port: Local UDP/TCP port for Tor DNSPort redirection.
-        block_doh: If True, maps canary DoH domains to 0.0.0.0.
         use_bridges: If True, enables Tor bridges.
         bridges: Optional list of bridge configuration strings.
         ipv6_avail: Whether IPv6 is enabled and supported on loopback.
@@ -131,17 +129,17 @@ def _build_torrc_content(
             f"DataDirectory {TOR_CACHE_DIR}",
         ]
     )
-    if block_doh:
-        doh_domains = [
-            "use-application-dns.net",  # Firefox canary
-            "cloudflare-dns.com",
-            "dns.google",
-            "dns.quad9.net",
-            "doh.opendns.com",
-            "dns.adguard.com",
-        ]
-        for domain in doh_domains:
-            lines.append(f"MapAddress {domain} 0.0.0.0")
+    # Keep DNS on Tor's DNSPort: the canary turns Firefox's default DoH off,
+    # and the common DoH resolvers map to nowhere.
+    for domain in (
+        "use-application-dns.net",  # Firefox canary
+        "cloudflare-dns.com",
+        "dns.google",
+        "dns.quad9.net",
+        "doh.opendns.com",
+        "dns.adguard.com",
+    ):
+        lines.append(f"MapAddress {domain} 0.0.0.0")
 
     if use_bridges and bridges:
         lines.append("UseBridges 1")
@@ -184,7 +182,6 @@ def generate_torrc(
     tor_user: str,
     transport_port: int = 9041,
     dns_port: int = 9054,
-    block_doh: bool = True,
     use_bridges: bool = False,
     bridges: Optional[list[str]] = None,
     disable_ipv6: bool = False,
@@ -198,7 +195,6 @@ def generate_torrc(
         tor_user: Username running the Tor process.
         transport_port: Local TCP port for Tor TransPort redirection.
         dns_port: Local UDP/TCP port for Tor DNSPort redirection.
-        block_doh: If True, maps well-known DoH resolver domains to 0.0.0.0.
         use_bridges: If True, configures Tor to route via Pluggable Transports.
         bridges: Optional list of bridge lines (e.g. ``["obfs4 ...", "snowflake ..."]``).
         disable_ipv6: If True, forces IPv6 client routing off.
@@ -246,7 +242,6 @@ def generate_torrc(
         tor_user=tor_user,
         transport_port=transport_port,
         dns_port=dns_port,
-        block_doh=block_doh,
         use_bridges=use_bridges,
         bridges=bridges,
         ipv6_avail=ipv6_avail,

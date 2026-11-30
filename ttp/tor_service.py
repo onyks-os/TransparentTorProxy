@@ -162,7 +162,6 @@ def start_tor_service(
     tor_user: str,
     transport_port: int = 9041,
     dns_port: int = 9054,
-    block_doh: bool = True,
     use_bridges: bool = False,
     bridges: Optional[list[str]] = None,
     disable_ipv6: bool = False,
@@ -179,7 +178,6 @@ def start_tor_service(
         tor_user: System user designated to run Tor.
         transport_port: Local TCP port for Tor TransPort redirection.
         dns_port: Local UDP/TCP port for Tor DNSPort redirection.
-        block_doh: If True, maps canary DoH domains to 0.0.0.0.
         use_bridges: If True, configures Tor to route via Pluggable Transports.
         bridges: Optional list of bridge configuration strings.
         disable_ipv6: If True, forces IPv6 client routing off.
@@ -191,7 +189,6 @@ def start_tor_service(
         tor_user,
         transport_port=transport_port,
         dns_port=dns_port,
-        block_doh=block_doh,
         use_bridges=use_bridges,
         bridges=bridges,
         disable_ipv6=disable_ipv6,
