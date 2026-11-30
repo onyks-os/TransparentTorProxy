@@ -133,7 +133,12 @@ Download the `.deb` or `.rpm` for the version you want from the [latest release]
 
 * **Debian / Ubuntu**: `sudo apt install ./transparent-tor-proxy_0.5.1_all.deb`
 * **Fedora 44**: `sudo dnf install ./transparent-tor-proxy-0.5.1-1.fc44.noarch.rpm`
-* **Arch Linux**: build from the repository with `cd packaging && makepkg -si`
+* **Arch Linux (AUR)**: `yay -S transparent-tor-proxy`, or the equivalent
+  command of another AUR helper. Thanks to Rafael Dominiquini, who packaged TTP
+  for the [AUR](https://aur.archlinux.org/packages/transparent-tor-proxy) and
+  maintains the package. It is a community package, not built by this project:
+  as with any AUR package, read its PKGBUILD before installing.
+* **Arch Linux (from this repository)**: `cd packaging && makepkg -si`
 
 * **Fedora 45**: its own `.fc45.noarch.rpm`, with an OpenPGP signature embedded
   in the RPM. Its release assets include the
