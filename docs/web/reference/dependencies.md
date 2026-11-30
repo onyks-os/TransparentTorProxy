@@ -82,11 +82,19 @@ fails if a runtime dependency in `pyproject.toml` is missing from any of them, a
 CI installs every package in a clean container before a release is signed
 (`packaging/smoke_test.sh`).
 
+Every package creates the `ttp-watchdog` account, so its watchdog runs as that
+account and restarts `ttp-tor.service` through polkit
+(`/usr/share/polkit-1/rules.d/50-ttp-watchdog.rules`). The packages therefore
+depend on polkit's daemon, which reads that rule. Without it, systemd refuses the
+restart, and a stopped Tor makes the watchdog engage the emergency killswitch
+instead of healing the session. A pip install has no such account: there the
+watchdog runs as root and does not need polkit.
+
 === "Debian / Ubuntu (.deb)"
 
     ```text
     Depends: python3 (>= 3.12), python3-typer, python3-rich (>= 13.7.1), python3-stem,
-             python3-transitions (>= 0.9.0), nftables, tor, apparmor
+             python3-transitions (>= 0.9.0), nftables, tor, apparmor, polkitd
     Suggests: network-manager, wireguard-tools
     ```
 
@@ -96,7 +104,7 @@ CI installs every package in a clean container before a release is signed
 
     ```text
     Requires: python3 >= 3.12, python3-typer, python3-rich, python3-stem, python3-six,
-              nftables, tor, policycoreutils
+              nftables, tor, policycoreutils, polkit
     Suggests: NetworkManager, wireguard-tools
     Provides: bundled(python3dist(transitions)) = 0.9.3
     ```
@@ -110,7 +118,7 @@ CI installs every package in a clean container before a release is signed
 === "Arch Linux (PKGBUILD)"
 
     ```text
-    depends=('python>=3.12' 'python-typer' 'python-rich' 'python-stem' 'python-six' 'nftables' 'tor')
+    depends=('python>=3.12' 'python-typer' 'python-rich' 'python-stem' 'python-six' 'nftables' 'tor' 'polkit')
     ```
 
     `transitions` is only in the AUR, so the PKGBUILD bundles it the same way as the

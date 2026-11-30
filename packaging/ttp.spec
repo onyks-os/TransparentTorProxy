@@ -48,6 +48,9 @@ Requires:       tor
 Suggests:       NetworkManager
 Suggests:       wireguard-tools
 Requires:       policycoreutils
+# polkitd reads 50-ttp-watchdog.rules, which lets ttp-watchdog restart ttp-tor;
+# without it the watchdog's Tor heal is refused and it trips the killswitch.
+Requires:       polkit
 Requires:       python3-six
 Provides:       bundled(python3dist(transitions)) = @@TRANSITIONS_VERSION@@
 

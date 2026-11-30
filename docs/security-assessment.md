@@ -211,7 +211,7 @@ TTP is designed to achieve the following security properties, in order of priori
 | Threat | STRIDE Category | Description | Mitigation | Residual Risk |
 | :--- | :--- | :--- | :--- | :--- |
 | Watchdog process compromise | Elevation of Privilege | An attacker exploits the watchdog to execute arbitrary code with full root privileges | The watchdog drops all root privileges, running under the unprivileged user `ttp-watchdog` with `NoNewPrivileges=yes` and the minimal set of capabilities (`CAP_NET_ADMIN`). | **Low.** The watchdog holds `CAP_NET_ADMIN`, so it can program nftables directly; it has no write access to system directories and cannot run administrative shell commands. |
-| Insecure Polkit rules authorization | Tampering | An attacker bypasses authentication checks to start/stop the watchdog service | Polkit rules explicitly restrict starting/stopping `ttp-watchdog.service` to root users and the TTP controller. | **Low.** Standard Polkit controls prevent unauthorized service state tampering. |
+| Insecure Polkit rules authorization | Tampering | An attacker bypasses authentication checks to start/stop the watchdog service | `50-ttp-watchdog.rules` grants `manage-units` to the `ttp-watchdog` account alone, and only for `ttp-tor.service` and `ttp-watchdog.service`. Measured on Debian 13 with polkitd 126: `ttp-watchdog` can restart `ttp-tor`, but not another unit, and another account cannot restart `ttp-tor`. The native packages depend on polkit, which reads the rule. | **Low.** Standard Polkit controls prevent unauthorized service state tampering. |
 
 ### 3.8 systemd-resolved — DNS Resolution Edge Cases
 

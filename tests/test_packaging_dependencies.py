@@ -180,3 +180,23 @@ def test_the_indirect_pins_are_ubuntu_24_04s_too():
     does not see them; their pins must still be the oldest distribution's."""
     assert OLDEST["six"] == "1.16.0"
     assert OLDEST["click"] == "8.1.6"
+
+
+#: The package that provides polkitd, the daemon that reads .rules files, per format.
+POLKIT_DAEMON = {"deb": "polkitd", "rpm": "polkit", "arch": "polkit"}
+POLKIT_RULE = "50-ttp-watchdog.rules"
+
+
+def test_every_package_that_ships_the_polkit_rule_depends_on_polkitd():
+    """The rule is read by polkitd alone; without it the rule does nothing.
+
+    Every native package creates the ttp-watchdog account, so the watchdog runs
+    as that user and restarts ttp-tor.service through polkit. Without polkitd,
+    systemd answers "Access denied" (measured on Debian 13), the heal fails and
+    the watchdog trips the emergency killswitch: a Tor restart becomes a host
+    with no network. None of the three packages depended on polkit up to 0.5.1.
+    """
+    assert POLKIT_RULE in BUILD_DEB and POLKIT_RULE in SPEC and POLKIT_RULE in PKGBUILD
+    assert POLKIT_DAEMON["deb"] in _deb_depends(), "the .deb ships the polkit rule but does not depend on polkitd"
+    assert POLKIT_DAEMON["rpm"] in _spec_requires(), "the .rpm ships the polkit rule but does not require polkit"
+    assert POLKIT_DAEMON["arch"] in _arch_depends(), "the PKGBUILD ships the polkit rule but does not depend on polkit"

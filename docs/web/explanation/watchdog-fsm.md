@@ -27,7 +27,11 @@ running `ttp watchdog run`:
 
 - as the `ttp-watchdog` account when it exists, with only `CAP_NET_ADMIN` and
   `NoNewPrivileges=yes`. It can read the session lock but not write it, and it
-  writes only to its own directory, `/run/ttp/watchdog`;
+  writes only to its own directory, `/run/ttp/watchdog`. The native packages
+  create this account. They also depend on polkit, because the watchdog restarts
+  `ttp-tor.service` through `50-ttp-watchdog.rules`, and without polkitd that
+  restart is refused. Without the account, as after a pip install, the
+  watchdog runs as root;
 - as `Type=notify`: it reports **ready** only after its event subscriptions are
   in place and its first complete evaluation has finished (`readiness_timeout`,
   30 s). `ttp start` waits for that first healthy observation. A watchdog that
