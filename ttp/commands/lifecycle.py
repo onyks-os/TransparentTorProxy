@@ -19,6 +19,7 @@ from ttp.commands._common import (
     get_uid_from_port,
     logger,
 )
+from ttp.exceptions import FirewallError
 from ttp.paths import resolve_optional
 
 
@@ -133,10 +134,10 @@ def do_stop() -> None:
                 check=True,
                 timeout=10,
             )
-        except subprocess.CalledProcessError as e:
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
             logger.warning(
                 "Failed to flush conntrack table: %s",
-                e.stderr.strip() if e.stderr else str(e),
+                e.stderr.strip() if isinstance(e.stderr, str) and e.stderr else str(e),
             )
     else:
         logger.debug("conntrack binary not found, skipping flush.")
@@ -144,12 +145,23 @@ def do_stop() -> None:
     console.print(f"{_PREFIX} Removing nftables rules...")
     try:
         firewall.destroy_rules()
+    except FirewallError as exc:
+        import typer
 
+        from ttp.commands._common import print_error
+
+        # The table may still hold the host, or be flushed and empty: either way
+        # the session is not over, so its lock stays for `status` and `stop`.
+        print_error("Teardown Retained", f"{exc}. Retry with: sudo ttp stop --restore-only")
+        raise typer.Exit(code=8)
+    dns_restored = True
+    try:
         console.print(f"{_PREFIX} Restoring DNS...")
         try:
-            dns.restore_dns(lock.get("dns_backup"))
+            dns_restored = dns.restore_dns(lock.get("dns_backup"))
         except Exception as e:
             logger.error("DNS restoration failed, continuing teardown: %s", e)
+            dns_restored = False
         if lock.get("vpn"):
             from ttp.vpn import VPNError
             from ttp.vpn_guard import release_after_stop
@@ -175,12 +187,15 @@ def do_stop() -> None:
     from ttp.notifications.service import finish_notifications
 
     result = finish_notifications(lock)
-    if result.exit_code:
+    for diagnostic in result.diagnostics if result.exit_code else ():
+        print_error(diagnostic.reason, diagnostic.message)
+    if not dns_restored:
+        print_error("DNS Not Restored", "The DNS overlay may still be in place. Run: sudo ttp stop --restore-only")
+    if result.exit_code or not dns_restored:
         import typer
 
-        for diagnostic in result.diagnostics:
-            print_error(diagnostic.reason, diagnostic.message)
-        raise typer.Exit(code=int(result.exit_code))
+        # 1 (error) takes precedence over 9 (notification failure).
+        raise typer.Exit(code=1 if not dns_restored else int(result.exit_code))
 
 
 def restore_without_session() -> dict | None:

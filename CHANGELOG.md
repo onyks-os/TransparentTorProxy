@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ttp stop` deleted the session lock even when it could not remove the
+  `inet ttp` table. The table stayed (no network, or an empty table and no
+  protection), while `ttp status` reported no session and a second `ttp stop`
+  answered "No active session found". The lock now stays, and `stop` exits
+  with `8` and points to `ttp stop --restore-only`. When the DNS overlay could
+  not be removed, `stop` printed "Session terminated" and exited `0`; it now
+  says so and exits `1`. A `conntrack -F` that timed out aborted the teardown
+  with a traceback before the rules were removed; it is now a warning, like a
+  failed flush.
 - The watchdog compares the live `inet ttp` table with the fingerprint that
   `ttp start` records (#80). If `nft` could not list the table at that moment,
   for example after a 10-second timeout, `start` recorded no fingerprint and the

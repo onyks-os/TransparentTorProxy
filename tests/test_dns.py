@@ -284,8 +284,10 @@ def test_restore_dns_continues_after_a_failed_unmount(_mock_resolv_conf, caplog)
         patch("ttp.dns_resolved.restore_resolved") as mock_restore,
         caplog.at_level(logging.WARNING, logger="ttp"),
     ):
-        dns.restore_dns({"mount_target": str(fake_resolv), "systemd_resolved": True})
+        restored = dns.restore_dns({"mount_target": str(fake_resolv), "systemd_resolved": True})
 
+    # Reported, so `ttp stop` does not call it a clean teardown.
+    assert restored is False
     # Steps 2 and 3 ran regardless.
     assert mock_restore.call_count == 1
     assert not fake_runtime.exists()

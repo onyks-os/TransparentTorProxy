@@ -198,12 +198,14 @@ def apply_dns(disable_ipv6: bool = False, dns_port: int = 9054) -> dict[str, Any
         raise DNSError(f"Failed to apply DNS configuration: {e}") from e
 
 
-def restore_dns(backup: dict[str, Any] | None) -> None:
+def restore_dns(backup: dict[str, Any] | None) -> bool:
     """Restore original system DNS settings by unmounting the overlay.
 
     If systemd-resolved was active on startup, also removes the volatile
-    drop-in configuration and restarts it.
+    drop-in configuration and restarts it. Returns False when a step failed,
+    so ``ttp stop`` does not report a teardown that left DNS broken.
     """
+    restored = True
     # The backup comes from the session lock, which is state rather than a
     # trusted structure. A wrong type here used to raise out of do_stop after
     # the firewall was already destroyed, leaving the overlay mounted with no
@@ -232,9 +234,10 @@ def restore_dns(backup: dict[str, Any] | None) -> None:
                 timeout=10,
             )
             logger.info("Successfully unmounted DNS overlay on %s", mount_target)
-        except subprocess.CalledProcessError as e:
-            err_msg = e.stderr.strip() if e.stderr else str(e)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+            err_msg = e.stderr.strip() if isinstance(e.stderr, str) and e.stderr else str(e)
             logger.warning("Failed to unmount DNS overlay on %s: %s", mount_target, err_msg)
+            restored = False
     else:
         logger.debug("DNS target %s is not mounted, skipping unmount", mount_target)
 
@@ -246,6 +249,7 @@ def restore_dns(backup: dict[str, Any] | None) -> None:
             dns_resolved.restore_resolved()
         except Exception as e:
             logger.warning("Failed to restore systemd-resolved: %s", e)
+            restored = False
 
     # 3. Cleanup the ephemeral file to free tmpfs space
     try:
@@ -253,3 +257,4 @@ def restore_dns(backup: dict[str, Any] | None) -> None:
             RUNTIME_RESOLV.unlink()
     except OSError as e:
         logger.debug("Failed to remove runtime resolv.conf: %s", e)
+    return restored
