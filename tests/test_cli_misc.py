@@ -101,6 +101,29 @@ def test_status_reports_actual_confinement_separately(confinement):
     assert f"Tor AppArmor: {confinement}; profile: ttp-tor" in result.output
 
 
+def test_status_renders_the_apparmor_line_and_shows_its_values_literally():
+    """The prefix is markup; the observed values are not (a profile name is not ours)."""
+    with (
+        patch(
+            "ttp.state.read_lock",
+            return_value={
+                "timestamp": "2026-11-10T12:00:00",
+                "apparmor": {"required": True, "profile": "[red]ttp-tor"},
+                "tor_uid": 103,
+            },
+        ),
+        patch(
+            "ttp.apparmor.observe",
+            return_value={"state": "enforced", "profile": "[red]ttp-tor", "reason": "apparmor.test"},
+        ),
+    ):
+        result = runner.invoke(app, ["status"])
+    assert result.exit_code == 0, result.output
+    assert "[TTP] Tor AppArmor: enforced;" in result.output
+    assert "profile: [red]ttp-tor" in result.output
+    assert "[bold cyan]" not in result.output and "[/bold cyan]" not in result.output
+
+
 @patch("ttp.state.read_lock", return_value=None)
 def test_status_inactive(mock_read):
     """status with no session -> shows INACTIVE."""

@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 
 import typer
+from rich.markup import escape
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from ttp import state
@@ -92,13 +93,14 @@ def status_command(json_output: bool = typer.Option(False, "--json", help="Print
     if "apparmor" in report:
         confinement = report["apparmor"]
         console.print(
-            f"{_PREFIX} Tor AppArmor: {confinement['state']}; profile: {confinement['profile']} (local process evidence)",
-            markup=False,
+            f"{_PREFIX} Tor AppArmor: {escape(str(confinement['state']))}; "
+            f"profile: {escape(str(confinement['profile']))} (local process evidence)"
         )
     if "vpn" in report:
         vpn = report["vpn"]
         console.print(
-            f"{_PREFIX} Required VPN: {vpn['state']}; kernel guard verified: {vpn['guard_verified']}", markup=False
+            f"{_PREFIX} Required VPN: {escape(str(vpn['state']))}; "
+            f"kernel guard verified: {escape(str(vpn['guard_verified']))}"
         )
     console.print(f"{_PREFIX} Tor verification: {verification['state']} (recorded measurement)")
     if "age_seconds" in verification:
@@ -114,7 +116,7 @@ def status_command(json_output: bool = typer.Option(False, "--json", help="Print
         f"{_PREFIX} Notifications: {report['notifications']['state']} (acceptance is not proof of display or reading)"
     )
     for diagnostic in report["diagnostics"]:
-        console.print(f"{_PREFIX} {diagnostic['reason']}: {diagnostic['message']}", markup=False)
+        console.print(f"{_PREFIX} {escape(str(diagnostic['reason']))}: {escape(str(diagnostic['message']))}")
     # Successful status collection is distinct from the health it describes.
 
 

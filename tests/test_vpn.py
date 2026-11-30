@@ -558,7 +558,9 @@ def test_status_displays_vpn_guard_without_claiming_remote_liveness(monkeypatch,
         result = CliRunner().invoke(app, ["status"])
     assert result.exit_code == 0
     if phase == "running":
-        assert "Required VPN: unknown" in result.output and "verified: True" in result.output
+        assert "[TTP] Required VPN: unknown; kernel guard verified: True" in result.output
+        assert "[bold cyan]" not in result.output
+        assert "[TTP] vpn.test: Unavailable" in result.output
         assert "vpn.test" in result.output
     else:
         assert "restore-only" in result.output
