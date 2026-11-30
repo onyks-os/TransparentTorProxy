@@ -4,9 +4,10 @@
 """Logging configuration for the TTP CLI.
 
 Provides ``setup_logging()`` which configures the ``ttp`` logger with a
-rotating file handler (always) and an optional Rich/JSON console handler
-(based on ``cli_state``).  Also provides ``JSONFormatter`` for structured
-log output.
+rotating file handler (when the process can open ``/run/ttp/ttp.log``), an
+optional Rich/JSON console handler (based on ``cli_state``), and, under
+systemd, a journal handler on stderr. Also provides ``JSONFormatter`` for
+structured log output and ``JournalFormatter`` for the journal.
 """
 
 from __future__ import annotations
@@ -38,6 +39,32 @@ class JSONFormatter(logging.Formatter):
         if record.exc_info:
             log_obj["exception"] = self.formatException(record.exc_info)
         return json.dumps(log_obj)
+
+
+class JournalFormatter(logging.Formatter):
+    """Prefix each line with its syslog priority, which journald reads as the level."""
+
+    _PRIORITY = {logging.DEBUG: 7, logging.INFO: 6, logging.WARNING: 4, logging.ERROR: 3, logging.CRITICAL: 2}
+
+    def format(self, record: logging.LogRecord) -> str:
+        priority = self._PRIORITY.get(record.levelno, 6)
+        return "\n".join(f"<{priority}>{line}" for line in super().format(record).splitlines() or [""])
+
+
+def _stderr_is_journal() -> bool:
+    """True when systemd connected stderr to the journal (``JOURNAL_STREAM``).
+
+    The variable is inherited by child processes, so it counts only when its
+    device and inode are those of the stderr we write to.
+    """
+    import sys
+
+    try:
+        device, inode = (int(part) for part in os.environ["JOURNAL_STREAM"].split(":"))
+        st = os.fstat(sys.stderr.fileno())
+    except (KeyError, ValueError, OSError, AttributeError):
+        return False
+    return (st.st_dev, st.st_ino) == (device, inode)
 
 
 def _open_log_file_safely() -> bool:
@@ -94,19 +121,20 @@ def setup_logging() -> None:
     # sequence was a check-then-act on a fixed name: a symlink there made root
     # create a new file at the link's target, or chmod an existing file to 0600
     # -- which also strips setuid bits -- and then append its log lines into it.
-    if not _open_log_file_safely():
-        return
-
-    try:
-        handler = RotatingFileHandler(_LOG_PATH, maxBytes=1048576, backupCount=1)
-        if cli_state.log_format == "json":
-            handler.setFormatter(JSONFormatter())
-        else:
-            handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
-        logger.addHandler(handler)
-        logger.setLevel(logging.DEBUG if cli_state.verbose else logging.INFO)
-    except OSError:
-        pass
+    # The watchdog running as ttp-watchdog cannot open root's file. It then
+    # skips the file but keeps the journal handler below, so its INFO lines
+    # (a healed Tor among them) are not reduced to Python's WARNING fallback.
+    if _open_log_file_safely():
+        try:
+            handler = RotatingFileHandler(_LOG_PATH, maxBytes=1048576, backupCount=1)
+            if cli_state.log_format == "json":
+                handler.setFormatter(JSONFormatter())
+            else:
+                handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+            logger.addHandler(handler)
+            logger.setLevel(logging.DEBUG if cli_state.verbose else logging.INFO)
+        except OSError:
+            pass
 
     if not cli_state.quiet:
         if cli_state.log_format == "json":
@@ -122,3 +150,11 @@ def setup_logging() -> None:
             rich_handler.setLevel(logging.DEBUG)
             logger.addHandler(rich_handler)
             logger.setLevel(logging.DEBUG)
+        elif _stderr_is_journal():
+            # Under systemd (the watchdog, ttp.service): the journal adds the
+            # time and unit, so a line carries only its priority and message.
+            journal_handler = logging.StreamHandler()
+            journal_handler.setFormatter(JournalFormatter("%(message)s"))
+            journal_handler.setLevel(logging.INFO)
+            logger.addHandler(journal_handler)
+            logger.setLevel(logging.INFO)

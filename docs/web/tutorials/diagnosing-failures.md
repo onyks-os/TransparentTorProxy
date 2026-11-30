@@ -38,6 +38,18 @@ sudo journalctl -u ttp-tor.service -n 50 --no-pager
 
 Log entries capture preflight check events, `nftables` rule applications, DNS mount operations, and watchdog state transitions.
 
+The watchdog also writes its lines to the journal, with their levels:
+
+```bash
+sudo journalctl -u ttp-watchdog --no-pager
+# Warnings and errors only
+sudo journalctl -u ttp-watchdog -p warning --no-pager
+```
+
+When installed from a native package, the watchdog runs as `ttp-watchdog`.
+That account cannot write `/run/ttp/ttp.log`, so the journal is the only place
+where its lines appear.
+
 ---
 
 ## 3. Resolving Port Conflicts

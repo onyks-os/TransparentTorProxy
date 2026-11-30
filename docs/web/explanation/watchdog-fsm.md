@@ -149,7 +149,8 @@ administrator runs `sudo ttp stop`, which stops the watchdog first and then tear
 the session down. `ttp restart` refuses while the emergency is latched, and
 `ttp watchdog stop` refuses while the session requires supervision.
 
-The result goes to the journal (`journalctl -u ttp-watchdog`), and
+The result goes to the journal (`journalctl -u ttp-watchdog`, from INFO up,
+with the level as the journal priority), and
 `sudo ttp status` shows requested, applied and verified separately. With
 notifications enabled, the event also goes to the initiating user's desktop
 through an unprivileged agent, once the rules are verified; the watchdog never

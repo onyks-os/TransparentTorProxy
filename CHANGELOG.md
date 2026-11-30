@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The watchdog installed by a native package logged only warnings and errors.
+  It runs as `ttp-watchdog`, which cannot open root's `/run/ttp/ttp.log`.
+  `setup_logging()` then configured no handler at all, so Python's fallback
+  printed WARNING and above, and INFO lines appeared nowhere, a healed Tor
+  among them. When systemd connects stderr to the journal (`JOURNAL_STREAM`),
+  TTP now logs INFO and above there, each line prefixed with its syslog
+  priority, so `journalctl -p` filters by level. A watchdog running as root
+  keeps its file and gains the journal. A CLI run from a terminal is unchanged.
+
 - `ttp start` interrupted with Ctrl-C or SIGTERM before it recorded its session
   undid nothing and exited `0`. It printed "Signal received, restoring
   network...", but the nftables table, the DNS overlay and the managed Tor
