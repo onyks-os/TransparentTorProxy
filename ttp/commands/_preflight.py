@@ -85,30 +85,16 @@ def validate_ports(transport_port: int, dns_port: int, external_daemon: bool) ->
             raise typer.Exit(code=1)
 
 
-def check_session_state() -> dict | None:
-    """Check for active or orphaned TTP sessions. Handles auto-recovery for orphans."""
-    from ttp import dns, firewall
-    from ttp.commands._common import _PREFIX, console
-
-    lock = state.read_lock()
-    if lock:
-        if lock.get("session_id"):
-            _print_error(
-                "Session Already Present",
-                "A recorded session must be terminated with 'sudo ttp stop' before starting another.",
-            )
-            raise typer.Exit(code=1)
-        if state.is_orphan():
-            console.print(f"{_PREFIX} [yellow]Orphaned session detected (PID {lock.get('pid')}). Auto-recovering...[/]")
-            state.attempt_recovery(firewall.destroy_rules, dns.restore_dns)
-            console.print(f"{_PREFIX} Recovery complete. Starting new session...")
-        else:
-            _print_error(
-                "Concurrency Error",
-                f"Another TTP process (PID {lock['pid']}) is currently running.",
-            )
-            raise typer.Exit(code=1)
-    return lock
+def check_session_state() -> None:
+    """Refuse to start over any recorded session, live or left behind by a crash."""
+    if state.read_lock():
+        # A crashed session still holds its table and DNS overlay: `ttp stop`
+        # removes them, whichever TTP version recorded it.
+        _print_error(
+            "Session Already Present",
+            "A recorded session must be terminated with 'sudo ttp stop' before starting another.",
+        )
+        raise typer.Exit(code=1)
 
 
 def preflight_checks() -> None:

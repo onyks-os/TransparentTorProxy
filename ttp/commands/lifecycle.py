@@ -177,10 +177,9 @@ def do_stop() -> None:
                 raise typer.Exit(code=8)
     finally:
         # The lock must not outlive the nftables table. A lock whose session is
-        # already torn down blocks the next `ttp start` behind a concurrency
-        # error while the host routes in cleartext, and makes `ttp status`
-        # report a session that no longer exists. attempt_recovery() has used
-        # this same try/finally shape all along.
+        # already torn down blocks the next `ttp start` ("Session Already Present")
+        # while the host routes in cleartext, and makes `ttp status`
+        # report a session that no longer exists.
         state.delete_lock()
     console.print(f"{_PREFIX} [bold red]Session terminated. Traffic in cleartext.[/]")
     from ttp.commands._common import print_error

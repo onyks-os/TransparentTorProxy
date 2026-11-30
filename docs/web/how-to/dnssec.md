@@ -28,7 +28,7 @@ the unprivileged verification process, without granting write access to others.
 
 If any current non-loopback interface explicitly requires `DNSSEC=yes`, TTP
 prints an error naming that interface and exits with **code 4**. The check runs
-before Tor setup, orphan recovery, firewall changes or DNS changes. `ttp restart`
+before Tor setup, firewall changes or DNS changes. `ttp restart`
 also checks before stopping the existing session; a refusal leaves that session
 in place. This is a configuration refusal, not a session with degraded DNS.
 

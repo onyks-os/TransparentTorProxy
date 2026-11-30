@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock, mock_open, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -150,39 +150,6 @@ def test_read_lock_missing():
     """read_lock with no file -> returns None."""
     result = state.read_lock()
     assert result is None
-
-
-# is_orphan with dead PID returns True
-
-
-def test_is_orphan_dead_pid(_use_tmp_lock):
-    """is_orphan with PID not running -> returns True."""
-    state.write_lock(pid=999999)
-
-    with patch("ttp.state.os.kill", side_effect=OSError("No such process")):
-        assert state.is_orphan() is True
-
-
-def test_is_orphan_alive_pid(_use_tmp_lock):
-    """is_orphan with PID still running -> returns False."""
-    state.write_lock(pid=1)
-
-    with (
-        patch("ttp.state.os.kill"),
-        patch("ttp.state._is_pid_ttp", return_value=True),
-    ):  # No exception -> process alive
-        assert state.is_orphan() is False
-
-
-def test_is_orphan_recycled_pid(_use_tmp_lock):
-    """is_orphan with PID still running but recycled -> returns True."""
-    state.write_lock(pid=1)
-
-    with (
-        patch("ttp.state.os.kill"),
-        patch("ttp.state._is_pid_ttp", return_value=False),
-    ):  # PID is alive but not TTP
-        assert state.is_orphan() is True
 
 
 # delete_lock removes the file
@@ -358,120 +325,6 @@ def test_write_lock_file_closes_the_descriptor_on_failure(_use_tmp_lock):
 
 
 # ---------------------------------------------------------------------------
-# _is_pid_ttp — the guard against PID recycling
-# ---------------------------------------------------------------------------
-
-
-def test_is_pid_ttp_recognises_a_ttp_process(tmp_path: Path):
-    cmdline = tmp_path / "cmdline"
-    cmdline.write_bytes(b"/usr/bin/python3\x00/usr/local/bin/ttp\x00start\x00")
-    real_open = open
-    with patch("builtins.open", lambda p, *a, **k: real_open(cmdline, *a, **k)):
-        assert state._is_pid_ttp(4242) is True
-
-
-def test_is_pid_ttp_rejects_an_unrelated_process(tmp_path: Path):
-    cmdline = tmp_path / "cmdline"
-    cmdline.write_bytes(b"/usr/bin/nginx\x00-g\x00daemon off;\x00")
-    real_open = open
-    with patch("builtins.open", lambda p, *a, **k: real_open(cmdline, *a, **k)):
-        assert state._is_pid_ttp(4242) is False
-
-
-def test_is_pid_ttp_is_false_for_a_dead_pid():
-    with patch("builtins.open", side_effect=FileNotFoundError):
-        assert state._is_pid_ttp(999999) is False
-
-
-def test_is_pid_ttp_is_false_when_proc_is_unreadable():
-    with patch("builtins.open", side_effect=PermissionError):
-        assert state._is_pid_ttp(1) is False
-
-
-# ---------------------------------------------------------------------------
-# is_orphan
-# ---------------------------------------------------------------------------
-
-
-def test_is_orphan_false_without_a_lock(_use_tmp_lock):
-    assert state.is_orphan() is False
-
-
-def test_is_orphan_true_for_a_lock_without_a_pid(_use_tmp_lock):
-    """A corrupt lock is an orphan: leaving it would block every future session."""
-    state.LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
-    state.LOCK_PATH.write_text(json.dumps({"transport_port": 9041}), encoding="utf-8")
-    assert state.is_orphan() is True
-
-
-# ---------------------------------------------------------------------------
-# attempt_recovery — the path that runs after a crash, on a machine that may
-# still be routing traffic through a half-torn-down firewall
-# ---------------------------------------------------------------------------
-
-
-def test_attempt_recovery_restores_and_clears_the_lock(_use_tmp_lock):
-    state.write_lock(pid=1, dns_backup={"mounted": True})
-    destroy_firewall = MagicMock()
-    restore_dns = MagicMock()
-
-    assert state.attempt_recovery(destroy_firewall, restore_dns) is True
-
-    destroy_firewall.assert_called_once_with()
-    restore_dns.assert_called_once_with({"mounted": True})
-    assert state.read_lock() is None
-
-
-def test_attempt_recovery_without_a_lock_does_nothing(_use_tmp_lock):
-    destroy_firewall = MagicMock()
-    restore_dns = MagicMock()
-
-    assert state.attempt_recovery(destroy_firewall, restore_dns) is False
-
-    destroy_firewall.assert_not_called()
-    restore_dns.assert_not_called()
-
-
-def test_attempt_recovery_deletes_the_lock_even_when_teardown_fails(_use_tmp_lock):
-    """
-    The lock must go even if the firewall teardown raises. Leaving it behind
-    makes every subsequent `ttp start` refuse to run, on a machine whose network
-    is already in an unknown state.
-    """
-    state.write_lock(pid=1, dns_backup=None)
-    destroy_firewall = MagicMock(side_effect=RuntimeError("nft is gone"))
-    restore_dns = MagicMock()
-
-    with pytest.raises(RuntimeError):
-        state.attempt_recovery(destroy_firewall, restore_dns)
-
-    assert state.read_lock() is None
-    restore_dns.assert_not_called()
-
-
-def test_attempt_recovery_deletes_the_lock_when_dns_restore_fails(_use_tmp_lock):
-    state.write_lock(pid=1, dns_backup={"mounted": True})
-    destroy_firewall = MagicMock()
-    restore_dns = MagicMock(side_effect=OSError("resolv.conf is busy"))
-
-    with pytest.raises(OSError):
-        state.attempt_recovery(destroy_firewall, restore_dns)
-
-    destroy_firewall.assert_called_once()
-    assert state.read_lock() is None
-
-
-def test_attempt_recovery_passes_a_missing_dns_backup_as_none(_use_tmp_lock):
-    state.LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
-    state.LOCK_PATH.write_text(json.dumps({"pid": 1}), encoding="utf-8")
-    restore_dns = MagicMock()
-
-    state.attempt_recovery(MagicMock(), restore_dns)
-
-    restore_dns.assert_called_once_with(None)
-
-
-# ---------------------------------------------------------------------------
 # delete_lock
 # ---------------------------------------------------------------------------
 
@@ -479,44 +332,6 @@ def test_attempt_recovery_passes_a_missing_dns_backup_as_none(_use_tmp_lock):
 def test_delete_lock_is_idempotent(_use_tmp_lock):
     state.delete_lock()
     state.delete_lock()  # must not raise on a lock that is already gone
-
-
-# ---------------------------------------------------------------------------
-# _is_pid_ttp authenticates a process by /proc/<pid>/cmdline, which the owner
-# of that process chooses. It must match argv tokens, never a substring.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "cmdline",
-    [
-        pytest.param(b"/usr/bin/curl\x00http://example.invalid/\x00", id="curl-http-url"),
-        pytest.param(b"/usr/sbin/httpd\x00-DFOREGROUND\x00", id="httpd"),
-        pytest.param(b"/usr/bin/python3\x00-m\x00http.server\x00", id="python-http-server"),
-        pytest.param(b"http\x00", id="attacker-chosen-argv0"),
-        pytest.param(b"/usr/sbin/nginx\x00-g\x00daemon off;\x00", id="unrelated"),
-    ],
-)
-def test_is_pid_ttp_rejects_a_process_that_is_not_ttp(cmdline: bytes) -> None:
-    """ "http" contains "ttp", so a substring test claimed these as ours."""
-    with patch("builtins.open", mock_open(read_data=cmdline)):
-        assert state._is_pid_ttp(4242) is False
-
-
-@pytest.mark.parametrize(
-    "cmdline",
-    [
-        pytest.param(b"/usr/bin/ttp\x00start\x00", id="console-script"),
-        pytest.param(b"/usr/bin/sudo\x00ttp\x00start\x00", id="sudo-console-script"),
-        pytest.param(b"/opt/venv/bin/python3\x00/opt/venv/bin/ttp\x00start\x00", id="venv-script"),
-        pytest.param(b"/usr/bin/python3\x00-m\x00ttp.cli\x00start\x00", id="module-form"),
-    ],
-)
-def test_is_pid_ttp_still_recognises_every_real_invocation(cmdline: bytes) -> None:
-    """The inverse error is worse: a live session reported as an orphan would
-    have attempt_recovery() tear down a working session's firewall and DNS."""
-    with patch("builtins.open", mock_open(read_data=cmdline)):
-        assert state._is_pid_ttp(4242) is True
 
 
 def test_write_lock_records_the_table_fingerprint(_use_tmp_lock):

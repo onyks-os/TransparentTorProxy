@@ -86,8 +86,8 @@ same with plain `nft` and `umount`:
 sudo ./scripts/restore-network.sh
 ```
 
-A `kill -9` or a power cut needs neither: the lock lives in `tmpfs`, and the next
-`ttp start` detects an orphaned one and recovers before starting.
+A power cut needs neither: the lock, the rules and the DNS overlay all live in
+memory. After a `kill -9` they stay, fail-closed, and `sudo ttp stop` removes them.
 
 To remove TTP from the system entirely - stopping any session, unloading the
 SELinux module and removing its markers - use `sudo ttp uninstall`, then remove the

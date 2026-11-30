@@ -180,7 +180,6 @@ TTP is designed to achieve the following security properties, in order of priori
 | Threat                                   | STRIDE Category        | Description                                                          | Mitigation                                                           | Residual Risk                 |
 | :--------------------------------------- | :--------------------- | :------------------------------------------------------------------- | :------------------------------------------------------------------- | :---------------------------- |
 | Lock file tampering by unprivileged user | Tampering              | An attacker modifies `/run/ttp/ttp.lock` to spoof session state      | Lock file is owned by root (`chmod 600`); tmpfs path is root-managed | **Low.** Requires root.       |
-| TOCTOU race on orphan detection          | Elevation of Privilege | Between orphan detection and cleanup, a new session could be started | Atomic lock write + PID validation; only root can run `ttp start`    | **Low.** Root-only execution. |
 
 ### 3.5 `watchdog/` — Session Watchdog Package
 
@@ -414,7 +413,7 @@ Dependency CVE scanning, Dependabot configuration, and the remediation SLA are d
 | Cookie-authenticated Tor control socket           | Preventive             | ✅ Implemented               |
 | Session watchdog with auto-healing                | Detective + Corrective | ✅ Implemented (optional)    |
 | Emergency killswitch (two-strike policy)          | Corrective             | ✅ Implemented               |
-| Crash recovery (orphaned lock detection)          | Corrective             | ✅ Implemented               |
+| Crash recovery (`ttp stop`, `--restore-only`)     | Corrective             | ✅ Implemented               |
 | Sigstore artifact signing                         | Preventive             | ✅ Implemented               |
 | Dependabot CVE monitoring                         | Detective              | ✅ Enabled                   |
 | `pip-audit` scoped to project                     | Detective              | ✅ Documented                |
