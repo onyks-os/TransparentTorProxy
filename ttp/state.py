@@ -145,8 +145,6 @@ def write_lock(
     dns_port: int = 9054,
     allow_root: bool = False,
     lan_bypass: bool = True,
-    watchdog_active: bool = False,
-    watchdog_pid: int | None = None,
     interface: str | None = None,
     bypass_users: list[str] | None = None,
     bypass_groups: list[str] | None = None,
@@ -181,10 +179,6 @@ def write_lock(
         True to allow root processes to bypass Tor.
     lan_bypass:
         True to exempt LAN subnet traffic from Tor routing.
-    watchdog_active:
-        True if the watchdog background daemon is active.
-    watchdog_pid:
-        PID of the active watchdog daemon if running.
     interface:
         The name of the primary active interface being proxyed.
     bypass_users:
@@ -220,8 +214,6 @@ def write_lock(
             "dns_port": dns_port,
             "allow_root": allow_root,
             "lan_bypass": lan_bypass,
-            "watchdog_active": watchdog_active,
-            "watchdog_pid": watchdog_pid,
             "interface": interface,
             "bypass_users": bypass_users if bypass_users is not None else [],
             "bypass_groups": bypass_groups if bypass_groups is not None else [],

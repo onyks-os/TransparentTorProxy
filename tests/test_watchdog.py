@@ -100,15 +100,14 @@ def test_write_watchdog_service_unit(temp_watchdog_path):
 @patch("subprocess.run")
 @patch("ttp.state.update_lock_keys")
 def test_start_watchdog_success(mock_update, mock_run, temp_watchdog_path):
-    """start_watchdog writes the unit, starts it, confirms it is up, records it."""
+    """start_watchdog writes the unit, starts it and confirms it is up."""
     mock_run.return_value = MagicMock(stdout="ActiveState=active\nMainPID=12345\n", returncode=0)
 
     with patch("ttp.watchdog.service.watchdog_observation", return_value={"value": "healthy", "pid": 12345}):
         wd.start_watchdog()
 
     assert temp_watchdog_path.exists()
-    mock_update.assert_any_call(watchdog_requested=True)
-    mock_update.assert_any_call(watchdog_active=True, watchdog_pid=12345)
+    mock_update.assert_called_once_with(watchdog_requested=True)
 
 
 @patch("subprocess.run")
@@ -139,7 +138,7 @@ def test_start_watchdog_failure(mock_run, temp_watchdog_path):
 @patch("subprocess.run")
 @patch("ttp.state.update_lock_keys")
 def test_stop_watchdog(mock_update, mock_run, temp_watchdog_path):
-    """stop_watchdog stops service, unlinks unit file, reloads systemd daemon, and updates state."""
+    """stop_watchdog stops the service, unlinks the unit file and reloads systemd."""
     # Write a dummy unit first
     temp_watchdog_path.parent.mkdir(parents=True, exist_ok=True)
     temp_watchdog_path.write_text("dummy", encoding="utf-8")
@@ -149,7 +148,7 @@ def test_stop_watchdog(mock_update, mock_run, temp_watchdog_path):
 
     assert not temp_watchdog_path.exists()
     assert mock_run.call_count == 2
-    mock_update.assert_called_once_with(watchdog_active=False, watchdog_pid=None)
+    mock_update.assert_not_called()
 
 
 # 4. check_system_integrity
