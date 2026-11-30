@@ -24,16 +24,7 @@ import typer
 from ttp.commands._common import (
     cli_state,
     console,
-    get_uid_from_port,
-    is_port_in_use,
-    is_port_listening_tcp,
-    is_port_listening_udp,
-    parse_txt_dig_ipv4,
-    print_error,
-    require_root,
     setup_logging,
-    validate_bridge_line,
-    verify_tor,
 )
 from ttp.commands.admin import (
     bypass_command,
@@ -42,7 +33,6 @@ from ttp.commands.admin import (
     uninstall_command,
 )
 from ttp.commands.config import config_command
-from ttp.commands.lifecycle import do_stop, signal_handler
 from ttp.commands.monitor import monitor_command
 from ttp.commands.session import (
     check_command,
@@ -54,19 +44,8 @@ from ttp.commands.start import start_command
 from ttp.commands.stop_restart import restart_command, stop_command
 from ttp.commands.watchdog import watchdog_app
 
-# Backward-compatible aliases for tests and external callers
+# Tests patch this name to keep logging off the real log path.
 _setup_logging = setup_logging
-_print_error = print_error
-_require_root = require_root
-_validate_bridge_line = validate_bridge_line
-_get_uid_from_port = get_uid_from_port
-_is_port_in_use = is_port_in_use
-_is_port_listening_tcp = is_port_listening_tcp
-_is_port_listening_udp = is_port_listening_udp
-_verify_tor = verify_tor
-_do_stop = do_stop
-_signal_handler = signal_handler
-_parse_txt_dig_ipv4 = parse_txt_dig_ipv4
 
 app = typer.Typer(
     name="ttp",
