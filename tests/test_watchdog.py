@@ -9,7 +9,7 @@ All system interactions (systemctl, nft, state lock, dns, firewall) are fully mo
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock, mock_open, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -322,64 +322,6 @@ def test_killswitch_still_isolates_without_notification_tools():
 
 
 # 8. Diagnostic helper tests and loop suspension
-@patch("pathlib.Path.exists", return_value=True)
-def test_is_interface_online_up(mock_exists):
-    """is_interface_online returns True if operstate is up and carrier is 1."""
-
-    def read_text_side_effect(self):
-        if "operstate" in str(self):
-            return "up\n"
-        elif "carrier" in str(self):
-            return "1\n"
-        return ""
-
-    with patch("pathlib.Path.read_text", read_text_side_effect):
-        assert wd.is_interface_online("eth0") is True
-
-
-@patch("pathlib.Path.exists", return_value=True)
-def test_is_interface_online_down(mock_exists):
-    """is_interface_online returns False if operstate is down or carrier is 0."""
-
-    # 1. operstate down
-    def read_text_down(self):
-        if "operstate" in str(self):
-            return "down\n"
-        return "1\n"
-
-    with patch("pathlib.Path.read_text", read_text_down):
-        assert wd.is_interface_online("eth0") is False
-
-    # 2. carrier 0
-    def read_text_carrier_zero(self):
-        if "operstate" in str(self):
-            return "up\n"
-        return "0\n"
-
-    with patch("pathlib.Path.read_text", read_text_carrier_zero):
-        assert wd.is_interface_online("eth0") is False
-
-
-@patch("pathlib.Path.exists", return_value=True)
-def test_has_default_route_true(mock_exists):
-    """has_default_route returns True if /proc/net/route has destination 00000000 and mask 00000000."""
-    mock_content = (
-        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
-        "eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
-    )
-    with patch("builtins.open", mock_open(read_data=mock_content)):
-        assert wd.has_default_route() is True
-
-
-@patch("pathlib.Path.exists", return_value=True)
-def test_has_default_route_false(mock_exists):
-    """has_default_route returns False if no default route exists."""
-    mock_content = (
-        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
-        "eth0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n"
-    )
-    with patch("builtins.open", mock_open(read_data=mock_content)):
-        assert wd.has_default_route() is False
 
 
 @patch("ttp.dns.RESOLV_CONF", new="/etc/resolv.conf")
@@ -842,41 +784,6 @@ def test_auto_healing_returns_false_when_the_healing_command_cannot_run(mock_run
 # report a healthy link while the cable is out, the watchdog attributes an
 # ordinary outage to tampering and killswitches a host whose only problem was
 # Wi-Fi. The two failure paths below were the uncovered ones.
-
-
-def test_is_interface_online_is_false_for_an_interface_that_no_longer_exists():
-    """A renamed or removed interface is offline, not an error.
-
-    USB tethering and `systemd`'s predictable-names churn both make
-    `/sys/class/net/<iface>` vanish under a live session, and the lock still
-    holds the old name.
-    """
-    with patch("pathlib.Path.exists", return_value=False):
-        assert wd.is_interface_online("eth0") is False
-
-
-@patch("pathlib.Path.exists", return_value=True)
-def test_is_interface_online_is_false_when_sysfs_cannot_be_read(mock_exists):
-    """Reading sysfs can fail mid-teardown; that must answer False, not raise.
-
-    An interface being torn down exists for the `exists()` call and is gone by
-    the `read_text()`. Raising here would propagate into the watchdog loop.
-    """
-    with patch("pathlib.Path.read_text", side_effect=OSError("no such device")):
-        assert wd.is_interface_online("eth0") is False
-
-
-def test_has_default_route_is_false_without_proc_net_route():
-    """A kernel without /proc/net/route answers False rather than raising."""
-    with patch("pathlib.Path.exists", return_value=False):
-        assert wd.has_default_route() is False
-
-
-@patch("pathlib.Path.exists", return_value=True)
-def test_has_default_route_is_false_when_proc_cannot_be_read(mock_exists):
-    """Same contract as above for an unreadable /proc."""
-    with patch("builtins.open", side_effect=OSError("permission denied")):
-        assert wd.has_default_route() is False
 
 
 # ---------------------------------------------------------------------------

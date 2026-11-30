@@ -77,7 +77,7 @@ def start_command(
         None,
         "--interface",
         "-i",
-        help="Network interface to configure DNS on (auto-detected if omitted).",
+        help="Interface to record in the session, for diagnostics only (default: the default route's). TTP applies to every interface.",
     ),
     bootstrap_timeout: int = typer.Option(
         180,
@@ -342,7 +342,7 @@ def start_command(
     if interface is None:
         interface = dns.detect_active_interface()
     try:
-        dns_backup = dns.apply_dns(interface, disable_ipv6=no_ipv6, dns_port=dns_port)
+        dns_backup = dns.apply_dns(disable_ipv6=no_ipv6, dns_port=dns_port)
     except DNSError as exc:
         logger.error("DNS setup failed: %s", exc)
         _print_error("DNS Setup Failed", str(exc))
@@ -357,8 +357,8 @@ def start_command(
             tor_install.stop_tor_service()
         firewall.destroy_rules()
         raise typer.Exit(code=1)
-    logger.info("Session started: interface=%s", interface)
-    console.print(f"{_PREFIX} DNS set via overlay on interface {interface}.")
+    logger.info("Session started: interface=%s", interface or "unknown")
+    console.print(f"{_PREFIX} DNS set via overlay.")
 
     # --- Step 4: Write lock file ---
     try:

@@ -38,51 +38,6 @@ def _new_since_last_check(name: str, current: int) -> int:
     return current - previous if current >= previous else current
 
 
-def is_interface_online(interface: str) -> bool:
-    """Check if a network interface is physically online (has carrier and is up)."""
-    sys_path = Path(f"/sys/class/net/{interface}")
-    if not sys_path.exists():
-        return False
-    try:
-        # Check operstate
-        operstate_file = sys_path / "operstate"
-        if operstate_file.exists():
-            operstate = operstate_file.read_text().strip().lower()
-            # If state is explicitly down, it is offline
-            if operstate == "down":
-                return False
-
-        # Check carrier
-        carrier_file = sys_path / "carrier"
-        if carrier_file.exists():
-            carrier = carrier_file.read_text().strip()
-            if carrier == "0":
-                return False
-        return True
-    except OSError:
-        return False
-
-
-def has_default_route() -> bool:
-    """Return True if a default gateway route exists in the system."""
-    try:
-        route_path = Path("/proc/net/route")
-        if not route_path.exists():
-            return False
-        with open(route_path) as f:
-            for line in f:
-                parts = line.split()
-                if len(parts) >= 8:
-                    # Destination is 2nd column, Mask is 8th column
-                    dest = parts[1]
-                    mask = parts[7]
-                    if dest == "00000000" and mask == "00000000":
-                        return True
-    except OSError:
-        pass
-    return False
-
-
 def check_system_integrity() -> tuple[Optional[str], Optional[str]]:
     """Verify Tor connection, firewall rules and DNS overlay.
 
