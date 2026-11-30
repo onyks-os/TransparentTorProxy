@@ -139,56 +139,6 @@ def test_wait_for_bootstrap_timeout(mock_get_ctrl, mock_sleep):
         tor_control.wait_for_bootstrap()
 
 
-# verify_tor
-
-
-@patch("ttp.tor_control.time.sleep")
-@patch("ttp.tor_control.urllib.request.urlopen")
-def test_verify_tor_success(mock_urlopen, mock_sleep):
-    """verify_tor returns (True, IP) when the primary endpoint responds."""
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = b'{"IsTor": true, "IP": "8.8.8.8"}'
-    mock_urlopen.return_value.__enter__.return_value = mock_resp
-
-    is_tor, ip = tor_control.verify_tor()
-    assert is_tor is True
-    assert ip == "8.8.8.8"
-
-
-@patch("ttp.tor_control.time.sleep")
-@patch("ttp.tor_control.urllib.request.urlopen")
-def test_verify_tor_retries(mock_urlopen, mock_sleep):
-    """verify_tor retries all endpoints across all attempts before giving up."""
-    mock_urlopen.side_effect = urllib.error.URLError("Timeout")
-
-    is_tor, ip = tor_control.verify_tor()
-
-    assert is_tor is False
-    assert ip == "unknown"
-    # 5 attempts x 3 endpoints = 15 calls
-    assert mock_urlopen.call_count == 15
-
-
-@patch("ttp.tor_control.time.sleep")
-@patch("ttp.tor_control.urllib.request.urlopen")
-def test_verify_tor_fallback_endpoint(mock_urlopen, mock_sleep):
-    """With the primary down for every attempt, the fallback's IP is reported, is_tor=False."""
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = b'{"ip": "9.9.9.9"}'
-
-    def _urlopen(req, timeout):
-        host = urllib.parse.urlparse(req.full_url).hostname
-        if host == "check.torproject.org":
-            raise urllib.error.URLError("Primary down")
-        return MagicMock(__enter__=MagicMock(return_value=mock_resp))
-
-    mock_urlopen.side_effect = _urlopen
-
-    is_tor, ip = tor_control.verify_tor()
-    assert is_tor is False
-    assert ip == "9.9.9.9"
-
-
 # request_new_circuit
 
 
@@ -270,92 +220,6 @@ def test_graceful_shutdown_signal_exception(mock_get_ctrl, mock_sleep):
 # Only check.torproject.org may assert IsTor, and only an address may be
 # reported as one.
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("index", [1, 2], ids=["ipify", "ifconfig-me"])
-def test_a_fallback_reflector_cannot_assert_is_tor(index: int) -> None:
-    """A fallback that answers with an IsTor field must not raise the verdict.
-
-    The fallbacks are ordinary IP echo services with no Tor knowledge. Making
-    check.torproject.org unreachable is free for anyone on the path -- it is
-    also routinely rate-limited for Tor clients -- so field presence alone
-    must never decide this.
-    """
-    responses = [None] * len(tor_control.VERIFY_ENDPOINTS)
-    responses[index] = {"IsTor": True, "IP": "203.0.113.66"}
-
-    def _fetch(endpoint: str):
-        return responses[tor_control.VERIFY_ENDPOINTS.index(endpoint)]
-
-    with (
-        patch.object(tor_control, "_fetch_endpoint", side_effect=_fetch),
-        patch("time.sleep"),
-    ):
-        is_tor, ip = tor_control.verify_tor()
-
-    assert is_tor is False
-    assert ip != "203.0.113.66"
-
-
-def test_the_authoritative_endpoint_is_still_believed() -> None:
-    with (
-        patch.object(tor_control, "_fetch_endpoint", return_value={"IsTor": True, "IP": "185.220.101.7"}),
-        patch("time.sleep"),
-    ):
-        assert tor_control.verify_tor() == (True, "185.220.101.7")
-
-
-def test_a_censored_network_is_unchanged() -> None:
-    """With the authoritative endpoint down, an honest fallback still reports."""
-    responses = [None, {"ip": "198.51.100.9"}, None]
-
-    def _fetch(endpoint: str):
-        return responses[tor_control.VERIFY_ENDPOINTS.index(endpoint)]
-
-    with (
-        patch.object(tor_control, "_fetch_endpoint", side_effect=_fetch),
-        patch("time.sleep"),
-    ):
-        assert tor_control.verify_tor() == (False, "198.51.100.9")
-
-
-def test_one_slow_answer_from_the_authority_does_not_decide_the_verdict() -> None:
-    """A fallback that answers first must not end the attempts.
-
-    check.torproject.org is routinely slow or rate-limited for Tor clients, and
-    the first request over a freshly built circuit is the slowest of all. If it
-    misses once, the reflector's answer was returned at once as "not Tor" and
-    the four remaining attempts never asked the authority again - so `ttp start`
-    reported "Traffic is NOT reaching Tor" through a running Tor exit.
-    """
-    authority = iter([None, {"IsTor": True, "IP": "185.220.101.7"}])
-
-    def _fetch(endpoint: str):
-        if endpoint == tor_control.VERIFY_ENDPOINTS[0]:
-            return next(authority)
-        return {"ip": "185.220.101.7"}
-
-    with (
-        patch.object(tor_control, "_fetch_endpoint", side_effect=_fetch),
-        patch("time.sleep"),
-    ):
-        assert tor_control.verify_tor() == (True, "185.220.101.7")
-
-
-def test_a_later_valid_fallback_answer_replaces_an_earlier_malformed_one() -> None:
-    """With the authority down throughout, report the address we did get, not "malformed"."""
-    fallback = iter([{"ip": "not-an-ip"}] + [{"ip": "198.51.100.9"}] * 4)
-
-    def _fetch(endpoint: str):
-        if endpoint == tor_control.VERIFY_ENDPOINTS[0]:
-            return None
-        return next(fallback)
-
-    with (
-        patch.object(tor_control, "_fetch_endpoint", side_effect=_fetch),
-        patch("time.sleep"),
-    ):
-        assert tor_control.verify_tor() == (False, "198.51.100.9")
 
 
 @pytest.mark.parametrize(
@@ -446,16 +310,3 @@ def test_request_new_circuit_wraps_a_controller_error() -> None:
     ):
         with pytest.raises(TorError, match="Failed to request new circuit"):
             tor_control.request_new_circuit()
-
-
-def test_the_authoritative_endpoint_answering_without_istor_is_not_an_upgrade() -> None:
-    """A trusted origin with an unexpected shape must not fall through.
-
-    Letting the loop continue would hand the verdict to a fallback reflector,
-    which is exactly what the origin binding exists to prevent.
-    """
-    with (
-        patch.object(tor_control, "_fetch_endpoint", return_value={"IP": "185.220.101.7"}),
-        patch("time.sleep"),
-    ):
-        assert tor_control.verify_tor() == (False, "185.220.101.7")

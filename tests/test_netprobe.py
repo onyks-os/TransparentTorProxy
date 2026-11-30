@@ -22,7 +22,7 @@ import pytest
 
 from ttp import netprobe, tor_control
 
-URL = tor_control.VERIFY_ENDPOINTS[0]
+URL = netprobe.ENDPOINTS[0]
 
 
 # The child: what it may hand back -------------------------------------------
@@ -131,10 +131,6 @@ def test_without_root_the_fetch_stays_in_process():
         assert tor_control._fetch_endpoint(URL) == {"ip": "203.0.113.5"}
     direct.assert_called_once_with(URL)
     run.assert_not_called()
-
-
-def test_the_child_and_the_parent_agree_on_the_endpoints():
-    assert tuple(tor_control.VERIFY_ENDPOINTS) == netprobe.ENDPOINTS
 
 
 def test_the_child_reads_a_bounded_body_and_parses_it():

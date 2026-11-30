@@ -90,7 +90,7 @@ def test_the_retry_budget_is_not_silently_disarmed():
 
     The two tests above would still pass with a budget of one if their fixtures
     were adjusted to match, so the budget itself is asserted here: it exists to
-    mirror `ttp.tor_control.verify_tor`, which makes five attempts.
+    mirror `ttp.probe.verify_session`, which makes five attempts.
     """
     assert leak_ip._ATTEMPTS >= 5
     assert leak_ip._BACKOFF_SECONDS >= 1
