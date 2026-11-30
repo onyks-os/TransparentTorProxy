@@ -46,9 +46,21 @@ result() { # PASS|FAIL name reason
 # Through QGA: the killswitch drops inbound traffic, SSH included.
 killswitch() { vm_guest 'nft list table inet ttp 2>/dev/null' | grep -q 'chain filter_input'; }
 tor_active() { [ "$(vm_guest 'systemctl is-active ttp-tor' || true)" = active ]; }
-watchdog_said() { vm_guest "journalctl -u ttp-watchdog -o cat --no-pager" | grep -qF "$1"; }
+# The confined watchdog cannot open root's log file, so only WARNING and above
+# reach its journal: a successful heal logs nothing there. These are the lines
+# that do appear (ttp/watchdog/supervisor.py and integrity.py).
+watchdog_said() { vm_guest "journalctl -u ttp-watchdog -o cat --no-pager" | grep -cF "$1" || true; }
+HEALING="Initiating auto-healing for failed component 'tor'"
+REFUSED="Failed to restart Tor service"
+UNHEALED="Local integrity failure in tor"
+tor_starts() { vm_guest "journalctl -u ttp-tor -o cat --no-pager" | grep -c '^Started ttp-tor.service' || true; }
 
-trap 'vm_guest "journalctl -u ttp-watchdog -o cat --no-pager" >"$VM_WORK/heal-watchdog.log" 2>&1 || true; vm_kill' EXIT
+# shellcheck disable=SC2329 # collect runs from the EXIT trap
+collect() {
+    vm_guest "journalctl -u ttp-watchdog --no-pager" >"$VM_WORK/heal-watchdog.log" 2>&1 || true
+    vm_guest "journalctl -u ttp-tor -u polkit --no-pager" >"$VM_WORK/heal-tor.log" 2>&1 || true
+}
+trap 'collect; vm_kill' EXIT
 
 vm_kill
 vm_fetch_image
@@ -79,20 +91,27 @@ else
 fi
 
 # 2. A Tor stop the watchdog must heal: one check interval (15 s) plus the restart.
+starts_before="$(tor_starts)"
 vm_ssh 'sudo systemctl stop ttp-tor'
-vm_log "ttp-tor stopped; waiting for the watchdog"
+vm_log "ttp-tor stopped (started $starts_before times so far); waiting for the watchdog"
 deadline=$((SECONDS + 90))
-until watchdog_said "Restarted Tor service successfully" && tor_active; do
+until [ "$(watchdog_said "$HEALING")" -ge 1 ] && [ "$(tor_starts)" -gt "$starts_before" ] && tor_active; do
     if killswitch; then
         result FAIL "watchdog heals a stopped Tor" "killswitch engaged instead"
         exit 1
     fi
-    [ "$SECONDS" -lt "$deadline" ] || { result FAIL "watchdog heals a stopped Tor" "no restart within 90 s"; exit 1; }
+    [ "$SECONDS" -lt "$deadline" ] || { result FAIL "watchdog heals a stopped Tor" "no heal and restart within 90 s"; exit 1; }
     sleep 3
 done
-sleep 5 # the heal is logged before the next check could still trip the killswitch
+sleep 20 # past the next 15 s check, which re-evaluates the healed session
 if killswitch; then
     result FAIL "watchdog heals a stopped Tor" "restarted, then the killswitch engaged"
+    exit 1
+elif [ "$(watchdog_said "$REFUSED")" -gt 0 ] || [ "$(watchdog_said "$UNHEALED")" -gt 0 ]; then
+    result FAIL "watchdog heals a stopped Tor" "Tor is up, but the watchdog logged a failed heal"
+    exit 1
+elif ! tor_active; then
+    result FAIL "watchdog heals a stopped Tor" "ttp-tor went down again"
     exit 1
 fi
 result PASS "watchdog heals a stopped Tor" "ttp-tor restarted by ttp-watchdog, no killswitch"
@@ -105,7 +124,7 @@ until killswitch; do
     [ "$SECONDS" -lt "$deadline" ] || break
     sleep 3
 done
-if killswitch && watchdog_said "Auto-healing command failed for 'tor'"; then
+if killswitch && [ "$(watchdog_said "$REFUSED")" -gt 0 ]; then
     result PASS "control: without polkit the heal is refused" "killswitch engaged, restart refused"
 else
     result FAIL "control: without polkit the heal is refused" "no killswitch or no refused restart: the check above proves nothing"
