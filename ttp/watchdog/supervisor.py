@@ -18,9 +18,9 @@ from ttp.exceptions import StateError
 from ttp.runtime_records import session_store
 from ttp.session_safety import emergency_latched, request_emergency
 from ttp.settings import Settings
-from ttp.watchdog.fsm import WatchdogFSM
 from ttp.watchdog.integrity import attempt_auto_healing, check_system_integrity
 from ttp.watchdog.progress import CheckDeadline, bounded_check, notify_progress
+from ttp.watchdog.subscriptions import EventSubscriptions
 
 logger = logging.getLogger("ttp")
 
@@ -47,7 +47,7 @@ def run_supervisor() -> None:
     if not instance_id or uuid.UUID(instance_id).hex != instance_id:
         raise StateError("Watchdog requires a systemd invocation identity")
     store = session_store()
-    fsm = WatchdogFSM()
+    events = EventSubscriptions()
     observation: dict[str, Any] = {"value": "unknown", "instance_id": instance_id, "observed_at": None}
     ready = False
     last_check = -settings.check_interval
@@ -64,8 +64,9 @@ def run_supervisor() -> None:
 
     try:
         publish("unknown", "watchdog.initializing")
-        fsm.initialize(interface=lock.get("interface"), interval_seconds=settings.check_interval)
-        if fsm.netlink_socket is None or fsm.inotify_fd < 0 or fsm.wd_real < 0 or fsm.wd_link < 0:
+        logger.info("Watchdog: watching nftables and resolv.conf. Heartbeat: %d s", settings.check_interval)
+        events.open()
+        if events.netlink_socket is None or events.inotify_fd < 0 or events.wd_real < 0 or events.wd_link < 0:
             raise StateError("Required event subscriptions could not be established")
         while True:
             current = state.read_lock(strict=True)
@@ -116,8 +117,8 @@ def run_supervisor() -> None:
             store.write("watchdog", session_id, observation)
             notify_progress(ready=not ready)
             ready = True
-            assert fsm.netlink_socket is not None
-            sources: list[socket.socket | int] = [fsm.netlink_socket, fsm.inotify_fd]
+            assert events.netlink_socket is not None
+            sources: list[socket.socket | int] = [events.netlink_socket, events.inotify_fd]
             delay = min(settings.heartbeat_interval, max(0, settings.check_interval - (boottime() - last_check)))
             if latched:
                 delay = settings.heartbeat_interval
@@ -128,22 +129,22 @@ def run_supervisor() -> None:
             if readable:
                 # Invalidate before draining queues or doing any expensive work.
                 publish("unknown", "watchdog.event_invalidated")
-                if fsm.inotify_fd in readable:
+                if events.inotify_fd in readable:
                     from ttp.watchdog.inotify import inotify_watch_lost
 
                     try:
-                        lost = inotify_watch_lost(os.read(fsm.inotify_fd, 65536))
+                        lost = inotify_watch_lost(os.read(events.inotify_fd, 65536))
                     except BlockingIOError:
                         lost = False
                     if lost:
-                        fsm.readd_watch()
-                        if fsm.wd_real < 0 or fsm.wd_link < 0:
+                        events.readd_watch()
+                        if events.wd_real < 0 or events.wd_link < 0:
                             raise StateError("DNS event subscription was lost")
-                fsm.flush_event_buffers(readable)
+                events.flush_event_buffers(readable)
                 last_check = -settings.check_interval
     except Exception:
         logger.exception("Required watchdog failed")
         request_emergency(lock, _cause("watchdog", "watchdog.failed"), repair=True)
         raise
     finally:
-        fsm.shutdown()
+        events.close()

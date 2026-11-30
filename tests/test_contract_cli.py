@@ -131,7 +131,6 @@ def test_required_watchdog_cannot_be_stopped_separately(monkeypatch):
 
 @pytest.mark.parametrize("failure", ["settings", "service"])
 def test_manual_watchdog_start_never_succeeds_without_requested_supervision(monkeypatch, failure):
-    monkeypatch.setattr("ttp.commands._preflight.require_watchdog_dependency", Mock())
     if failure == "settings":
         monkeypatch.setattr(Settings, "from_snapshot", Mock(side_effect=SettingsError("invalid policy")))
     else:

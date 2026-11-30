@@ -13,7 +13,6 @@ that is only reached in an emergency is the last place to find out it raises.
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -26,7 +25,7 @@ from ttp import state, tor_control
 from ttp.commands import lifecycle
 from ttp.exceptions import FirewallError, TorError
 from ttp.firewall import runner
-from ttp.watchdog import alerts, fsm
+from ttp.watchdog import alerts, subscriptions
 
 # ---------------------------------------------------------------------------
 # The emergency killswitch
@@ -148,45 +147,6 @@ def test_a_firewall_error_during_apply_is_rolled_back_and_raised_unchanged():
 # ---------------------------------------------------------------------------
 
 
-def test_the_bundled_transitions_is_used_when_the_system_has_none(tmp_path, monkeypatch):
-    """In-process twin of the subprocess test in test_watchdog_dependency.py,
-    so the fallback is measured by coverage."""
-    vendor = tmp_path / "vendor"
-    (vendor / "transitions").mkdir(parents=True)
-    (vendor / "transitions" / "__init__.py").write_text("class Machine:\n    pass\n", encoding="utf-8")
-
-    class OnlyTheVendoredCopy:
-        def find_spec(self, name, path=None, target=None):
-            if name != "transitions":
-                return None
-            import importlib.machinery
-
-            spec = importlib.machinery.PathFinder.find_spec(name, [p for p in sys.path if p == str(vendor)])
-            if spec is None:
-                raise ModuleNotFoundError(name=name)
-            return spec
-
-    monkeypatch.delitem(sys.modules, "transitions", raising=False)
-    monkeypatch.setattr(sys, "meta_path", [OnlyTheVendoredCopy(), *sys.meta_path])
-    monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.setattr(fsm, "VENDOR_DIR", vendor)
-    try:
-        machine = fsm.load_machine()
-        assert Path(sys.modules[machine.__module__].__file__).is_relative_to(vendor)
-    finally:
-        sys.modules.pop("transitions", None)
-
-
-def test_an_unusable_bundled_copy_is_reported_as_such(tmp_path, monkeypatch):
-    vendor = tmp_path / "vendor"
-    (vendor / "transitions").mkdir(parents=True)
-    monkeypatch.setitem(sys.modules, "transitions", None)  # every import of it fails
-    monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.setattr(fsm, "VENDOR_DIR", vendor)
-    with pytest.raises(fsm.WatchdogUnavailableError, match="bundled copy unusable"):
-        fsm.load_machine()
-
-
 @pytest.fixture
 def machine_deps():
     libc = MagicMock()
@@ -198,27 +158,25 @@ def machine_deps():
         patch("ctypes.util.find_library", return_value="libc.so.6"),
         patch("os.set_blocking"),
         patch("os.close"),
-        patch("ttp.watchdog.fsm.trigger_emergency_killswitch") as killswitch,
-        patch("ttp.watchdog.fsm.attempt_auto_healing"),
+        patch("ttp.watchdog.subscriptions.trigger_emergency_killswitch") as killswitch,
     ):
         yield {"sock": sock.return_value, "libc": libc, "killswitch": killswitch}
 
 
 def test_shutdown_survives_a_watch_the_kernel_refuses_to_remove(machine_deps):
-    watchdog = fsm.WatchdogFSM()
-    watchdog.initialize(interval_seconds=15)
+    watchdog = subscriptions.EventSubscriptions()
+    watchdog.open()
     machine_deps["libc"].inotify_rm_watch.side_effect = OSError("EINVAL")
-    watchdog.shutdown()
-    assert watchdog.state == "stopped"
+    watchdog.close()
     assert watchdog.inotify_fd == -1
 
 
 def test_inotify_failure_fires_the_killswitch_even_if_the_netlink_socket_will_not_close(machine_deps):
     machine_deps["libc"].inotify_init.return_value = -1
     machine_deps["sock"].close.side_effect = OSError("EBADF")
-    watchdog = fsm.WatchdogFSM()
+    watchdog = subscriptions.EventSubscriptions()
     with pytest.raises(OSError, match="inotify_init failed"):
-        watchdog.initialize(interval_seconds=15)
+        watchdog.open()
     machine_deps["killswitch"].assert_called_once()
     assert machine_deps["killswitch"].call_args.args[0] == "dns"
 
@@ -416,17 +374,9 @@ def test_an_unexpected_error_during_apply_is_rolled_back_as_a_firewall_error():
     destroy.assert_called_once()
 
 
-def test_without_transitions_or_a_bundle_the_watchdog_is_unavailable(tmp_path, monkeypatch):
-    monkeypatch.setitem(sys.modules, "transitions", None)
-    monkeypatch.setattr(fsm, "VENDOR_DIR", tmp_path / "no-bundle")
-    with pytest.raises(fsm.WatchdogUnavailableError, match="python3-transitions"):
-        fsm.load_machine()
-    assert fsm.watchdog_dependency_available() is False
-
-
 def test_readd_watch_survives_a_watch_the_kernel_refuses_to_remove(machine_deps):
-    watchdog = fsm.WatchdogFSM()
-    watchdog.initialize(interval_seconds=15)
+    watchdog = subscriptions.EventSubscriptions()
+    watchdog.open()
     machine_deps["libc"].inotify_rm_watch.side_effect = OSError("EINVAL")
     watchdog.readd_watch()
     assert watchdog.wd_real >= 0 or watchdog.wd_link >= 0

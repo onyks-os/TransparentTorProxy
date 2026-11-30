@@ -237,9 +237,9 @@ separates root-owned intent from observations and the persistent emergency latch
   subscriptions, completes an initial bounded local evaluation, then sends
   `READY=1`. Heartbeats come from useful loop progress, not a background timer.
   Events invalidate observations immediately; local checks continue offline.
-* **`fsm.py`** provides event-resource initialization and shutdown; the old FSM
-  recovery callbacks remain internal compatibility helpers, not the runtime
-  session policy. `inotify.py` only decodes watch-loss events.
+* **`subscriptions.py`** opens and closes the netlink (nftables) and inotify
+  (resolv.conf) subscriptions; a failure to open them engages the killswitch.
+  `inotify.py` only decodes watch-loss events.
 * **`service.py`** creates a volatile `Type=notify` service with `WatchdogSec`,
   bounded restarts and an independent `ExecStopPost` containment handler. The
   watchdog account retains only `CAP_NET_ADMIN`. A stopped/hung process is killed
@@ -470,12 +470,12 @@ Building system packages is handled by scripts in the `packaging/` directory:
 * `release.sh`: Orchestrates the full release: Python wheel/sdist build + `twine check`, cleanup of prior artifacts, `.deb` (via `build_deb.sh`), `.rpm` when `rpmbuild` is available (via `build_rpm.sh`), and `SHA256SUMS.txt` for the produced packages. Invoked by `make packages` (`make build` builds only the Python distributions).
 * Step 0 runs `python -m build` with `TMPDIR` set **only for that command** to a project-local `.build_tmp` directory on disk. That avoids heavy use of RAM-backed `/tmp` on memory-constrained machines. The variable is not exported to the rest of the script so downstream tools (for example `dpkg-deb` inside `build_deb.sh`) keep using the system default temporary directory.
 * `build_deb.sh`: Generates a Debian archive.
-* `build_rpm.sh`: Generates a Fedora RPM. The rpm's Python ABI and site-packages path come from the Python that builds it, so on any host other than the target Fedora (44) it builds inside a Fedora container. It bundles `transitions`, which Fedora does not package, into `/usr/lib/transparent-tor-proxy/vendor`, from a wheel pinned in `bundled-transitions.env`.
+* `build_rpm.sh`: Generates a Fedora RPM. The rpm's Python ABI and site-packages path come from the Python that builds it, so on any host other than the target Fedora (44) it builds inside a Fedora container.
 * `build_python.sh`: Builds the wheel and sdist in a throwaway venv installed from `build-requirements.txt` with `--require-hashes`; every artifact containing the wheel is built through it.
 * `make_sbom.py` / `validate_sbom.py`: Write a CycloneDX SBOM beside each artifact, read from the artifact, and validate it against the official schema.
 * Reproducibility: every timestamp comes from `SOURCE_DATE_EPOCH` (the commit's), and `scripts/check-reproducible.sh` builds twice and requires identical bytes.
-* `smoke_test.sh`: Installs a built .deb or .rpm, or builds and installs the PKGBUILD, in a clean container, and checks that the CLI runs, the watchdog can be built and teardown imports. CI runs it on every push; the release job runs it before signing.
-* `PKGBUILD`: Arch build recipe for the checkout it sits in (`cd packaging && makepkg -si`). Bundles `transitions` like the .rpm.
+* `smoke_test.sh`: Installs a built .deb or .rpm, or builds and installs the PKGBUILD, in a clean container, and checks that the CLI runs, the watchdog imports and teardown imports. CI runs it on every push; the release job runs it before signing.
+* `PKGBUILD`: Arch build recipe for the checkout it sits in (`cd packaging && makepkg -si`).
 
 ---
 
@@ -516,7 +516,7 @@ suites.
 * **`test_firewall.py`**: Asserts DNS redirect appears BEFORE LAN bypass (critical - gateway DNS leak prevention), BEFORE loopback accept, BEFORE TCP redirect. Verifies IPv6 drop (when unsupported) or redirection (when supported), DoT rejection, DoH IP-level blocking, bypass user/group (split tunneling) rule injection, emergency killswitch table application, and teardown lockdown rule construction/execution.
 * **`test_dns.py`**: Asserts correct mount --bind overlay, stale mount cleanup, and lazy umount.
 * **`test_state.py`**: Asserts lock creation, reading, and orphan detection.
-* **`test_fsm.py`**: Verifies WatchdogFSM state machine transitions, triggers, and callback handlers under mock conditions.
+* **`test_watchdog_subscriptions.py`**: Verifies the netlink and inotify subscriptions open, close and fail closed, under mock conditions.
 * **`test_cli_*.py`** (`start`, `stop`, `bypass`, `misc`): Verify command orchestration, option injection, UI flow, non-root OSError safety, stop command execution order (lockdown -> shutdown -> conntrack flush -> destroy), and conntrack handling when utility is missing.
 * **`test_tor_control.py`**: Verifies Tor daemon interaction, IP checking logic, and circuit bootstrap/rotation.
 * **`test_tor_install.py`**: Asserts correct PM selection, torrc generation (including DoH blocking mapping), and service management.

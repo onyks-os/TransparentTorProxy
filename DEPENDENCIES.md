@@ -22,7 +22,6 @@ These are required to run the core `ttp` application. The floors are the version
 | [typer](https://pypi.org/project/typer/)             | `>=0.9.0`          | MIT     | CLI command construction, parameter validation, and user interface.                                       |
 | [stem](https://pypi.org/project/stem/)               | `>=1.8.2`          | LGPLv3  | Interfacing with the Tor control port/socket (e.g., authenticating, checking status, signaling `NEWNYM`). |
 | [rich](https://pypi.org/project/rich/)               | `>=13.7.1`         | MIT     | Rich text formatting, colorized terminal outputs, and interactive styling.                                |
-| [transitions](https://pypi.org/project/transitions/) | `>=0.9.0`          | MIT     | Finite state machine engine governing the watchdog daemon. Only the watchdog imports it; the .rpm and the PKGBUILD bundle it (see below). |
 
 #### Build & Development Dependencies
 

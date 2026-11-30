@@ -89,8 +89,6 @@ package. It is read from the package itself by `packaging/make_sbom.py`, so it
 declares:
 
 - the package, by version and SHA-256;
-- what it **contains** besides TTP - for the `.rpm`, the copy of `transitions` it
-  bundles, by version and by the digest of the wheel it was unpacked from;
 - what it **requires**, as the package declares it, with the version floor and who
   is expected to provide it (`pip`, or the distribution).
 

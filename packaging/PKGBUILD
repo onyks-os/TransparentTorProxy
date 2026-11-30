@@ -45,13 +45,12 @@ license=('MIT')
 
 # Runtime dependencies. Pacman will ensure these are installed before TTP runs.
 # Notice how Arch package names differ slightly from Debian (e.g., 'python-typer' instead of 'python3-typer').
-# python-six is for the bundled transitions below.
 optdepends=('networkmanager: required VPN mode' 'wireguard-tools: required VPN mode'
             'apparmor: required for managed Tor when the kernel selects AppArmor')
 
 # polkit: its daemon reads 50-ttp-watchdog.rules, which lets ttp-watchdog
 # restart ttp-tor; without it the watchdog's Tor heal is refused.
-depends=('python>=3.12' 'python-typer' 'python-rich' 'python-stem' 'python-six' 'nftables' 'tor' 'polkit')
+depends=('python>=3.12' 'python-typer' 'python-rich' 'python-stem' 'nftables' 'tor' 'polkit')
 
 # Build dependencies. These are only needed temporarily while creating the package.
 # python-hatchling is the build backend; with --no-isolation it must be installed.
@@ -62,16 +61,8 @@ makedepends=('python-build' 'python-installer' 'python-wheel' 'python-hatchling'
 # It used to list that directory as "local-source::..", which makepkg rejects
 # ("local-source was not found in the build directory"), so the documented
 # `cd packaging && makepkg -si` could not build anything.
-#
-# Arch has `transitions` only in the AUR, so it is bundled into a private
-# directory that ttp falls back to (ttp/watchdog/fsm.py, VENDOR_DIR). Same
-# version and digest as packaging/bundled-transitions.env.
-_transitions_whl=transitions-0.9.3-py2.py3-none-any.whl
-source=("https://files.pythonhosted.org/packages/f4/05/fea3020e90aa378941ff10de8860fb3b1288313c27efd10fa0c476498f7e/${_transitions_whl}")
-noextract=("${_transitions_whl}")
-
-# Checksums to verify source file integrity.
-sha256sums=('02463248f2b668d86f66636b1e3c9e8de84d93e22915247f4e1aa9ee1cae28aa')
+source=()
+sha256sums=()
 
 # The build() function is run first. Its job is to compile the code.
 build() {
@@ -107,10 +98,6 @@ package() {
     # Install Polkit rules
     install -Dm644 ttp/resources/polkit/50-ttp-watchdog.rules "$pkgdir/usr/share/polkit-1/rules.d/50-ttp-watchdog.rules"
     
-    # The bundled transitions, where ttp falls back to it.
-    install -d "$pkgdir/usr/lib/transparent-tor-proxy/vendor"
-    bsdtar -xf "$srcdir/${_transitions_whl}" -C "$pkgdir/usr/lib/transparent-tor-proxy/vendor"
-
     # Install the license file (required by Arch Linux standards for MIT).
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 assets/ttp.conf.example "$pkgdir/usr/share/doc/$pkgname/ttp.conf.example"

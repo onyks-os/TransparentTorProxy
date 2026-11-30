@@ -31,11 +31,8 @@ engine="$(command -v podman || command -v docker || true)"
 checks='
 ttp --help > /dev/null
 echo "ok: ttp --help"
-# The watchdog state machine must be buildable: this is what needs transitions,
-# from the distribution or from the copy the package bundles.
-python3 -c "from ttp.watchdog.fsm import WatchdogFSM; WatchdogFSM()"
-echo "ok: WatchdogFSM() builds"
-python3 -c "import sys; from ttp.watchdog.fsm import load_machine; m = load_machine(); print(\"    transitions from\", sys.modules[m.__module__].__file__)"
+python3 -c "from ttp.watchdog.subscriptions import EventSubscriptions; EventSubscriptions()"
+echo "ok: the watchdog imports"
 # And everything ttp stop imports must import even so.
 python3 -c "import ttp.commands.lifecycle, ttp.commands.stop_restart, ttp.watchdog"
 echo "ok: teardown modules import"

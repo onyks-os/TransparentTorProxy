@@ -5,7 +5,7 @@
 
 0.4.9's single sbom.json came from cdxgen run on the checkout: it listed the CI
 runner's rich 15.0.0 and typer 0.27.2, neither of which is in the .deb (it uses
-the distribution's) and omitted the `transitions` the .rpm bundles. These tests
+the distribution's) and omitted the `transitions` the .rpm then bundled. These tests
 feed packaging/make_sbom.py artifacts - real archives for the wheel and sdist,
 recorded `dpkg-deb`/`rpm` answers for the native packages - and check what it
 declares, and that every result is valid CycloneDX.
@@ -36,7 +36,7 @@ Metadata-Version: 2.4
 Name: transparent-tor-proxy
 Version: 9.9.9
 Requires-Dist: rich>=13.7.1
-Requires-Dist: transitions>=0.9.0
+Requires-Dist: stem>=1.8.2
 Requires-Dist: pytest>=9.1.1; extra == 'dev'
 """
 
@@ -78,7 +78,7 @@ def test_a_python_distribution_declares_its_runtime_requirements_not_its_extras(
     bom = make_sbom.sbom_for(request.getfixturevalue(fixture))
     _valid(bom)
     components = _components(bom)
-    assert set(components) == {"rich", "transitions"}, "an extra is not a runtime requirement"
+    assert set(components) == {"rich", "stem"}, "an extra is not a runtime requirement"
     assert _props(components["rich"]) == {"ttp:provided-by": "pip", "ttp:version-constraint": ">=13.7.1"}
     assert bom["metadata"]["component"]["version"] == "9.9.9"
 
@@ -109,8 +109,7 @@ def _fake(outputs: dict[tuple[str, ...], str]):
     return run
 
 
-def _rpm_outputs(files: str) -> dict[tuple[str, ...], str]:
-    bundle = make_sbom._bundle_env()
+def _rpm_outputs(provides: str = "") -> dict[tuple[str, ...], str]:
     return {
         ("rpm", "-qp", "--queryformat"): "9.9.9\n1.fc44\n",
         ("rpm", "-qp", "--requires"): "\n".join(
@@ -123,38 +122,30 @@ def _rpm_outputs(files: str) -> dict[tuple[str, ...], str]:
                 "rpmlib(CompressedFileNames) <= 3.0.4-1",
             ]
         ),
-        ("rpm", "-qp", "--list"): files,
-        ("rpm", "-qp", "--provides"): f"bundled(python3dist(transitions)) = {bundle['TRANSITIONS_VERSION']}\n",
+        ("rpm", "-qp", "--provides"): provides,
     }
 
 
-def test_the_rpm_declares_the_copy_of_transitions_it_carries(tmp_path, monkeypatch):
+def test_the_rpm_declares_what_it_requires_with_its_floors(tmp_path, monkeypatch):
     rpm = tmp_path / "transparent-tor-proxy-9.9.9-1.fc44.noarch.rpm"
     rpm.write_bytes(b"not really an rpm")
-    files = "/usr/lib/transparent-tor-proxy/vendor/transitions/core.py\n/usr/bin/ttp\n"
-    monkeypatch.setattr(make_sbom.subprocess, "run", _fake(_rpm_outputs(files)))
+    monkeypatch.setattr(make_sbom.subprocess, "run", _fake(_rpm_outputs()))
 
     bom = make_sbom.sbom_for(rpm)
     _valid(bom)
     components = _components(bom)
-    bundle = make_sbom._bundle_env()
-
-    bundled = components["transitions"]
-    assert bundled["version"] == bundle["TRANSITIONS_VERSION"]
-    assert bundled["hashes"] == [{"alg": "SHA-256", "content": bundle["TRANSITIONS_SHA256"]}]
-    assert _props(bundled)["ttp:provided-by"] == "bundled"
-
     # The interpreter and the rpm runtime are not components; the generated
     # python3.Xdist floor is folded onto the package that provides it.
-    assert set(components) == {"transitions", "python3-rich", "tor"}
+    assert set(components) == {"python3-rich", "tor"}
     assert _props(components["python3-rich"])["ttp:version-constraint"] == ">= 13.7.1"
 
 
-def test_an_rpm_that_declares_a_bundle_it_does_not_contain_is_refused(tmp_path, monkeypatch):
+def test_an_rpm_that_bundles_a_package_is_refused_not_described_without_it(tmp_path, monkeypatch):
     rpm = tmp_path / "transparent-tor-proxy-9.9.9-1.fc44.noarch.rpm"
     rpm.write_bytes(b"x")
-    monkeypatch.setattr(make_sbom.subprocess, "run", _fake(_rpm_outputs("/usr/bin/ttp\n")))
-    with pytest.raises(SystemExit, match="does not contain it"):
+    provides = "bundled(python3dist(transitions)) = 0.9.3\n"
+    monkeypatch.setattr(make_sbom.subprocess, "run", _fake(_rpm_outputs(provides)))
+    with pytest.raises(SystemExit, match="does not describe"):
         make_sbom.sbom_for(rpm)
 
 
@@ -167,18 +158,17 @@ def test_the_deb_declares_what_it_depends_on_with_its_floors(tmp_path, monkeypat
         _fake(
             {
                 ("Version",): "9.9.9\n",
-                ("Depends",): "python3, python3-rich (>= 13.7.1), python3-transitions (>= 0.9.0), tor\n",
+                ("Depends",): "python3, python3-rich (>= 13.7.1), python3-stem (>= 1.8.2), tor\n",
             }
         ),
     )
     bom = make_sbom.sbom_for(deb)
     _valid(bom)
     components = _components(bom)
-    assert _props(components["python3-transitions"]) == {
+    assert _props(components["python3-stem"]) == {
         "ttp:provided-by": "distribution",
-        "ttp:version-constraint": ">= 0.9.0",
+        "ttp:version-constraint": ">= 1.8.2",
     }
-    assert "transitions" not in components, "the .deb bundles nothing"
 
 
 def test_the_release_publishes_and_signs_the_per_artifact_sboms():

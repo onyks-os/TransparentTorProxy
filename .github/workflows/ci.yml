@@ -23,7 +23,7 @@ jobs:
           cache: "pip"
 
       # The full dev extra, not just ruff: `make lint` also runs mypy, which needs
-      # typer/rich/transitions importable to resolve their types.
+      # typer/rich/stem importable to resolve their types.
       - name: Install Linting Tools
         run: |
           bash scripts/install_locked.sh python ci

@@ -142,19 +142,9 @@ rm -rf "$TMP_SRC"
 # can be version-controlled without hardcoding the version number.
 # We copy it to the SPECS directory and replace the placeholder with
 # the actual version extracted from pyproject.toml.
-# shellcheck source=packaging/bundled-transitions.env disable=SC1091
-. packaging/bundled-transitions.env
-echo "--> Fetching bundled transitions ${TRANSITIONS_VERSION}..."
-curl -fsSL --retry 3 -o "$RPM_DIR/SOURCES/$TRANSITIONS_WHEEL" "$TRANSITIONS_URL"
-# The digest is pinned: a different file under the same name is refused, not
-# packaged.
-echo "$TRANSITIONS_SHA256  $RPM_DIR/SOURCES/$TRANSITIONS_WHEEL" | sha256sum -c --quiet -
-
 echo "--> Preparing spec file..."
 cp packaging/ttp.spec "$RPM_DIR/SPECS/"
 sed -i "s/@@VERSION@@/$VERSION/g" "$RPM_DIR/SPECS/ttp.spec"
-sed -i -e "s/@@TRANSITIONS_VERSION@@/$TRANSITIONS_VERSION/g" \
-       -e "s/@@TRANSITIONS_WHEEL@@/$TRANSITIONS_WHEEL/g" "$RPM_DIR/SPECS/ttp.spec"
 
 # Run rpmbuild
 # rpmbuild -bb = "build binary only" (we don't need source RPMs).
