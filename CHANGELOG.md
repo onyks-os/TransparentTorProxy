@@ -24,9 +24,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/usr/lib/transparent-tor-proxy/vendor` or depend on `six` for it, and the AUR
   package can drop `python-transitions`. `ttp start --watchdog` and
   `ttp watchdog start` no longer check for it before starting.
+- `ttp start` no longer recovers an "orphaned" session by itself. Only a lock
+  written by 0.4.x reached that path: every 0.5 session was already refused
+  with "Session Already Present". A lock left by a crash, of any version, is
+  now refused the same way and ended with `sudo ttp stop`. The documentation
+  that promised auto-recovery after a `kill -9` is corrected. The lock also no
+  longer records `watchdog_active` and `watchdog_pid`, which nothing read:
+  `ttp watchdog status` asks systemd.
 
 ### Fixed
 
+- `ttp stop` deleted the session lock even when it could not remove the
+  `inet ttp` table. The table stayed (no network, or an empty table and no
+  protection), while `ttp status` reported no session and a second `ttp stop`
+  answered "No active session found". The lock now stays, and `stop` exits
+  with `8` and points to `ttp stop --restore-only`. When the DNS overlay could
+  not be removed, `stop` printed "Session terminated" and exited `0`; it now
+  says so and exits `1`. A `conntrack -F` that timed out aborted the teardown
+  with a traceback before the rules were removed; it is now a warning, like a
+  failed flush.
+- The watchdog compares the live `inet ttp` table with the fingerprint that
+  `ttp start` records (#80). If `nft` could not list the table at that moment,
+  for example after a 10-second timeout, `start` recorded no fingerprint and the
+  watchdog skipped the comparison for the whole session. A flushed table keeps
+  its chain names, so it then passed the remaining checks: no rules, everything
+  in cleartext, watchdog healthy. `ttp start` now rolls back when it cannot
+  read back its table, and the watchdog treats a missing fingerprint, or a
+  table it cannot read, as a firewall failure. This replaces the chain-name and
+  bypass-rule checks, which the fingerprint already covers. A bypass user
+  deleted during a session no longer cuts off the whole host's network.
+- `--allow-root` exempted root only in the `filter_out` chain, not in the NAT
+  chain that redirects to Tor. Root's TCP and DNS were still sent through Tor,
+  while its UDP and ICMP left in cleartext: the flag gave neither the direct
+  path for system updates that the documentation promises, nor full Tor
+  routing. Root is now exempt in both chains, like a `--bypass-user`. Its DNS
+  to the local resolver still goes to Tor.
 - With no default route, as on an IPv6-only host, `ttp start` recorded the
   interface `eth0` in the session and printed "DNS set via overlay on interface
   eth0", even where no `eth0` exists. The interface is only a label: the DNS

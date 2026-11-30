@@ -63,7 +63,6 @@ def isolated_session(tmp_path, monkeypatch):
 
 
 @patch("ttp.tor_control.get_exit_ip", return_value="5.6.7.8")
-@patch("ttp.state.is_orphan", return_value=False)
 @patch(
     "ttp.state.read_lock",
     return_value={
@@ -71,7 +70,7 @@ def isolated_session(tmp_path, monkeypatch):
         "pid": 12345,
     },
 )
-def test_status_active(mock_read, mock_orphan, mock_ip):
+def test_status_active(mock_read, mock_ip):
     """status with active session -> shows IP and timestamp."""
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0
@@ -156,7 +155,7 @@ def test_status_as_a_normal_user_after_a_session_asks_for_sudo(monkeypatch):
 @patch("ttp.commands.admin.tor_install.remove_selinux_module")
 @patch("ttp.tor_detect.is_selinux_module_installed", return_value=True)
 @patch("ttp.state.read_lock", return_value={"pid": 1234})
-@patch("ttp.state.delete_star_sentinel")
+@patch("ttp.ux.delete_star_sentinel")
 @patch("os.geteuid", return_value=0)
 def test_uninstall_calls_cleanup(mock_euid, mock_del_star, mock_read, mock_is_sel, mock_rem_sel, mock_stop):
     """uninstall -> stops session, removes SELinux."""
@@ -264,7 +263,6 @@ def test_watchdog_status_never_reports_an_unreadable_session_as_not_running(monk
 
 
 @patch("ttp.tor_control.get_exit_ip", return_value="5.6.7.8")
-@patch("ttp.state.is_orphan", return_value=False)
 @patch(
     "ttp.state.read_lock",
     return_value={
@@ -274,7 +272,7 @@ def test_watchdog_status_never_reports_an_unreadable_session_as_not_running(monk
         "dns_port": 9090,
     },
 )
-def test_status_shows_custom_ports(mock_read, mock_orphan, mock_ip):
+def test_status_shows_custom_ports(mock_read, mock_ip):
     """status displays custom ports from the active lock file."""
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0
@@ -608,10 +606,9 @@ def test_status_reports_an_unknown_ip_rather_than_guessing(mock_urlopen, mock_re
 
 
 @patch("ttp.tor_control.get_exit_ip", return_value="5.6.7.8")
-@patch("ttp.state.is_orphan", return_value=False)
 @patch("ttp.state.read_lock", return_value={"pid": 1, "no_ipv6": True})
 @patch("ttp.tor_detect.is_ipv6_supported", return_value=True)
-def test_status_distinguishes_ipv6_dropped_by_us_from_unsupported(mock_v6, mock_read, mock_orphan, mock_ip):
+def test_status_distinguishes_ipv6_dropped_by_us_from_unsupported(mock_v6, mock_read, mock_ip):
     """`--no-ipv6` and "the host has no IPv6" produce the same packets and very
     different diagnoses, so status must not collapse them into one message."""
     result = runner.invoke(app, ["status"])
@@ -619,10 +616,9 @@ def test_status_distinguishes_ipv6_dropped_by_us_from_unsupported(mock_v6, mock_
 
 
 @patch("ttp.tor_control.get_exit_ip", return_value="5.6.7.8")
-@patch("ttp.state.is_orphan", return_value=False)
 @patch("ttp.state.read_lock", return_value={"pid": 1})
 @patch("ttp.tor_detect.is_ipv6_supported", return_value=False)
-def test_status_reports_ipv6_unsupported_by_the_host(mock_v6, mock_read, mock_orphan, mock_ip):
+def test_status_reports_ipv6_unsupported_by_the_host(mock_v6, mock_read, mock_ip):
     result = runner.invoke(app, ["status"])
     assert "Not supported by host" in result.output
 

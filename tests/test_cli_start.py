@@ -100,7 +100,6 @@ def mock_base_start(tmp_path, monkeypatch):
         ),
         patch("ttp.tor_install.setup_selinux_if_needed"),
         patch("ttp.state.read_lock", side_effect=recorded),
-        patch("ttp.state.is_orphan", return_value=False),
     ):
         yield
 
@@ -206,47 +205,14 @@ def test_start_requires_root(mock_euid):
     assert "root" in result.output
 
 
-@patch("ttp.firewall.runner._run_nft_string")
-@patch("ttp.firewall.runner._run_nft")
-@patch("ttp.firewall.runner.pwd.getpwnam", return_value=types.SimpleNamespace(pw_uid=110))
-@patch("ttp.tor_install.setup_selinux_if_needed")
-@patch("ttp.state.write_lock")
-@patch("ttp.state.attempt_recovery")
+@patch("ttp.firewall.apply_rules")
 @patch("ttp.state.read_lock", return_value={"pid": 1234})
-@patch("ttp.state.is_orphan", return_value=True)
-def test_start_orphan_recovery(
-    mock_orphan,
-    mock_read,
-    mock_recovery,
-    mock_write,
-    mock_selinux,
-    mock_pwd,
-    mock_run_nft,
-    mock_nft_str,
-    mock_base_start,
-):
-    """start with orphaned session (PID dead) -> auto-recovers and continues."""
-    mock_read.side_effect = lambda **kwargs: (
-        {"session_id": "test-session", "phase": "running", **mock_write.call_args.kwargs}
-        if mock_write.called
-        else {"pid": 1234}
-    )
-    result = runner.invoke(app, ["start"])
-    assert result.exit_code == 0, result.output
-    assert "recovering" in result.output.lower()
-    assert mock_recovery.call_count == 1
-    assert mock_nft_str.call_count == 1
-    assert "127.0.0.1:9041" in mock_nft_str.call_args[0][0]
-
-
-@patch("ttp.state.read_lock", return_value={"pid": 1234})
-@patch("ttp.state.is_orphan", return_value=False)
-def test_start_concurrency_error(mock_orphan, mock_read):
-    """start with another TTP instance running (PID alive) -> error."""
+def test_start_refuses_a_lock_left_by_an_older_ttp(mock_read, mock_apply):
+    """A pre-0.5 lock has no session_id; its table and overlay are `ttp stop`'s to remove."""
     result = runner.invoke(app, ["start"])
     assert result.exit_code == 1
-    assert "concurrency error" in result.output.lower()
-    assert mock_read.call_count == 1
+    assert "sudo ttp stop" in result.output
+    mock_apply.assert_not_called()
 
 
 # stop
@@ -1599,3 +1565,19 @@ def test_an_interrupted_start_with_latched_emergency_keeps_it(
     assert result.exit_code == 8, result.output
     stop.assert_not_called()
     assert undo_mocks.destroy.call_count == 0
+
+
+@patch("ttp.firewall.table_fingerprint", return_value=None)
+@patch("ttp.firewall.destroy_rules")
+@patch("ttp.firewall.runner._run_nft_string")
+@patch("ttp.firewall.runner._run_nft")
+@patch("ttp.firewall.runner.pwd.getpwnam", return_value=types.SimpleNamespace(pw_uid=110))
+@patch("ttp.state.write_lock")
+def test_start_rolls_back_when_it_cannot_read_back_its_table(
+    mock_write, mock_pwd, mock_run_nft, mock_nft_str, mock_destroy, mock_fp, mock_base_start
+):
+    """Recording no fingerprint would leave the watchdog nothing to compare (#80)."""
+    result = runner.invoke(app, ["start"])
+    assert result.exit_code == 1, result.output
+    mock_write.assert_not_called()
+    mock_destroy.assert_called()

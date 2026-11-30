@@ -389,7 +389,7 @@ def test_stop_graceful_teardown_sequence(
     mock_sleep.side_effect = lambda *args, **kwargs: call_order.append("sleep")
     mock_run.side_effect = lambda *args, **kwargs: call_order.append("run")
     mock_destroy.side_effect = lambda *args, **kwargs: call_order.append("destroy")
-    mock_restore.side_effect = lambda *args, **kwargs: call_order.append("restore")
+    mock_restore.side_effect = lambda *args, **kwargs: call_order.append("restore") or True
     mock_delete.side_effect = lambda *args, **kwargs: call_order.append("delete")
 
     def close_sockets(port):
@@ -485,9 +485,58 @@ def test_do_stop_clears_the_lock_even_when_dns_restore_fails():
         patch("ttp.commands.lifecycle.dns.restore_dns", side_effect=RuntimeError("umount timed out")),
         patch("ttp.commands.lifecycle.resolve_optional", return_value=None),
         patch("ttp.state.delete_lock") as delete_lock,
+        pytest.raises(typer.Exit) as exc,
     ):
         lifecycle.do_stop()
 
+    delete_lock.assert_called_once()
+    # The session is over, but DNS may still point at Tor: not a success.
+    assert exc.value.exit_code == 1
+
+
+def test_do_stop_keeps_the_lock_when_the_table_cannot_be_removed():
+    """The table may still hold the host: `status` and `stop` must still see the session."""
+    from ttp.exceptions import FirewallError
+
+    with (
+        patch("ttp.state.read_lock", return_value={"pid": 1, "tor_uid": 107}),
+        patch("ttp.commands.lifecycle.firewall.destroy_rules", side_effect=FirewallError("nft: busy")),
+        patch("ttp.commands.lifecycle.firewall.apply_teardown_lockdown"),
+        patch("ttp.commands.lifecycle.firewall.apply_active_socket_slaughter"),
+        patch("ttp.commands.lifecycle.close_redirected_or_retain"),
+        patch("ttp.commands.lifecycle.tor_install"),
+        patch("ttp.tor_control.graceful_shutdown"),
+        patch("ttp.commands.lifecycle.time.sleep"),
+        patch("ttp.commands.lifecycle.dns.restore_dns") as restore_dns,
+        patch("ttp.commands.lifecycle.resolve_optional", return_value=None),
+        patch("ttp.state.delete_lock") as delete_lock,
+        pytest.raises(typer.Exit) as exc,
+    ):
+        lifecycle.do_stop()
+
+    assert exc.value.exit_code == 8
+    delete_lock.assert_not_called()
+    restore_dns.assert_not_called()
+
+
+def test_a_conntrack_flush_that_times_out_does_not_abort_the_teardown():
+    import subprocess
+
+    with (
+        patch("ttp.state.read_lock", return_value={"pid": 1, "tor_uid": 107}),
+        patch("ttp.commands.lifecycle.firewall") as firewall,
+        patch("ttp.commands.lifecycle.close_redirected_or_retain"),
+        patch("ttp.commands.lifecycle.tor_install"),
+        patch("ttp.tor_control.graceful_shutdown"),
+        patch("ttp.commands.lifecycle.time.sleep"),
+        patch("ttp.commands.lifecycle.dns.restore_dns", return_value=True),
+        patch("ttp.commands.lifecycle.resolve_optional", return_value="/usr/sbin/conntrack"),
+        patch("ttp.commands.lifecycle.subprocess.run", side_effect=subprocess.TimeoutExpired("conntrack", 10)),
+        patch("ttp.state.delete_lock") as delete_lock,
+    ):
+        lifecycle.do_stop()
+
+    firewall.destroy_rules.assert_called_once()
     delete_lock.assert_called_once()
 
 

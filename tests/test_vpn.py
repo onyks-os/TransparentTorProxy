@@ -586,3 +586,30 @@ def test_main_firewall_allows_only_specific_vpn_transport_and_disables_cgroup_by
     assert len(scripts) == 1
     assert "meta mark 51820 ip daddr 192.0.2.1 udp dport 51820 accept" in scripts[0]
     assert "ttp-bypass.slice" not in scripts[0]
+
+
+def _nft_text(expression: list[dict]) -> str:
+    """Render the guard's JSON matches the way `nft` prints them, for comparison."""
+    words = []
+    for item in expression:
+        match = item["match"]
+        left, right = match["left"], match["right"]
+        if "meta" in left:
+            key = left["meta"]["key"]
+            right = {2: "ipv4", 10: "ipv6"}[right] if key == "nfproto" else right
+            words.append(f"meta {key}")
+        else:
+            words.append(f"{left['payload']['protocol']} {left['payload']['field']}")
+        if isinstance(right, dict):
+            right = "{ " + ", ".join(map(str, right["set"])) + " }"
+        words.append(str(right))
+    return " ".join(words) + " accept"
+
+
+@pytest.mark.parametrize("address", ["192.0.2.1", "2001:db8::1"])
+def test_both_tables_get_the_same_transport_exceptions(address: str) -> None:
+    """The VPN guard (JSON) and TTP's filter (text) are written apart; editing one alone
+    would let them disagree on what may leave the physical interface."""
+    vpn_policy = vpn.VPNPolicy(UUID, ACTIVE, "wg0", 7, "eth0", 2, PEER, address, 51820, 51820, False)
+    rendered = [_nft_text(expression) for expression in vpn_guard.transport_expressions(vpn_policy)]
+    assert rendered == vpn_guard.transport_rules(vpn_policy).splitlines()

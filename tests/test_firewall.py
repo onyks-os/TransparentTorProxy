@@ -237,13 +237,26 @@ def test_filter_out_rejects_dns_that_nat_output_did_not_redirect(ipv6: bool) -> 
 @patch("ttp.firewall.runner._run_nft")
 @patch("ttp.tor_detect.is_ipv6_supported", return_value=False)
 def test_ruleset_allow_root(mock_ipv6, mock_run_nft, mock_run_string, mock_pwd):
-    """Verify that allow_root=True injects meta skuid 0 accept in filter_out."""
+    """--allow-root exempts root in both chains: in filter_out alone its TCP was still redirected."""
     mock_pwd.return_value = MagicMock(pw_uid=110)
     apply_rules(tor_user="debian-tor", allow_root=True)
 
     ruleset = mock_run_string.call_args[0][0]
+    nat_block = ruleset.split("chain output")[1].split("chain filter_out")[0]
     filter_block = ruleset.split("chain filter_out")[1]
     assert "meta skuid 0 accept" in filter_block
+    root_exemption = nat_block.index("meta skuid 0 ip daddr != 127.0.0.1 accept")
+    assert root_exemption < nat_block.index("udp dport 53") < nat_block.index("ip protocol tcp counter")
+
+
+@patch("ttp.firewall.runner.pwd.getpwnam")
+@patch("ttp.firewall.runner._run_nft_string")
+@patch("ttp.firewall.runner._run_nft")
+@patch("ttp.tor_detect.is_ipv6_supported", return_value=False)
+def test_root_is_redirected_without_allow_root(mock_ipv6, mock_run_nft, mock_run_string, mock_pwd):
+    mock_pwd.return_value = MagicMock(pw_uid=110)
+    apply_rules(tor_user="debian-tor")
+    assert "skuid 0" not in mock_run_string.call_args[0][0]
 
 
 @patch("ttp.firewall.runner.pwd.getpwnam")

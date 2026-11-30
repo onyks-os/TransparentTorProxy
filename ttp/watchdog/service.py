@@ -273,7 +273,6 @@ def start_watchdog() -> None:
         observed = settled_watchdog_observation(settings.watchdog)
         if observed["value"] != "healthy" or emergency_latched(lock):
             raise TorError(f"Required supervisor is not ready and healthy ({observed['reason']})")
-        state.update_lock_keys(watchdog_active=True, watchdog_pid=observed["pid"])
         logger.info("TTP watchdog ready (PID: %s).", observed["pid"])
     except Exception as exc:
         logger.error("Required watchdog unavailable: %s", exc)
@@ -297,10 +296,4 @@ def stop_watchdog() -> None:
         check=False,
         timeout=10,
     )
-
-    try:
-        state.update_lock_keys(watchdog_active=False, watchdog_pid=None)
-    except Exception:
-        # Lock might be already removed or corrupt; ignore.
-        pass
     logger.info("TTP watchdog service stopped and cleaned up.")

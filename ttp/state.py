@@ -24,7 +24,6 @@ import os
 import shutil
 import tempfile
 import uuid
-from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -39,20 +38,6 @@ WATCHDOG_DIR = LOCK_DIR / "watchdog"
 
 # Minimum required free space on /run (tmpfs): 5 MB.
 MIN_TMPFS_BYTES = 5 * 1024 * 1024
-
-# Persistent directory - kept for backward compatibility (managed by ttp.ux).
-PERSISTENT_DIR = Path("/var/lib/ttp")
-
-# ---------------------------------------------------------------------------
-# Backward-compatible re-exports from ttp.ux
-# ---------------------------------------------------------------------------
-
-from ttp.ux import (  # noqa: E402, F401
-    STAR_NOTIFIED_PATH,
-    delete_star_sentinel,
-    mark_star_message_shown,
-    should_show_star_message,
-)
 
 
 def _watchdog_gid() -> int | None:
@@ -145,8 +130,6 @@ def write_lock(
     dns_port: int = 9054,
     allow_root: bool = False,
     lan_bypass: bool = True,
-    watchdog_active: bool = False,
-    watchdog_pid: int | None = None,
     interface: str | None = None,
     bypass_users: list[str] | None = None,
     bypass_groups: list[str] | None = None,
@@ -181,10 +164,6 @@ def write_lock(
         True to allow root processes to bypass Tor.
     lan_bypass:
         True to exempt LAN subnet traffic from Tor routing.
-    watchdog_active:
-        True if the watchdog background daemon is active.
-    watchdog_pid:
-        PID of the active watchdog daemon if running.
     interface:
         The name of the primary active interface being proxyed.
     bypass_users:
@@ -220,8 +199,6 @@ def write_lock(
             "dns_port": dns_port,
             "allow_root": allow_root,
             "lan_bypass": lan_bypass,
-            "watchdog_active": watchdog_active,
-            "watchdog_pid": watchdog_pid,
             "interface": interface,
             "bypass_users": bypass_users if bypass_users is not None else [],
             "bypass_groups": bypass_groups if bypass_groups is not None else [],
@@ -325,84 +302,3 @@ def stop_was_requested(session_id: str) -> bool:
         return False
     except (OSError, ValueError) as exc:
         raise StateError("Explicit-stop intent is unreadable") from exc
-
-
-# argv tokens that identify a genuine ttp process. The installed console
-# script is /usr/bin/ttp; `python -m ttp.cli` is the module form.
-_TTP_ARGV_TOKENS = (b"ttp", b"ttp.cli")
-
-
-def _is_pid_ttp(pid: int) -> bool:
-    """Check if the PID actually belongs to a TTP process (prevents PID recycling).
-
-    /proc/<pid>/cmdline is chosen by the owner of the target process, so it is
-    matched as NUL-separated argv tokens and never as a substring: the literal
-    "http" contains "ttp", so a substring test treated any curl, wget, browser
-    or httpd process as ours. That made a recycled PID look alive, which in
-    turn made is_orphan() report a dead session as running and suppressed the
-    recovery path.
-    """
-    try:
-        with open(f"/proc/{pid}/cmdline", "rb") as f:
-            argv = [token for token in f.read().split(b"\x00") if token]
-    except (FileNotFoundError, OSError):
-        return False
-
-    for index, token in enumerate(argv):
-        if token.rsplit(b"/", 1)[-1] in _TTP_ARGV_TOKENS:
-            return True
-        if token == b"-m" and index + 1 < len(argv) and argv[index + 1] in _TTP_ARGV_TOKENS:
-            return True
-    return False
-
-
-def is_orphan() -> bool:
-    """Return ``True`` if the lock file exists but its PID is dead or recycled.
-
-    Uses ``os.kill(pid, 0)`` which sends no signal but raises
-    ``OSError`` when the target process does not exist.
-    """
-    data = read_lock()
-    if data is None:
-        return False
-
-    pid = data.get("pid")
-    if pid is None:
-        return True  # corrupt lock -> treat as orphan
-
-    try:
-        os.kill(pid, 0)
-        if not _is_pid_ttp(pid):
-            return True  # PID is alive but not TTP -> recycled (orphan)
-    except OSError:
-        return True  # process not running -> orphan
-    return False
-
-
-def attempt_recovery(
-    destroy_firewall: Callable[[], Any],
-    restore_dns: Callable[[Any], Any],
-) -> bool:
-    """Attempt automatic recovery from an orphaned lock.
-
-    Reads the lock, invokes the firewall and DNS restoration
-    callbacks, then deletes the lock.  Returns ``True`` on success.
-
-    Parameters
-    ----------
-    destroy_firewall:
-        ``firewall.destroy_rules()``
-    restore_dns:
-        ``dns.restore_dns(backup)``
-    """
-    data = read_lock()
-    if data is None:
-        return False
-
-    try:
-        destroy_firewall()
-        restore_dns(data.get("dns_backup"))
-    finally:
-        delete_lock()
-
-    return True

@@ -7,7 +7,7 @@ import typer
 from rich.panel import Panel
 from rich.text import Text
 
-from ttp import state, tor_install
+from ttp import state, tor_install, ux
 from ttp.commands._common import (
     _LOG_PATH,
     _PREFIX,
@@ -105,7 +105,7 @@ def uninstall_command() -> None:
     # (Log file and runtime state are in tmpfs /run/ttp and evaporate on reboot/stop)
 
     # 3. Clean up the star notification sentinel.
-    state.delete_star_sentinel()
+    ux.delete_star_sentinel()
 
     console.print(f"{_PREFIX} [bold green]Uninstallation complete.[/]")
     console.print(f"{_PREFIX} Note: To remove application files, run the provided 'scripts/uninstall.sh'.")

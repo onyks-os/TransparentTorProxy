@@ -138,4 +138,4 @@ def test_watchdog_start_tolerates_an_event_right_after_readiness(monkeypatch, cl
     monkeypatch.setattr("ttp.session_safety.emergency_latched", lambda *a, **k: False)
     observations(monkeypatch, INVALIDATED, HEALTHY)
     service.start_watchdog()
-    state.update_lock_keys.assert_called_with(watchdog_active=True, watchdog_pid=7)
+    state.update_lock_keys.assert_called_once_with(watchdog_requested=True)

@@ -70,7 +70,7 @@ The project is divided into independent Python modules. Each module has a single
 ### 2.1 Execution Flow - `start`
 
 1. **cli**: Verifies root execution.
-2. **state**: Checks for existing/orphaned locks and verifies `tmpfs` free space (**pre-flight check**).
+2. **state**: Refuses to start over any recorded session and verifies `tmpfs` free space (**pre-flight check**).
 3. **detect**: Verifies Tor installation and config.
 4. **install**: Checks Tor readiness via `tor_install.py`. Enforces strict **No Auto-Install policy** (if Tor or required Pluggable Transports are missing, displays distro package guidance and official doc URLs, then exits with code 1 before any network change). Performs **SELinux optimization** on Fedora.
 5. **firewall**: Generates and atomically applies rules in isolated `inet ttp` table via `ttp/firewall/`.
@@ -108,7 +108,7 @@ When started in Bring Your Own Daemon (BYOD) mode, TTP delegates Tor lifecycle m
 > **Crash (SIGTERM/SIGINT):** Signal handler ensures restoration before shutdown.
 >
 > [!IMPORTANT]
-> **Worst-case (kill -9):** Next `ttp start` detects orphaned lock and auto-restores.
+> **Worst-case (kill -9):** The rules and DNS overlay stay, fail-closed; `sudo ttp stop` (or `--restore-only`) removes them.
 
 ### 2.3 Flow - `refresh`
 
@@ -182,7 +182,6 @@ Manages `/run/ttp/ttp.lock` (JSON) on a volatile `tmpfs` mount. This ensures tha
 
 * **Directory Permissions**: `/run/ttp` is always root-owned: `0750` with group `ttp-watchdog`, so the watchdog can read the lock, or `0700` when that account does not exist. The watchdog writes only to its own `/run/ttp/watchdog`. Handing the directory itself to the watchdog account would let it swap root's lock, log, `resolv.conf` or ruleset for a symlink (audit 2026-09).
 * **Lock File Permissions**: `ttp.lock` is `0640` root:`ttp-watchdog` (read-only for the watchdog), or `0600`, securing bridge lines and configuration from other local users.
-* **PID Recycling Protection**: When checking for orphaned processes, `state.py` reads `/proc/{pid}/cmdline` and matches whole argv tokens, not a substring, to verify that the PID still belongs to a `ttp` process (`"http"` contains `"ttp"`).
 
 Also handles the **tmpfs pre-flight check** (`check_tmpfs_space`) to ensure at least 5MB of RAM is free before starting, preventing `ENOSPC` crashes mid-setup. Persistent configurations (like UX flags) are delegated to `ux.py`.
 
@@ -515,7 +514,7 @@ suites.
 * **`test_tor_detect.py`**: Verifies dictionary output across varying torrc and process states.
 * **`test_firewall.py`**: Asserts DNS redirect appears BEFORE LAN bypass (critical - gateway DNS leak prevention), BEFORE loopback accept, BEFORE TCP redirect. Verifies IPv6 drop (when unsupported) or redirection (when supported), DoT rejection, DoH IP-level blocking, bypass user/group (split tunneling) rule injection, emergency killswitch table application, and teardown lockdown rule construction/execution.
 * **`test_dns.py`**: Asserts correct mount --bind overlay, stale mount cleanup, and lazy umount.
-* **`test_state.py`**: Asserts lock creation, reading, and orphan detection.
+* **`test_state.py`**: Asserts lock creation and reading.
 * **`test_watchdog_subscriptions.py`**: Verifies the netlink and inotify subscriptions open, close and fail closed, under mock conditions.
 * **`test_cli_*.py`** (`start`, `stop`, `bypass`, `misc`): Verify command orchestration, option injection, UI flow, non-root OSError safety, stop command execution order (lockdown -> shutdown -> conntrack flush -> destroy), and conntrack handling when utility is missing.
 * **`test_tor_control.py`**: Verifies Tor daemon interaction, IP checking logic, and circuit bootstrap/rotation.
