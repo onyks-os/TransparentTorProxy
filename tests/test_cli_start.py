@@ -24,8 +24,7 @@ from typer.testing import CliRunner
 
 from ttp import state
 from ttp.cli import app
-from ttp.commands._common import EXIT_UNVERIFIED
-from ttp.evidence import Verification, VerificationState
+from ttp.evidence import ExitCode, Verification, VerificationState
 from ttp.exceptions import DNSError, FirewallError, StateError, TorError
 from ttp.runtime_records import RecordStore
 
@@ -294,7 +293,7 @@ def test_start_tor_verification_fails(
     `ttp restart && ...` walk onto a blocked network believing it had succeeded.
     """
     result = runner.invoke(app, ["start"])
-    assert result.exit_code == EXIT_UNVERIFIED
+    assert result.exit_code == ExitCode.UNVERIFIED
     assert "Tor Verification Inconclusive" in result.output
     assert "does not prove" in result.output
     assert "held fail-closed" not in result.output
@@ -329,7 +328,7 @@ def test_start_unverified_still_starts_the_watchdog(
     as verification failed would have silently dropped `--watchdog`.
     """
     result = runner.invoke(app, ["start", "--watchdog"])
-    assert result.exit_code == EXIT_UNVERIFIED
+    assert result.exit_code == ExitCode.UNVERIFIED
     assert mock_watchdog.call_count == 1
 
 
@@ -353,7 +352,7 @@ def test_start_tor_unit_failure_leaves_the_host_in_cleartext(
     """
     result = runner.invoke(app, ["start"])
     assert result.exit_code == 1
-    assert result.exit_code != EXIT_UNVERIFIED
+    assert result.exit_code != ExitCode.UNVERIFIED
     assert mock_nft_str.call_count == 0
     assert mock_write.call_count == 0
 
@@ -415,7 +414,7 @@ def test_start_rolls_back_a_firewall_failure(
     result = runner.invoke(app, ["start"])
 
     assert result.exit_code == 1
-    assert result.exit_code != EXIT_UNVERIFIED
+    assert result.exit_code != ExitCode.UNVERIFIED
     assert "Firewall Setup Failed" in result.output
 
     assert mock_stop_tor.call_count == 1

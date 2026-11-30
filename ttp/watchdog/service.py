@@ -126,27 +126,6 @@ StartLimitBurst=5
     logger.debug("Wrote volatile watchdog service unit to %s", WATCHDOG_SERVICE_PATH)
 
 
-def _unit_state() -> tuple[str, int | None]:
-    """Return ``(ActiveState, MainPID)`` for the watchdog unit.
-
-    ``("unknown", None)`` when the unit cannot be probed at all.
-    """
-    try:
-        res = subprocess.run(
-            [resolve("systemctl"), "show", WATCHDOG_SERVICE_NAME, "-p", "ActiveState", "-p", "MainPID"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=10,
-        )
-    except Exception:
-        return "unknown", None
-    fields = dict(line.split("=", 1) for line in res.stdout.strip().splitlines() if "=" in line)
-    raw_pid = fields.get("MainPID", "0").strip()
-    pid = int(raw_pid) if raw_pid.isdigit() and int(raw_pid) > 0 else None
-    return fields.get("ActiveState", "unknown").strip(), pid
-
-
 def watchdog_observation() -> dict[str, Any]:
     """Fresh useful progress from the current systemd invocation, or unknown.
 

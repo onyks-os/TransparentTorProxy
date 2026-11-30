@@ -693,21 +693,8 @@ def test_stopping_tor_does_not_stop_the_watchdog_that_should_restart_it(has_user
 
 
 # ---------------------------------------------------------------------------
-# _unit_state / watchdog_liveness: the probe must fail safe.
+# watchdog_liveness: the probe must fail safe.
 # ---------------------------------------------------------------------------
-
-
-def test_unit_state_reports_unknown_when_systemctl_cannot_be_run() -> None:
-    """A probe that cannot run must not look like a healthy unit."""
-    with patch("ttp.watchdog.service.subprocess.run", side_effect=OSError("no systemctl")):
-        assert service._unit_state() == ("unknown", None)
-
-
-def test_unit_state_treats_mainpid_zero_as_no_pid() -> None:
-    """systemd reports MainPID=0 for a unit with no running process."""
-    with patch("ttp.watchdog.service.subprocess.run") as run:
-        run.return_value = MagicMock(stdout="ActiveState=failed\nMainPID=0\n", returncode=0)
-        assert service._unit_state() == ("failed", None)
 
 
 def test_watchdog_liveness_never_upgrades_a_recorded_value_when_it_cannot_probe() -> None:

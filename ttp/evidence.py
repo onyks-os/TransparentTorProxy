@@ -54,14 +54,6 @@ class VerificationState(str, Enum):
     INCONCLUSIVE = "inconclusive"
 
 
-class DeliveryState(str, Enum):
-    DISABLED = "disabled"
-    PENDING = "pending"
-    ACCEPTED = "accepted"
-    UNCONFIRMED = "unconfirmed"
-    FAILED = "failed"
-
-
 @dataclass(frozen=True)
 class Diagnostic:
     code: ExitCode
