@@ -40,7 +40,6 @@ def watchdog_start() -> None:
         raise typer.Exit(code=1)
     import uuid
 
-    from ttp.commands._preflight import require_watchdog_dependency
     from ttp.runtime_records import session_store
     from ttp.settings import Settings, SettingsError, load_settings
 
@@ -54,7 +53,6 @@ def watchdog_start() -> None:
         _print_error("Watchdog Configuration Error", str(exc))
         raise typer.Exit(code=5)
     try:
-        require_watchdog_dependency()
         from ttp import watchdog as wd
 
         wd.start_watchdog()

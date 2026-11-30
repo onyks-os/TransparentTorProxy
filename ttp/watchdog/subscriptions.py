@@ -1,0 +1,187 @@
+# Copyright (c) 2026 onyks-os
+# SPDX-License-Identifier: MIT
+
+"""The watchdog's kernel event subscriptions: nftables changes and resolv.conf.
+
+The supervisor (ttp/watchdog/supervisor.py) waits on these between its periodic
+checks, so a tampering is seen when it happens, not at the next heartbeat.
+"""
+
+import ctypes
+import ctypes.util
+import logging
+import os
+import socket
+from typing import Any
+
+from ttp.watchdog.alerts import trigger_emergency_killswitch
+
+logger = logging.getLogger("ttp")
+
+# Netlink constants
+NETLINK_NETFILTER = 12
+SOL_NETLINK = 270
+NETLINK_ADD_MEMBERSHIP = 1
+NFNLGRP_NFTABLES = 7
+
+# Inotify constants
+IN_CLOSE_WRITE = 0x00000008
+IN_ATTRIB = 0x00000004
+IN_DELETE_SELF = 0x00000400
+IN_MOVE_SELF = 0x00000800
+IN_DONT_FOLLOW = 0x02000000
+WATCH_MASK = IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF
+
+
+class EventSubscriptions:
+    """A netlink socket on the nftables group and inotify watches on /etc/resolv.conf."""
+
+    def __init__(self) -> None:
+        self.netlink_socket: socket.socket | None = None
+        self.inotify_fd: int = -1
+        self.wd_real: int = -1
+        self.wd_link: int = -1
+        self._libc: Any = None
+
+    def _load_libc(self) -> None:
+        """Helper to dynamically load libc for inotify functions."""
+        if self._libc is None:
+            libc_name = ctypes.util.find_library("c")
+            self._libc = ctypes.CDLL(libc_name, use_errno=True)
+
+            self._libc.inotify_init.argtypes = []
+            self._libc.inotify_init.restype = ctypes.c_int
+            self._libc.inotify_add_watch.argtypes = [
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_uint32,
+            ]
+            self._libc.inotify_add_watch.restype = ctypes.c_int
+            self._libc.inotify_rm_watch.argtypes = [ctypes.c_int, ctypes.c_int]
+            self._libc.inotify_rm_watch.restype = ctypes.c_int
+
+    def readd_watch(self) -> None:
+        """Re-register inotify watches on the target file and symlink."""
+        self._load_libc()
+        # Remove old watches
+        for wd_val in (self.wd_real, self.wd_link):
+            if wd_val >= 0:
+                try:
+                    self._libc.inotify_rm_watch(self.inotify_fd, wd_val)
+                except Exception:
+                    pass
+        self.wd_real = -1
+        self.wd_link = -1
+
+        # 1. Watch the real target path of resolv.conf
+        try:
+            resolv_real_path = os.path.realpath("/etc/resolv.conf")
+            self.wd_real = self._libc.inotify_add_watch(self.inotify_fd, resolv_real_path.encode("utf-8"), WATCH_MASK)
+            if self.wd_real >= 0:
+                logger.info(
+                    "Watchdog: Inotify watch established on real target %s",
+                    resolv_real_path,
+                )
+            else:
+                logger.warning(
+                    "Watchdog: Failed to add inotify watch on real target %s",
+                    resolv_real_path,
+                )
+        except Exception as e:
+            logger.warning("Watchdog: Exception when adding watch on real target: %s", e)
+
+        # 2. Watch the symlink itself (without following) to detect link target swapping
+        try:
+            self.wd_link = self._libc.inotify_add_watch(
+                self.inotify_fd, b"/etc/resolv.conf", WATCH_MASK | IN_DONT_FOLLOW
+            )
+            if self.wd_link >= 0:
+                logger.info("Watchdog: Inotify watch established on symlink /etc/resolv.conf")
+            else:
+                logger.warning("Watchdog: Failed to add inotify watch on symlink /etc/resolv.conf")
+        except Exception as e:
+            logger.warning("Watchdog: Exception when adding watch on symlink: %s", e)
+
+    def flush_event_buffers(self, fds: list[Any]) -> None:
+        """Discard any accumulated events in netlink or inotify queues."""
+        sock = self.netlink_socket
+        if sock is not None and sock in fds:
+            try:
+                while True:
+                    data = sock.recv(65535)
+                    if not isinstance(data, (bytes, bytearray)) or len(data) == 0:
+                        break
+            except BlockingIOError:
+                pass
+            except Exception:
+                pass
+
+        if self.inotify_fd in fds and self.inotify_fd >= 0:
+            try:
+                while True:
+                    data = os.read(self.inotify_fd, 4096)
+                    if not isinstance(data, (bytes, bytearray)) or len(data) == 0:
+                        break
+            except BlockingIOError:
+                pass
+            except Exception:
+                pass
+
+    def open(self) -> None:
+        """Subscribe; a failure engages the emergency killswitch, then raises."""
+        # Setup Netlink Socket
+        try:
+            self.netlink_socket = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, NETLINK_NETFILTER)
+            # Bind first, then join. bind() sets the socket's group bitmap to the
+            # mask it is given, so binding with 0 after joining left the socket
+            # subscribed to nothing, and every change waited for the heartbeat (#81).
+            self.netlink_socket.bind((0, 0))
+            self.netlink_socket.setsockopt(SOL_NETLINK, NETLINK_ADD_MEMBERSHIP, NFNLGRP_NFTABLES)
+            self.netlink_socket.setblocking(False)
+        except Exception as e:
+            logger.critical("Watchdog failed to set up Netlink socket: %s", e)
+            trigger_emergency_killswitch("firewall", f"Netlink setup failure: {e}")
+            raise e
+
+        # Setup Inotify
+        try:
+            self._load_libc()
+            self.inotify_fd = self._libc.inotify_init()
+            if self.inotify_fd < 0:
+                raise OSError("inotify_init failed")
+            os.set_blocking(self.inotify_fd, False)
+            self.readd_watch()
+        except Exception as e:
+            logger.critical("Watchdog failed to set up Inotify: %s", e)
+            if self.netlink_socket:
+                try:
+                    self.netlink_socket.close()
+                except Exception:
+                    pass
+            trigger_emergency_killswitch("dns", f"Inotify setup failure: {e}")
+            raise e
+
+    def close(self) -> None:
+        """Release every descriptor; safe to call more than once."""
+        if self.netlink_socket:
+            try:
+                self.netlink_socket.close()
+            except Exception:
+                pass
+            self.netlink_socket = None
+
+        if self.inotify_fd >= 0:
+            # Try to remove watches
+            for wd_val in (self.wd_real, self.wd_link):
+                if wd_val >= 0:
+                    try:
+                        self._libc.inotify_rm_watch(self.inotify_fd, wd_val)
+                    except Exception:
+                        pass
+            try:
+                os.close(self.inotify_fd)
+            except Exception:
+                pass
+            self.inotify_fd = -1
+            self.wd_real = -1
+            self.wd_link = -1

@@ -58,6 +58,6 @@ Automated API reference generated directly from Google-style Python docstrings i
     options:
       show_root_heading: true
 
-::: ttp.watchdog.fsm
+::: ttp.watchdog.subscriptions
     options:
       show_root_heading: true

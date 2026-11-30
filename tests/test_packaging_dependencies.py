@@ -21,27 +21,16 @@ from pathlib import Path
 
 import pytest
 
-from ttp.watchdog.fsm import VENDOR_DIR
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
 BUILD_DEB = (REPO_ROOT / "packaging/build_deb.sh").read_text(encoding="utf-8")
 SPEC = (REPO_ROOT / "packaging/ttp.spec").read_text(encoding="utf-8")
 PKGBUILD = (REPO_ROOT / "packaging/PKGBUILD").read_text(encoding="utf-8")
-BUILD_RPM = (REPO_ROOT / "packaging/build_rpm.sh").read_text(encoding="utf-8")
 OLDEST = dict(
     line.split("==", 1)
     for line in (REPO_ROOT / "packaging/oldest-supported.pins").read_text(encoding="utf-8").splitlines()
     if line and not line.startswith("#")
 )
-BUNDLE = dict(
-    line.split("=", 1)
-    for line in (REPO_ROOT / "packaging/bundled-transitions.env").read_text(encoding="utf-8").splitlines()
-    if line and not line.startswith("#")
-)
-
-#: Python packages the native packages bundle rather than depend on, per format.
-BUNDLED_IN = {"rpm": {"transitions"}, "arch": {"transitions"}, "deb": set()}
 
 
 def _runtime_dependencies() -> dict[str, str]:
@@ -92,19 +81,26 @@ def test_the_deb_depends_on_every_runtime_dependency(name):
 
 
 @pytest.mark.parametrize("name", sorted(_runtime_dependencies()))
-def test_the_rpm_requires_or_bundles_every_runtime_dependency(name):
-    if name in BUNDLED_IN["rpm"]:
-        assert f"Provides:       bundled(python3dist({name}))" in SPEC
-    else:
-        assert f"python3-{name}" in _spec_requires(), f"the .rpm does not require python3-{name}"
+def test_the_rpm_requires_every_runtime_dependency(name):
+    assert f"python3-{name}" in _spec_requires(), f"the .rpm does not require python3-{name}"
 
 
 @pytest.mark.parametrize("name", sorted(_runtime_dependencies()))
-def test_the_pkgbuild_depends_on_or_bundles_every_runtime_dependency(name):
-    if name in BUNDLED_IN["arch"]:
-        assert f"_{name}_whl=" in PKGBUILD
-    else:
-        assert f"python-{name}" in _arch_depends(), f"the PKGBUILD does not depend on python-{name}"
+def test_the_pkgbuild_depends_on_every_runtime_dependency(name):
+    assert f"python-{name}" in _arch_depends(), f"the PKGBUILD does not depend on python-{name}"
+
+
+def test_no_package_depends_on_a_python_module_ttp_does_not_use():
+    """The bundled `transitions` needed six, so the .rpm and the PKGBUILD
+    required it; dropping `transitions` (#193) has to drop that too."""
+    used = set(_runtime_dependencies())
+    for kind, names, prefix in (
+        ("deb", set(_deb_depends()), "python3-"),
+        ("rpm", _spec_requires(), "python3-"),
+        ("arch", _arch_depends(), "python-"),
+    ):
+        modules = {n.removeprefix(prefix) for n in names if n.startswith(prefix)}
+        assert modules <= used, f"the {kind} package depends on {sorted(modules - used)}, which ttp does not require"
 
 
 def test_versioned_deb_floors_match_pyproject():
@@ -115,39 +111,6 @@ def test_versioned_deb_floors_match_pyproject():
             continue
         name = package.removeprefix("python3-")
         assert floors.get(name) == version, f"{package} (>= {version}) but pyproject says {name}>={floors.get(name)}"
-
-
-def test_the_rpm_does_not_require_the_bundled_packages_it_cannot_resolve():
-    """The generator derives python3dist(transitions) from ttp's metadata;
-    no Fedora package provides it, so it must be excluded - the bundle covers it."""
-    exclude = re.search(r"^%global __requires_exclude (.+)$", SPEC, re.MULTILINE)
-    assert exclude, "no __requires_exclude in ttp.spec"
-    pattern = exclude.group(1).replace("\\\\", "\\")
-    for name in BUNDLED_IN["rpm"]:
-        assert re.search(pattern, f"python3.14dist({name})"), exclude.group(1)
-    assert not re.search(pattern, "python3.14dist(rich)"), "the exclusion must not hide real dependencies"
-
-
-def test_the_bundle_goes_where_ttp_looks_for_it():
-    assert f"{VENDOR_DIR}/" in SPEC
-    assert str(VENDOR_DIR) in PKGBUILD
-
-
-def test_the_pkgbuild_bundles_the_same_wheel_as_the_rpm():
-    assert f"_transitions_whl={BUNDLE['TRANSITIONS_WHEEL']}" in PKGBUILD
-    assert BUNDLE["TRANSITIONS_URL"].replace(BUNDLE["TRANSITIONS_WHEEL"], "${_transitions_whl}") in PKGBUILD
-    assert f"sha256sums=('{BUNDLE['TRANSITIONS_SHA256']}')" in PKGBUILD
-    assert BUNDLE["TRANSITIONS_WHEEL"] == f"transitions-{BUNDLE['TRANSITIONS_VERSION']}-py2.py3-none-any.whl"
-
-
-def test_the_rpm_build_refuses_a_wheel_with_another_digest():
-    assert "sha256sum -c" in BUILD_RPM and "TRANSITIONS_SHA256" in BUILD_RPM
-
-
-def test_the_bundled_version_satisfies_the_floor():
-    floor = tuple(int(p) for p in _runtime_dependencies()["transitions"].split("."))
-    bundled = tuple(int(p) for p in BUNDLE["TRANSITIONS_VERSION"].split("."))
-    assert bundled >= floor
 
 
 @pytest.mark.parametrize("name", sorted(_runtime_dependencies()))
@@ -176,9 +139,8 @@ def test_the_oldest_supported_pins_are_not_a_file_dependabot_updates():
 
 
 def test_the_indirect_pins_are_ubuntu_24_04s_too():
-    """six and click are not floors in pyproject.toml, so the floor test above
-    does not see them; their pins must still be the oldest distribution's."""
-    assert OLDEST["six"] == "1.16.0"
+    """click is not a floor in pyproject.toml, so the floor test above does not
+    see it; its pin must still be the oldest distribution's."""
     assert OLDEST["click"] == "8.1.6"
 
 

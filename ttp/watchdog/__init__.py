@@ -26,9 +26,6 @@ from ttp.watchdog import (
     alerts as alerts,
 )
 from ttp.watchdog import (
-    fsm as fsm,
-)
-from ttp.watchdog import (
     inotify as inotify,
 )
 from ttp.watchdog import (
@@ -43,7 +40,6 @@ from ttp.watchdog.alerts import (
     _sanitize_alert_text,
     trigger_emergency_killswitch,
 )
-from ttp.watchdog.fsm import WatchdogFSM
 from ttp.watchdog.integrity import (
     attempt_auto_healing,
     check_system_integrity,
@@ -62,7 +58,6 @@ from ttp.watchdog.supervisor import run_supervisor
 __all__ = [
     "WATCHDOG_SERVICE_NAME",
     "WATCHDOG_SERVICE_PATH",
-    "WatchdogFSM",
     "_sanitize_alert_text",
     "_write_watchdog_service_unit",
     "attempt_auto_healing",

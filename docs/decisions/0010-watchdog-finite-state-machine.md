@@ -7,7 +7,12 @@ Copyright (c) 2026 onyks-os
 
 ## Status
 
-Accepted (v0.4.7)
+Superseded by ADR 0013 (v0.5.0). From 0.5.0 `ttp/watchdog/supervisor.py` drove
+the loop and the state machine's transitions were never fired; #193 removed the
+machine and the `transitions` dependency, keeping only its event subscriptions
+(`ttp/watchdog/subscriptions.py`).
+
+Originally: Accepted (v0.4.7)
 
 ## Context
 
