@@ -45,6 +45,31 @@ def is_resolved_active(*, strict: bool = False) -> bool:
         return False
 
 
+def _restart_resolved() -> None:
+    """Restart systemd-resolved on its current drop-ins, then drop its cache.
+
+    A failed restart raises. A failed flush is only logged: it is the least
+    important step, already unchecked when resolvectl runs and fails.
+    """
+    subprocess.run(
+        [resolve("systemctl"), "restart", "systemd-resolved"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    try:
+        subprocess.run(
+            [resolve("resolvectl"), "flush-caches"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except Exception as e:
+        logger.debug("Failed to flush systemd-resolved caches: %s", e)
+
+
 def apply_resolved(dns_port: int, disable_ipv6: bool = False) -> bool:
     """Write volatile resolved configuration and restart systemd-resolved.
 
@@ -89,21 +114,7 @@ def apply_resolved(dns_port: int, disable_ipv6: bool = False) -> bool:
         RESOLVED_CONF_FILE.write_text(config_content, encoding="utf-8")
         RESOLVED_CONF_FILE.chmod(0o644)
 
-        subprocess.run(
-            [resolve("systemctl"), "restart", "systemd-resolved"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=10,
-        )
-
-        subprocess.run(
-            [resolve("resolvectl"), "flush-caches"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
+        _restart_resolved()
         logger.info("Configured systemd-resolved for Tor DNS redirection.")
         return True
     except Exception as e:
@@ -122,23 +133,6 @@ def restore_resolved() -> None:
         logger.warning("Failed to remove systemd-resolved drop-in: %s", e)
 
     try:
-        subprocess.run(
-            [resolve("systemctl"), "restart", "systemd-resolved"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=10,
-        )
+        _restart_resolved()
     except Exception as e:
         logger.warning("Failed to restart systemd-resolved during restore: %s", e)
-
-    try:
-        subprocess.run(
-            [resolve("resolvectl"), "flush-caches"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-    except Exception as e:
-        logger.debug("Failed to flush systemd-resolved caches: %s", e)

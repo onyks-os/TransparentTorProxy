@@ -171,48 +171,26 @@ def label_ports_selinux(transport_port: int, dns_port: int) -> None:
         return
 
     for port, proto in [(transport_port, "tcp"), (dns_port, "udp")]:
-        try:
-            logger.debug("Adding SELinux port label tor_port_t for %s/%s", port, proto)
-            subprocess.run(
-                [
-                    semanage,
-                    "port",
-                    "-a",
-                    "-t",
-                    "tor_port_t",
-                    "-p",
-                    proto,
-                    str(port),
-                ],
-                capture_output=True,
-                check=True,
-                timeout=10,
-            )
-        except subprocess.CalledProcessError:
-            # If the port mapping already exists, modify it instead
+        logger.debug("Adding SELinux port label tor_port_t for %s/%s", port, proto)
+        # -a (add) fails when the port already has a label; -m (modify) then changes it.
+        for action in ("-a", "-m"):
             try:
                 subprocess.run(
-                    [
-                        semanage,
-                        "port",
-                        "-m",
-                        "-t",
-                        "tor_port_t",
-                        "-p",
-                        proto,
-                        str(port),
-                    ],
+                    [semanage, "port", action, "-t", "tor_port_t", "-p", proto, str(port)],
                     capture_output=True,
                     check=True,
                     timeout=10,
                 )
-            except subprocess.CalledProcessError as e_mod:
-                logger.warning(
-                    "Failed to label port %d/%s as tor_port_t: %s",
-                    port,
-                    proto,
-                    e_mod.stderr.decode().strip(),
-                )
+                break
+            except subprocess.CalledProcessError as e:
+                failure = e
+        else:
+            logger.warning(
+                "Failed to label port %d/%s as tor_port_t: %s",
+                port,
+                proto,
+                failure.stderr.decode().strip(),
+            )
 
 
 def unlabel_ports_selinux(transport_port: int, dns_port: int) -> None:
