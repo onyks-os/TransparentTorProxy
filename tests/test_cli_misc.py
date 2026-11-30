@@ -155,7 +155,7 @@ def test_status_as_a_normal_user_after_a_session_asks_for_sudo(monkeypatch):
 @patch("ttp.commands.admin.tor_install.remove_selinux_module")
 @patch("ttp.tor_detect.is_selinux_module_installed", return_value=True)
 @patch("ttp.state.read_lock", return_value={"pid": 1234})
-@patch("ttp.state.delete_star_sentinel")
+@patch("ttp.ux.delete_star_sentinel")
 @patch("os.geteuid", return_value=0)
 def test_uninstall_calls_cleanup(mock_euid, mock_del_star, mock_read, mock_is_sel, mock_rem_sel, mock_stop):
     """uninstall -> stops session, removes SELinux."""

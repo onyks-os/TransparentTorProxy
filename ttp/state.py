@@ -39,20 +39,6 @@ WATCHDOG_DIR = LOCK_DIR / "watchdog"
 # Minimum required free space on /run (tmpfs): 5 MB.
 MIN_TMPFS_BYTES = 5 * 1024 * 1024
 
-# Persistent directory - kept for backward compatibility (managed by ttp.ux).
-PERSISTENT_DIR = Path("/var/lib/ttp")
-
-# ---------------------------------------------------------------------------
-# Backward-compatible re-exports from ttp.ux
-# ---------------------------------------------------------------------------
-
-from ttp.ux import (  # noqa: E402, F401
-    STAR_NOTIFIED_PATH,
-    delete_star_sentinel,
-    mark_star_message_shown,
-    should_show_star_message,
-)
-
 
 def _watchdog_gid() -> int | None:
     """Return the ttp-watchdog GID, or ``None`` when the account is absent."""

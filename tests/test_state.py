@@ -22,14 +22,11 @@ from ttp import state
 def _use_tmp_lock(tmp_path: Path):
     """Redirect the lock file and runtime/persistent dirs to a temp directory."""
     runtime_dir = tmp_path / "run"
-    persistent_dir = tmp_path / "lib"
     lock = runtime_dir / "ttp.lock"
 
     with (
         patch.object(state, "LOCK_DIR", runtime_dir),
         patch.object(state, "LOCK_PATH", lock),
-        patch.object(state, "PERSISTENT_DIR", persistent_dir),
-        patch.object(state, "STAR_NOTIFIED_PATH", persistent_dir / ".starred_notified"),
         patch("ttp.state.os.chown"),
         patch("ttp.state.os.chmod"),
         patch("ttp.state.os.fchown"),

@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 import typer
 
-from ttp import dns, firewall, state, tor_install
+from ttp import dns, firewall, state, tor_install, ux
 from ttp.commands._common import (
     _PREFIX,
     cli_state,
@@ -526,6 +526,6 @@ def start_command(
     if not watchdog:
         console.print(f"{_PREFIX} Watchdog not selected: no continuous fault detection or asynchronous fault alerts.")
     console.print(f"{_PREFIX} Use 'ttp stop' to terminate. 'ttp refresh' to change IP.")
-    if state.should_show_star_message():
+    if ux.should_show_star_message():
         console.print("\n[dim]Thanks for using TTP! Starring the repo on GitHub helps the project grow.[/]")
-        state.mark_star_message_shown()
+        ux.mark_star_message_shown()
