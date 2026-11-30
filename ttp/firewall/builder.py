@@ -99,6 +99,12 @@ def _build_ruleset(
     # Bypass rules for nat output and filter_out chains
     bypass_rules_nat: list[str] = []
     bypass_rules_filter: list[str] = []
+    if allow_root:
+        # Root must skip the redirect too: exempt in filter_out alone, its TCP still went to Tor
+        # while its UDP left in cleartext. Its loopback DNS stays on Tor, as for bypass users.
+        bypass_rules_nat.append("meta skuid 0 ip daddr != 127.0.0.1 accept")
+        if ipv6_avail:
+            bypass_rules_nat.append("meta skuid 0 ip6 daddr != ::1 accept")
     if cgroup_bypass:
         bypass_rules_nat.append('socket cgroupv2 level 1 "ttp-bypass.slice" accept')
         bypass_rules_filter.append('socket cgroupv2 level 1 "ttp-bypass.slice" accept')

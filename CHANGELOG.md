@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `--allow-root` exempted root only in the `filter_out` chain, not in the NAT
+  chain that redirects to Tor. Root's TCP and DNS were still sent through Tor,
+  while its UDP and ICMP left in cleartext: the flag gave neither the direct
+  path for system updates that the documentation promises, nor full Tor
+  routing. Root is now exempt in both chains, like a `--bypass-user`. Its DNS
+  to the local resolver still goes to Tor.
 - With no default route, as on an IPv6-only host, `ttp start` recorded the
   interface `eth0` in the session and printed "DNS set via overlay on interface
   eth0", even where no `eth0` exists. The interface is only a label: the DNS
