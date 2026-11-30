@@ -17,7 +17,7 @@
 # 1. Install the .deb with apt (its dependencies included), start a session
 #    with the watchdog, and require the watchdog unit to run as ttp-watchdog.
 # 2. Stop ttp-tor. Pass when the watchdog restarted it and no killswitch is in
-#    place.
+#    place, and when the watchdog's journal records the heal at INFO.
 # 3. Control: mask polkit and stop ttp-tor again. The killswitch must engage
 #    and the watchdog must log the refused restart. Otherwise step 2 could not
 #    have failed, and the run is void.
@@ -46,13 +46,15 @@ result() { # PASS|FAIL name reason
 # Through QGA: the killswitch drops inbound traffic, SSH included.
 killswitch() { vm_guest 'nft list table inet ttp 2>/dev/null' | grep -q 'chain filter_input'; }
 tor_active() { [ "$(vm_guest 'systemctl is-active ttp-tor' || true)" = active ]; }
-# The confined watchdog cannot open root's log file, so only WARNING and above
-# reach its journal: a successful heal logs nothing there. These are the lines
-# that do appear (ttp/watchdog/supervisor.py and integrity.py).
+# Lines of ttp/watchdog/supervisor.py and integrity.py. The confined watchdog
+# cannot open root's log file; its journal is the only place they appear.
 watchdog_said() { vm_guest "journalctl -u ttp-watchdog -o cat --no-pager" | grep -cF "$1" || true; }
 HEALING="Initiating auto-healing for failed component 'tor'"
 REFUSED="Failed to restart Tor service"
 UNHEALED="Local integrity failure in tor"
+HEALED="Watchdog: Restarted Tor service successfully."
+# INFO lines only, as journald recorded their priority.
+watchdog_info() { vm_guest "journalctl -u ttp-watchdog -p info..info -o cat --no-pager" | grep -cxF "$1" || true; }
 tor_starts() { vm_guest "journalctl -u ttp-tor -o cat --no-pager" | grep -c '^Started ttp-tor.service' || true; }
 
 # shellcheck disable=SC2329 # collect runs from the EXIT trap
@@ -115,6 +117,12 @@ elif ! tor_active; then
     exit 1
 fi
 result PASS "watchdog heals a stopped Tor" "ttp-tor restarted by ttp-watchdog, no killswitch"
+# Up to 0.5.1 the confined watchdog logged nothing below WARNING, this line included.
+if [ "$(watchdog_info "$HEALED")" -ge 1 ]; then
+    result PASS "the heal is in the journal at INFO" "$HEALED"
+else
+    result FAIL "the heal is in the journal at INFO" "no INFO line '$HEALED' from ttp-watchdog"
+fi
 
 # 3. Control: the same fault without polkit must end in the killswitch.
 vm_ssh 'sudo systemctl mask --now polkit.service && sudo systemctl stop ttp-tor'
