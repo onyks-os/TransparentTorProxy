@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `.deb`, `.rpm` and PKGBUILD did not depend on polkit. Each creates the
+  `ttp-watchdog` account, so the watchdog runs as that account and restarts a
+  stopped or crashed Tor through polkit (`50-ttp-watchdog.rules`), and only
+  polkit's daemon reads that rule. Without it, systemd answered "Access denied"
+  (measured on Debian 13), the heal failed, and the watchdog engaged the
+  emergency killswitch. Nothing leaked, but a Tor restart left the host with no
+  network until the user intervened. This happens on hosts without polkit, such
+  as servers and minimal installs; desktops usually have it. The packages now
+  depend on `polkitd` (Debian/Ubuntu) or `polkit` (Fedora, Arch).
+
 - `ttp start` interrupted with Ctrl-C or SIGTERM before it recorded its session
   undid nothing and exited `0`. It printed "Signal received, restoring
   network...", but the nftables table, the DNS overlay and the managed Tor
@@ -29,6 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   containing brackets still prints as it is.
 
 ### Tests
+
+- `scripts/vm/lifecycle/heal.sh` installs the `.deb` in a Debian 13 VM, where
+  the watchdog runs as `ttp-watchdog` as it does for anyone who installs a
+  package. It stops `ttp-tor` and requires the watchdog to restart it without a
+  killswitch. As a control, the same fault with polkit masked must end in the
+  killswitch. The other VM jobs install with pip, where the watchdog runs as
+  root, and the chaos sweep counts a killswitch as contained, so neither could
+  see the missing dependency below. The package smoke tests now also require
+  the account, polkitd and a readable rule.
 
 - The lifecycle VM judges its phases with NSE 2.6.0, and the `nse` extra
   requires `network-sandbox-engine>=2.6.0`. In the guest, NSE's stimulus streams

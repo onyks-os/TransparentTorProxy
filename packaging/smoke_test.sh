@@ -39,6 +39,10 @@ python3 -c "import sys; from ttp.watchdog.fsm import load_machine; m = load_mach
 # And everything ttp stop imports must import even so.
 python3 -c "import ttp.commands.lifecycle, ttp.commands.stop_restart, ttp.watchdog"
 echo "ok: teardown modules import"
+getent passwd ttp-watchdog > /dev/null || { echo "FAIL: no ttp-watchdog account"; exit 1; }
+test -x /usr/lib/polkit-1/polkitd || { echo "FAIL: polkitd is not installed, so the watchdog cannot restart ttp-tor"; exit 1; }
+test -r /usr/share/polkit-1/rules.d/50-ttp-watchdog.rules || { echo "FAIL: no readable 50-ttp-watchdog.rules"; exit 1; }
+echo "ok: ttp-watchdog account, polkitd and its rule"
 '
 
 stage="$(mktemp -d)"
