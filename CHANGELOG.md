@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as before. The signal handler no longer tears anything down itself: it
   raises, so an `nft` or `systemctl` call in flight finishes unwinding before
   the undo starts.
+- `ttp status` printed its Tor AppArmor, Required VPN and diagnostic lines with
+  the prefix as raw Rich markup, `[bold cyan]\[TTP][/bold cyan] …`, because
+  those lines turned markup off to show their values literally. Markup stays on
+  now, and only the values are escaped, so a profile name or a message
+  containing brackets still prints as it is.
 
 ### Tests
 
