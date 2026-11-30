@@ -29,6 +29,7 @@ from ttp.commands._common import (
 )
 from ttp.exceptions import TorError
 from ttp.paths import resolve
+from ttp.tor_detect import TOR_ACCOUNTS
 from ttp.vpn import GUIDE, VPNError
 
 #: Largest bridge file read. A real one is a few lines; this bounds what a
@@ -212,7 +213,7 @@ def _parse_bridges(
 # account names -- victor, actor, contractor, mentor, factory, history -- and
 # the UID matched here receives a full cleartext exemption in both the NAT
 # redirect chain and the fail-closed filter chain.
-_KNOWN_TOR_USERNAMES = frozenset({"tor", "debian-tor", "toranon", "_tor"})
+_KNOWN_TOR_USERNAMES = frozenset(TOR_ACCOUNTS)
 
 
 def _resolve_external_tor_uid(
@@ -273,7 +274,7 @@ def _resolve_external_tor_uid(
 
     # Step 3 — Known usernames fallback
     if resolved_uid is None:
-        for fallback_user in ("tor", "debian-tor"):
+        for fallback_user in TOR_ACCOUNTS:
             try:
                 resolved_uid = pwd.getpwnam(fallback_user).pw_uid
                 logger.info(

@@ -174,7 +174,7 @@ def apply_rules(
     bypass_gids: list[int] | None = None,
     disable_ipv6: bool = False,
     vpn: dict | None = None,
-) -> None:
+) -> int:
     """Create the dedicated 'inet ttp' table and inject redirection rules.
 
     Create Table -> Flush Table -> Apply Ruleset is submitted to nft as a single
@@ -190,6 +190,9 @@ def apply_rules(
         bypass_uids: Optional list of numeric UIDs exempted from redirection.
         bypass_gids: Optional list of numeric GIDs exempted from redirection.
         disable_ipv6: If True, forces dropping all IPv6 traffic regardless of host availability.
+
+    Returns:
+        The Tor user's numeric UID, as exempted in the table.
 
     Raises:
         FirewallError: If the tor_user is invalid or rule injection fails.
@@ -243,6 +246,7 @@ def apply_rules(
         if not isinstance(e, FirewallError):
             raise FirewallError(f"Failed to apply stateless rules: {e}") from e
         raise
+    return tor_uid
 
 
 def destroy_rules() -> bool:
