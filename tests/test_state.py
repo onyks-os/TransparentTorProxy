@@ -219,11 +219,11 @@ def test_write_lock_with_bridges(_use_tmp_lock):
 def test_update_lock_keys_preserves_untouched_fields(_use_tmp_lock):
     """A partial update must not silently drop the rest of the session state."""
     state.write_lock(pid=4242, transport_port=9041, dns_port=9054, bypass_users=["alice"])
-    state.update_lock_keys(watchdog_active=True, watchdog_pid=777)
+    state.update_lock_keys(phase="stopping", interface="wg0")
 
     data = state.read_lock()
-    assert data["watchdog_active"] is True
-    assert data["watchdog_pid"] == 777
+    assert data["phase"] == "stopping"
+    assert data["interface"] == "wg0"
     # Everything the caller did not mention survives.
     assert data["pid"] == 4242
     assert data["transport_port"] == 9041
@@ -239,7 +239,7 @@ def test_update_lock_keys_can_add_new_fields(_use_tmp_lock):
 def test_update_lock_keys_without_a_session_raises(_use_tmp_lock):
     """Updating a session that does not exist must fail loudly, not create one."""
     with pytest.raises(state.StateError, match="No active TTP session"):
-        state.update_lock_keys(watchdog_active=True)
+        state.update_lock_keys(phase="stopping")
     assert state.read_lock() is None
 
 
@@ -249,7 +249,7 @@ def test_update_lock_keys_reports_a_write_failure(_use_tmp_lock):
         patch.object(state, "_write_lock_file", side_effect=OSError("read-only fs")),
         pytest.raises(state.StateError, match="Failed to update session lock file"),
     ):
-        state.update_lock_keys(watchdog_active=True)
+        state.update_lock_keys(phase="stopping")
 
 
 # ---------------------------------------------------------------------------

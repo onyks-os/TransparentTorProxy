@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/usr/lib/transparent-tor-proxy/vendor` or depend on `six` for it, and the AUR
   package can drop `python-transitions`. `ttp start --watchdog` and
   `ttp watchdog start` no longer check for it before starting.
+- `ttp start` no longer recovers an "orphaned" session by itself. Only a lock
+  written by 0.4.x reached that path: every 0.5 session was already refused
+  with "Session Already Present". A lock left by a crash, of any version, is
+  now refused the same way and ended with `sudo ttp stop`. The documentation
+  that promised auto-recovery after a `kill -9` is corrected. The lock also no
+  longer records `watchdog_active` and `watchdog_pid`, which nothing read:
+  `ttp watchdog status` asks systemd.
 
 ### Fixed
 
