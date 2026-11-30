@@ -19,6 +19,16 @@ from ttp.paths import resolve
 from ttp.settings import Settings
 from ttp.watchdog import service
 
+FP = "f" * 64
+SESSION = {"table_fingerprint": FP}
+
+
+@pytest.fixture(autouse=True)
+def _the_applied_table_is_live():
+    """The live table is the recorded one unless a test says otherwise (#80)."""
+    with patch("ttp.firewall.table_fingerprint", return_value=FP):
+        yield
+
 
 @pytest.fixture
 def temp_watchdog_path(tmp_path: Path):
@@ -147,7 +157,8 @@ def test_stop_watchdog(mock_update, mock_run, temp_watchdog_path):
 @patch("ttp.dns._is_mount_point", return_value=True)
 @patch("subprocess.run")
 @patch("ttp.tor_control.get_controller")
-def test_check_system_integrity_healthy(mock_get_ctrl, mock_run, mock_is_mount):
+@patch("ttp.state.read_lock", return_value=SESSION)
+def test_check_system_integrity_healthy(_lock, mock_get_ctrl, mock_run, mock_is_mount):
     """check_system_integrity returns (None, None) when all systems are healthy."""
     # Mock nftables ruleset to contain filter_out
     mock_run.return_value = MagicMock(stdout="table inet ttp {\n  chain filter_out {}\n}\n", returncode=0)
@@ -179,32 +190,9 @@ def test_check_system_integrity_dns_failure(mock_is_mount):
 @patch("ttp.dns.RESOLV_CONF", new="/etc/resolv.conf")
 @patch("ttp.dns._is_mount_point", return_value=True)
 @patch("subprocess.run")
-def test_check_system_integrity_firewall_missing_table(mock_run, mock_is_mount):
-    """check_system_integrity detects when the nftables 'inet ttp' table is entirely missing."""
-    mock_run.return_value = MagicMock(stdout="", returncode=1)
-
-    comp, err = wd.check_system_integrity()
-    assert comp == "firewall"
-    assert "table is missing" in err
-
-
-@patch("ttp.dns.RESOLV_CONF", new="/etc/resolv.conf")
-@patch("ttp.dns._is_mount_point", return_value=True)
-@patch("subprocess.run")
-def test_check_system_integrity_firewall_incomplete_table(mock_run, mock_is_mount):
-    """check_system_integrity detects when 'inet ttp' table is present but incomplete."""
-    mock_run.return_value = MagicMock(stdout="table inet ttp {\n  chain something_else {}\n}\n", returncode=0)
-
-    comp, err = wd.check_system_integrity()
-    assert comp == "firewall"
-    assert "table is incomplete" in err
-
-
-@patch("ttp.dns.RESOLV_CONF", new="/etc/resolv.conf")
-@patch("ttp.dns._is_mount_point", return_value=True)
-@patch("subprocess.run")
 @patch("ttp.tor_control.get_controller", return_value=None)
-def test_check_system_integrity_tor_socket_inactive_service(mock_get_ctrl, mock_run, mock_is_mount):
+@patch("ttp.state.read_lock", return_value=SESSION)
+def test_check_system_integrity_tor_socket_inactive_service(_lock, mock_get_ctrl, mock_run, mock_is_mount):
     """check_system_integrity detects when Tor socket is closed and systemd service is inactive."""
 
     # nftables: OK
@@ -227,7 +215,8 @@ def test_check_system_integrity_tor_socket_inactive_service(mock_get_ctrl, mock_
 @patch("ttp.dns._is_mount_point", return_value=True)
 @patch("subprocess.run")
 @patch("ttp.tor_control.get_controller")
-def test_check_system_integrity_tor_unresponsive(mock_get_ctrl, mock_run, mock_is_mount):
+@patch("ttp.state.read_lock", return_value=SESSION)
+def test_check_system_integrity_tor_unresponsive(_lock, mock_get_ctrl, mock_run, mock_is_mount):
     """check_system_integrity detects when Tor socket exists but get_info fails (stale/dead Tor)."""
     mock_run.return_value = MagicMock(stdout="table inet ttp {\n  chain filter_out {}\n}\n", returncode=0)
 
@@ -334,7 +323,7 @@ def test_check_system_integrity_systemd_resolved_healthy(
     mock_exists, mock_run, mock_read_lock, mock_get_ctrl, mock_is_mount
 ):
     """check_system_integrity returns (None, None) when systemd-resolved is active, config exists, and service is active."""
-    mock_read_lock.return_value = {"dns_backup": {"systemd_resolved": True}}
+    mock_read_lock.return_value = {"dns_backup": {"systemd_resolved": True}, **SESSION}
 
     # Path.exists needs to return True for /run/systemd/resolved.conf.d/ttp.conf
     mock_exists.return_value = True
@@ -415,198 +404,6 @@ def test_trigger_emergency_killswitch_sanitization(caplog):
 
 
 # ---------------------------------------------------------------------------
-# Bypass rule tampering
-# ---------------------------------------------------------------------------
-#
-# `check_system_integrity` already checks that the `inet ttp` table exists and
-# carries a `filter_out` chain. That is enough to catch a table that was flushed
-# or deleted, and nothing finer.
-#
-# The bypass rules are the finer case, and they are the one part of the ruleset
-# a session *depends on being there* rather than being absent. The lock records
-# which users and groups were exempted at `start`; this block re-derives their
-# UIDs and GIDs and looks for the matching `accept` in the live ruleset. A
-# missing one means the ruleset in the kernel is not the ruleset the lock
-# describes - someone edited it, or a reload rebuilt it from different inputs -
-# and the watchdog treats that as tampering and fails closed rather than
-# healing.
-#
-# Worth stating what this does *not* detect, since the tests below would
-# otherwise imply it: an *extra* `accept` that the lock never asked for is
-# invisible here. The check is one-directional by construction. That is a
-# narrower guarantee than "the ruleset is unmodified", and the difference
-# matters because an added bypass is the version an attacker would want.
-#
-# One more property of the loops, established by mutating them rather than by
-# reading them: because each `except KeyError` *returns*, the first bypass entry
-# that cannot be resolved ends the check, and every entry after it goes
-# unexamined. Moving the `try` outside the loop is therefore indistinguishable
-# from leaving it inside - both stop at the first failure. That is defensible
-# (an unverifiable bypass is reported, and the watchdog fails closed on it) but
-# it is not what the per-entry `try` looks like it is for, and it differs from
-# `label_ports_selinux`, where the equivalent handler only warns and the loop
-# genuinely continues.
-
-
-def _healthy_nft(*extra_rules: str) -> str:
-    """A minimal `inet ttp` listing that passes the table and chain checks."""
-    rules = "\n".join(f"    {r}" for r in extra_rules)
-    return f"table inet ttp {{\n  chain filter_out {{\n{rules}\n  }}\n}}\n"
-
-
-def _integrity_env(nft_stdout: str, lock: dict):
-    """Everything `check_system_integrity` touches before the bypass block."""
-    from contextlib import ExitStack
-
-    stack = ExitStack()
-    stack.enter_context(patch("ttp.dns.RESOLV_CONF", new="/etc/resolv.conf"))
-    stack.enter_context(patch("ttp.dns._is_mount_point", return_value=True))
-    stack.enter_context(patch("ttp.state.read_lock", return_value=lock))
-    stack.enter_context(patch("subprocess.run", return_value=MagicMock(stdout=nft_stdout, returncode=0)))
-    # A healthy controller, so a bypass verdict cannot be confused with a Tor one.
-    mock_ctrl = MagicMock()
-    mock_ctrl.__enter__ = lambda s: s
-    mock_ctrl.__exit__ = MagicMock(return_value=False)
-    stack.enter_context(patch("ttp.tor_control.get_controller", return_value=mock_ctrl))
-    return stack
-
-
-def test_integrity_accepts_a_ruleset_whose_bypass_rules_are_all_present():
-    """The negative control for everything below.
-
-    Without this, a bug that made the bypass block return a violation
-    unconditionally would still satisfy every "detects a missing rule" test
-    here, and the watchdog would killswitch a healthy session on every tick.
-    """
-    nft = _healthy_nft("meta skuid 1000 accept", "meta skgid 1000 accept")
-    lock = {"bypass_users": ["alice"], "bypass_groups": ["devs"]}
-
-    with (
-        _integrity_env(nft, lock),
-        patch("pwd.getpwnam", return_value=MagicMock(pw_uid=1000)),
-        patch("grp.getgrnam", return_value=MagicMock(gr_gid=1000)),
-    ):
-        comp, err = wd.check_system_integrity()
-
-    assert comp is None
-    assert err is None
-
-
-def test_integrity_detects_a_missing_user_bypass_rule():
-    """A bypassed user whose `accept` is gone means the ruleset was rebuilt or edited."""
-    nft = _healthy_nft("meta skgid 1000 accept")
-    lock = {"bypass_users": ["alice"], "bypass_groups": []}
-
-    with _integrity_env(nft, lock), patch("pwd.getpwnam", return_value=MagicMock(pw_uid=1000)):
-        comp, err = wd.check_system_integrity()
-
-    assert comp == "firewall"
-    assert "bypass rule for user 'alice' (UID 1000) is missing" in err
-
-
-def test_integrity_detects_a_missing_group_bypass_rule():
-    nft = _healthy_nft("meta skuid 1000 accept")
-    lock = {"bypass_users": [], "bypass_groups": ["devs"]}
-
-    with _integrity_env(nft, lock), patch("grp.getgrnam", return_value=MagicMock(gr_gid=1000)):
-        comp, err = wd.check_system_integrity()
-
-    assert comp == "firewall"
-    assert "bypass rule for group 'devs' (GID 1000) is missing" in err
-
-
-def test_integrity_accepts_a_numeric_bypass_id_without_a_name_lookup():
-    """A lock may record a bare UID, which must not be sent through `pwd`.
-
-    `ttp start --bypass-user 1000` stores "1000". Resolving that as a *name*
-    would raise KeyError and be reported as tampering - a healthy session
-    killswitched because of how the operator spelled the flag.
-    """
-    nft = _healthy_nft("meta skuid 1000 accept", "meta skgid 1000 accept")
-    lock = {"bypass_users": ["1000"], "bypass_groups": ["1000"]}
-
-    with (
-        _integrity_env(nft, lock),
-        patch("pwd.getpwnam", side_effect=AssertionError("must not be called for a numeric id")),
-        patch("grp.getgrnam", side_effect=AssertionError("must not be called for a numeric id")),
-    ):
-        comp, _ = wd.check_system_integrity()
-
-    assert comp is None
-
-
-def test_integrity_reports_a_bypass_user_that_no_longer_resolves():
-    """A deleted account is a violation, not a crash.
-
-    The UID cannot be re-derived, so the check cannot say whether the rule is
-    correct - and an unverifiable bypass is reported rather than assumed good.
-    Letting the KeyError escape would instead kill the watchdog thread, which is
-    strictly worse: the session would then be unmonitored *and* nothing would
-    say so.
-    """
-    nft = _healthy_nft("meta skuid 1000 accept")
-    lock = {"bypass_users": ["ghost"], "bypass_groups": []}
-
-    with _integrity_env(nft, lock), patch("pwd.getpwnam", side_effect=KeyError("no such user")):
-        comp, err = wd.check_system_integrity()
-
-    assert comp == "firewall"
-    assert "bypass user 'ghost' cannot be resolved on system" in err
-
-
-def test_integrity_reports_a_bypass_group_that_no_longer_resolves():
-    nft = _healthy_nft()
-    lock = {"bypass_users": [], "bypass_groups": ["ghosts"]}
-
-    with _integrity_env(nft, lock), patch("grp.getgrnam", side_effect=KeyError("no such group")):
-        comp, err = wd.check_system_integrity()
-
-    assert comp == "firewall"
-    assert "bypass group 'ghosts' cannot be resolved on system" in err
-
-
-def test_integrity_checks_every_bypass_entry_not_just_the_first():
-    """The loop examines every entry, not only the first.
-
-    The first user resolves and its rule is present, so a check that stopped
-    after one entry would return a clean verdict. The violation has to come
-    from the *second* user, which is what makes this distinguishable from
-    checking `bypass_users[0]` and returning.
-    """
-    nft = _healthy_nft("meta skuid 1000 accept")
-    lock = {"bypass_users": ["alice", "bob"], "bypass_groups": []}
-
-    def getpwnam(name):
-        return MagicMock(pw_uid={"alice": 1000, "bob": 1001}[name])
-
-    with _integrity_env(nft, lock), patch("pwd.getpwnam", side_effect=getpwnam):
-        comp, err = wd.check_system_integrity()
-
-    assert comp == "firewall"
-    assert "'bob' (UID 1001)" in err
-
-
-def test_integrity_checks_groups_even_when_every_user_rule_is_present():
-    """The group loop runs after the user loop, so it needs its own evidence.
-
-    A `return` misplaced at the end of the user loop would make this pass for
-    the wrong reason, and no other test in this file would notice.
-    """
-    nft = _healthy_nft("meta skuid 1000 accept")
-    lock = {"bypass_users": ["alice"], "bypass_groups": ["devs"]}
-
-    with (
-        _integrity_env(nft, lock),
-        patch("pwd.getpwnam", return_value=MagicMock(pw_uid=1000)),
-        patch("grp.getgrnam", return_value=MagicMock(gr_gid=1000)),
-    ):
-        comp, err = wd.check_system_integrity()
-
-    assert comp == "firewall"
-    assert "bypass rule for group 'devs'" in err
-
-
-# ---------------------------------------------------------------------------
 # resolv.conf content: the DNS leak the mount check cannot see
 # ---------------------------------------------------------------------------
 #
@@ -658,7 +455,7 @@ def test_integrity_accepts_both_loopback_families():
     """
     with (
         _dns_content_env("nameserver 127.0.0.1\nnameserver ::1\n"),
-        patch("subprocess.run", return_value=MagicMock(stdout=_healthy_nft(), returncode=0)),
+        patch("subprocess.run", return_value=MagicMock(stdout="", returncode=0)),
         patch("ttp.tor_control.get_controller", return_value=None),
     ):
         comp, _ = wd.check_system_integrity()
@@ -995,7 +792,7 @@ def test_a_fired_leak_reject_is_an_integrity_failure(counter: str, expected: str
     with (
         patch("ttp.watchdog.integrity.dns._is_mount_point", return_value=True),
         patch.object(Path, "read_text", return_value="nameserver 127.0.0.1\n"),
-        patch("ttp.watchdog.integrity.state.read_lock", return_value=None),
+        patch("ttp.watchdog.integrity.state.read_lock", return_value=SESSION),
         patch("ttp.watchdog.integrity.subprocess.run") as run,
         patch("ttp.watchdog.integrity.firewall.read_counters", return_value={counter: 3}),
     ):
@@ -1014,7 +811,7 @@ def _check_with_counters(counters: dict[str, int]) -> tuple[str | None, str | No
     with (
         patch("ttp.watchdog.integrity.dns._is_mount_point", return_value=True),
         patch.object(Path, "read_text", return_value="nameserver 127.0.0.1\n"),
-        patch("ttp.watchdog.integrity.state.read_lock", return_value=None),
+        patch("ttp.watchdog.integrity.state.read_lock", return_value=SESSION),
         patch("ttp.watchdog.integrity.subprocess.run") as run,
         patch("ttp.watchdog.integrity.firewall.read_counters", return_value=counters),
         patch("ttp.watchdog.integrity.tor_control.get_controller", return_value=None),
@@ -1072,7 +869,7 @@ def test_counters_that_cannot_be_read_are_not_an_integrity_failure() -> None:
     with (
         patch("ttp.watchdog.integrity.dns._is_mount_point", return_value=True),
         patch.object(Path, "read_text", return_value="nameserver 127.0.0.1\n"),
-        patch("ttp.watchdog.integrity.state.read_lock", return_value=None),
+        patch("ttp.watchdog.integrity.state.read_lock", return_value=SESSION),
         patch("ttp.watchdog.integrity.subprocess.run") as run,
         patch("ttp.watchdog.integrity.firewall.read_counters", return_value={}),
         patch("ttp.watchdog.integrity.tor_control.get_controller", return_value=None),
@@ -1120,6 +917,15 @@ def test_the_table_the_session_applied_passes() -> None:
     assert _check_with_fingerprint("a" * 64, "a" * 64)[0] != "firewall"
 
 
-def test_a_session_from_before_fingerprints_is_not_failed_for_lacking_one() -> None:
-    """A lock written by an older TTP has no fingerprint: nothing to compare, not a mismatch."""
-    assert _check_with_fingerprint(None, "b" * 64)[0] != "firewall"
+def test_a_session_without_a_recorded_table_is_a_firewall_failure() -> None:
+    """Passing it would let a start that could not read its table back turn this check off."""
+    component, message = _check_with_fingerprint(None, "b" * 64)
+    assert component == "firewall"
+    assert "records no nftables table" in message
+
+
+def test_a_table_that_cannot_be_read_is_a_firewall_failure() -> None:
+    """A deleted table, or an nft that fails, is not "nothing changed"."""
+    component, message = _check_with_fingerprint("a" * 64, None)
+    assert component == "firewall"
+    assert "missing or unreadable" in message

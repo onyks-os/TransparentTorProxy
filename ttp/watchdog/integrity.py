@@ -116,55 +116,19 @@ def check_system_integrity() -> tuple[Optional[str], Optional[str]]:
             if res_resolved.stdout.strip() != "active":
                 return "dns", "systemd-resolved systemd service is inactive/stopped"
 
-    # 2. Firewall Ruleset check
-    res = subprocess.run(
-        [resolve("nft"), "list", "table", "inet", "ttp"],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=10,
-    )
-    if res.returncode != 0:
-        return "firewall", "nftables 'inet ttp' table is missing"
-    if "chain filter_out" not in res.stdout:
-        return (
-            "firewall",
-            "nftables 'inet ttp' table is incomplete (missing filter_out)",
-        )
-
-    # The table must be the one this session applied, rule for rule (#80).
+    # 2. The table must be the one this session applied, rule for rule (#80).
     # Chain names alone let a flushed table through - no rules, everything in
     # cleartext - and any single rule deleted or `accept` inserted likewise.
+    # Nothing recorded to compare against is a failure, not a pass: otherwise a
+    # start that could not read the table back would turn this check off.
     recorded = lock.get("table_fingerprint") if lock else None
-    if recorded and firewall.table_fingerprint() != recorded:
+    if not recorded:
+        return "firewall", "the session records no nftables table to compare against"
+    current = firewall.table_fingerprint()
+    if current is None:
+        return "firewall", "nftables 'inet ttp' table is missing or unreadable"
+    if current != recorded:
         return "firewall", "nftables 'inet ttp' table differs from the one this session applied"
-
-    # Verify bypass rules if configured in state lock
-    if lock:
-        import grp
-        import pwd
-
-        for u in lock.get("bypass_users", []):
-            try:
-                uid = int(u) if u.isdigit() else pwd.getpwnam(u).pw_uid
-                if f"meta skuid {uid} accept" not in res.stdout:
-                    return (
-                        "firewall",
-                        f"bypass rule for user '{u}' (UID {uid}) is missing",
-                    )
-            except KeyError:
-                return "firewall", f"bypass user '{u}' cannot be resolved on system"
-
-        for g in lock.get("bypass_groups", []):
-            try:
-                gid = int(g) if g.isdigit() else grp.getgrnam(g).gr_gid
-                if f"meta skgid {gid} accept" not in res.stdout:
-                    return (
-                        "firewall",
-                        f"bypass rule for group '{g}' (GID {gid}) is missing",
-                    )
-            except KeyError:
-                return "firewall", f"bypass group '{g}' cannot be resolved on system"
 
     # 2b. The DoH/DoT rejects must be unreachable, so a non-zero count is an alarm
     # about TTP itself rather than about the user's DNS habits. Per ADR 0012,

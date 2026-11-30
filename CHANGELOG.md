@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The watchdog compares the live `inet ttp` table with the fingerprint that
+  `ttp start` records (#80). If `nft` could not list the table at that moment,
+  for example after a 10-second timeout, `start` recorded no fingerprint and the
+  watchdog skipped the comparison for the whole session. A flushed table keeps
+  its chain names, so it then passed the remaining checks: no rules, everything
+  in cleartext, watchdog healthy. `ttp start` now rolls back when it cannot
+  read back its table, and the watchdog treats a missing fingerprint, or a
+  table it cannot read, as a firewall failure. This replaces the chain-name and
+  bypass-rule checks, which the fingerprint already covers. A bypass user
+  deleted during a session no longer cuts off the whole host's network.
 - `--allow-root` exempted root only in the `filter_out` chain, not in the NAT
   chain that redirects to Tor. Root's TCP and DNS were still sent through Tor,
   while its UDP and ICMP left in cleartext: the flag gave neither the direct

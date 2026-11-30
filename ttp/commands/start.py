@@ -384,6 +384,12 @@ def start_command(
         if info.get("apparmor") is not None:
             kwargs_lock["apparmor"] = info["apparmor"]
 
+        # Taken now, with the rules and the DNS overlay in place: the table the
+        # watchdog must find for the rest of the session (#80). Without one it
+        # has nothing to compare against, so the session does not start.
+        fingerprint = firewall.table_fingerprint()
+        if fingerprint is None:
+            raise StateError("Cannot read back the nftables table just applied")
         state.write_lock(
             dns_backup=dns_backup,
             transport_port=transport_port,
@@ -394,9 +400,7 @@ def start_command(
             external_daemon=external_daemon,
             no_ipv6=no_ipv6,
             tor_uid=tor_uid_val,
-            # Taken now, with the rules and the DNS overlay in place: the table
-            # the watchdog must find for the rest of the session (#80).
-            table_fingerprint=firewall.table_fingerprint(),
+            table_fingerprint=fingerprint,
             watchdog_requested=watchdog,
             settings=selected.settings.snapshot(),
             settings_origins=selected.origins,

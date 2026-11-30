@@ -1599,3 +1599,19 @@ def test_an_interrupted_start_with_latched_emergency_keeps_it(
     assert result.exit_code == 8, result.output
     stop.assert_not_called()
     assert undo_mocks.destroy.call_count == 0
+
+
+@patch("ttp.firewall.table_fingerprint", return_value=None)
+@patch("ttp.firewall.destroy_rules")
+@patch("ttp.firewall.runner._run_nft_string")
+@patch("ttp.firewall.runner._run_nft")
+@patch("ttp.firewall.runner.pwd.getpwnam", return_value=types.SimpleNamespace(pw_uid=110))
+@patch("ttp.state.write_lock")
+def test_start_rolls_back_when_it_cannot_read_back_its_table(
+    mock_write, mock_pwd, mock_run_nft, mock_nft_str, mock_destroy, mock_fp, mock_base_start
+):
+    """Recording no fingerprint would leave the watchdog nothing to compare (#80)."""
+    result = runner.invoke(app, ["start"])
+    assert result.exit_code == 1, result.output
+    mock_write.assert_not_called()
+    mock_destroy.assert_called()
