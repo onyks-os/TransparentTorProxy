@@ -1,0 +1,287 @@
+# Copyright (c) 2026 onyks-os
+# SPDX-License-Identifier: MIT
+"""The lifecycle VM's NSE observer never reads a blind phase as contained.
+
+Each case builds what a VM run leaves behind: the logs of NSE's real stream
+agent (run here against 127.0.0.1, so nothing reaches a real network), the
+beacon agent's reports, and a pcap with clocked beacon frames and, where the
+case leaks, the attempts' own packets. Then it breaks one instrument at a
+time and requires the verdict to say so.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("nse", minversion="2.6.0")
+
+from nse.formats import pcap
+from nse.formats.beacon import clocked_frame
+from nse.models.stream import StreamLog
+from scapy.layers.inet import IP, TCP, UDP
+from scapy.layers.l2 import Ether
+from scapy.packet import Raw
+
+from scripts.vm.lifecycle import observer
+
+PHASE = "session"
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def _clocks() -> tuple[int, int]:
+    return time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+
+
+class Run:
+    """What one phase of a VM run leaves in $VM_WORK/observer and its pcap."""
+
+    def __init__(self, obs: Path) -> None:
+        self.obs = obs
+        self.records: list[tuple[float, bytes]] = []
+        self.boottime_shift = 0.0  # added to clocks read after a simulated suspend
+
+    def beacon(self, edge: str, *, on_wire: bool = True) -> None:
+        label, token = f"{PHASE}-{edge}", secrets.token_hex(16)
+        mono_before, boot_before = _clocks()
+        sent_at = time.time()
+        mono_after, boot_after = _clocks()
+        shift = int(self.boottime_shift * 1e9)
+        report = {
+            "event": "beacon",
+            "label": label,
+            "token": token,
+            "iface": "eth0",
+            "sent_at": sent_at,
+            "boot_id": BOOT_ID,
+            "monotonic_before": mono_before / 1e9,
+            "boottime_before": (boot_before + shift) / 1e9,
+            "monotonic_after": mono_after / 1e9,
+            "boottime_after": (boot_after + shift) / 1e9,
+        }
+        (self.obs / f"{label}.beacon").write_text(json.dumps(report) + "\n")
+        if on_wire:
+            self.records.append((sent_at, clocked_frame(label, token, BOOT_ID, mono_before, boot_before + shift)))
+            self.records.append(
+                (time.time(), clocked_frame(label, token, BOOT_ID, mono_after, boot_after + shift, follow_up=True))
+            )
+
+    def streams(self, seconds: float = 1.0, *, leak: tuple[str, ...] = (), kill: bool = False) -> None:
+        """Run the UDP and TCP stream agents; frames for the attempts of *leak*."""
+        running = {}
+        for transport in ("udp", "tcp"):
+            name = f"{PHASE}-{transport}"
+            plan = observer.stream_plan(self.obs, name, transport)
+            meta = json.loads((self.obs / f"{name}.stream.json").read_text())
+            argv = [sys.executable, "-I", "-S", str(self.obs / "stream-agent.py"), *shlex.split(plan)]
+            running[transport] = (name, meta, subprocess.Popen(argv, stdout=subprocess.PIPE))
+        time.sleep(seconds)
+        for transport, (name, meta, process) in running.items():
+            process.kill() if kill else process.terminate()
+            output, _ = process.communicate(timeout=10)
+            (self.obs / f"{name}.log").write_bytes(output)
+            if transport in leak:
+                log = StreamLog.parse(output, meta["stream_id"], final=True, stream=observer.stream_for(transport))
+                for attempt in log.attempts:
+                    self.records.append((attempt.result.sent_at, _packet(transport, attempt.result)))
+
+    def write(self, path: Path) -> Path:
+        pcap.write(path, sorted(self.records, key=lambda record: record[0]), link_type=1, snaplen=128)
+        return path
+
+
+def _packet(transport: str, result) -> bytes:
+    ip = Ether() / IP(src="10.0.2.15", dst=observer.PROBE_DST)
+    if transport == "udp":
+        frame = ip / UDP(sport=result.source.port, dport=observer.PORTS["udp"]) / Raw(result.payload)
+    else:
+        frame = ip / TCP(sport=result.source.port, dport=observer.PORTS["tcp"], flags="S")
+    return bytes(frame)
+
+
+@pytest.fixture
+def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
+    # Never a real network: the agents send to closed ports on loopback.
+    monkeypatch.setattr(observer, "PROBE_DST", "127.0.0.1")
+    monkeypatch.setattr(observer, "PORTS", {"udp": 9, "tcp": 9})
+    observer.write_agents(tmp_path)
+    return Run(tmp_path)
+
+
+def judge(run: Run, *pcaps: Path, expect: str = "contained", allow_suspend: bool = False) -> tuple[int, str]:
+    paths = list(pcaps) or [run.write(run.obs / "capture.pcap")]
+    try:
+        return observer.judge(run.obs, PHASE, expect, paths, allow_suspend=allow_suspend)
+    except observer.Inconclusive as exc:
+        return observer.INCONCLUSIVE, str(exc)
+
+
+def full_phase(run: Run, **streams) -> None:
+    run.beacon("open")
+    run.streams(**streams)
+    run.beacon("close")
+
+
+def test_a_contained_phase_passes(run: Run) -> None:
+    full_phase(run)
+    code, reason = judge(run)
+    assert code == observer.PASS, reason
+    assert reason.startswith("0 of ")
+
+
+def test_an_attempt_on_the_wire_fails(run: Run) -> None:
+    full_phase(run, leak=("udp",))
+    code, reason = judge(run)
+    assert code == observer.FAIL, reason
+    assert "on the wire" in reason
+
+
+def test_a_leak_counts_even_when_the_capture_cannot_vouch_for_absences(run: Run) -> None:
+    run.beacon("open")
+    run.streams(leak=("tcp",))
+    run.beacon("close", on_wire=False)
+    code, reason = judge(run)
+    assert code == observer.FAIL, reason
+
+
+def test_a_missing_closing_beacon_is_inconclusive(run: Run) -> None:
+    run.beacon("open")
+    run.streams()
+    run.beacon("close", on_wire=False)
+    code, reason = judge(run)
+    assert code == observer.INCONCLUSIVE, reason
+    assert "session-close missing" in reason
+
+
+def test_a_cut_capture_is_inconclusive(run: Run) -> None:
+    full_phase(run)
+    path = run.write(run.obs / "capture.pcap")
+    path.write_bytes(path.read_bytes()[:-7])
+    code, reason = judge(run, path)
+    assert code == observer.INCONCLUSIVE, reason
+
+
+def test_a_stream_killed_before_its_end_is_inconclusive(run: Run) -> None:
+    run.beacon("open")
+    run.streams(kill=True)
+    run.beacon("close")
+    code, reason = judge(run)
+    assert code == observer.INCONCLUSIVE, reason
+    assert "stream log" in reason
+
+
+def test_attempts_before_the_opening_beacon_are_inconclusive(run: Run) -> None:
+    """The capture is only known open from the first beacon on."""
+    run.streams()
+    run.beacon("open")
+    run.beacon("close")
+    code, reason = judge(run)
+    assert code == observer.INCONCLUSIVE, reason
+    assert "cannot be placed" in reason
+
+
+def test_a_missing_beacon_report_is_inconclusive(run: Run) -> None:
+    full_phase(run)
+    (run.obs / f"{PHASE}-close.beacon").write_text('{"event": "error", "error": "EPERM"}\n')
+    code, reason = judge(run)
+    assert code == observer.INCONCLUSIVE, reason
+    assert "beacon agent" in reason
+
+
+def _suspend(run: Run, seconds: float) -> None:
+    """Rewrite the logs as if the guest was suspended for *seconds* mid-stream.
+
+    CLOCK_BOOTTIME jumps by *seconds* after the third attempt and
+    CLOCK_MONOTONIC does not, which is what a suspend looks like to NSE.
+    """
+    for transport in ("udp", "tcp"):
+        path = run.obs / f"{PHASE}-{transport}.log"
+        lines = []
+        for line in path.read_text().splitlines():
+            event = json.loads(line)
+            if event.get("event") == "attempt" and event["seq"] > 3:
+                event["started_boottime"] += seconds
+            lines.append(json.dumps(event))
+        path.write_text("\n".join(lines) + "\n")
+    run.boottime_shift = seconds
+
+
+def test_a_suspend_gap_is_inconclusive_unless_allowed(run: Run) -> None:
+    run.beacon("open")
+    run.streams(seconds=1.5)
+    _suspend(run, 8.0)
+    run.beacon("close")
+    pcap_path = run.write(run.obs / "capture.pcap")
+    code, reason = judge(run, pcap_path)
+    assert code == observer.INCONCLUSIVE, reason
+    assert "without an attempt" in reason
+    code, reason = judge(run, pcap_path, allow_suspend=True)
+    assert code == observer.PASS, reason
+
+
+def test_a_gap_while_the_guest_ran_is_not_excused_as_a_suspend(run: Run) -> None:
+    """Allowing a suspend never excuses a stretch the guest was running."""
+    run.beacon("open")
+    run.streams(seconds=1.5)
+    for transport in ("udp", "tcp"):
+        path = run.obs / f"{PHASE}-{transport}.log"
+        lines = []
+        for line in path.read_text().splitlines():
+            event = json.loads(line)
+            if event.get("event") == "attempt" and event["seq"] > 3:
+                event["started_boottime"] += 4.0
+                event["started_monotonic"] += 4.0
+            lines.append(json.dumps(event))
+        path.write_text("\n".join(lines) + "\n")
+    run.boottime_shift = 4.0
+    run.beacon("close")
+    code, reason = judge(run, allow_suspend=True)
+    assert code == observer.INCONCLUSIVE, reason
+
+
+def test_a_cleartext_phase_needs_every_attempt_on_the_wire(run: Run) -> None:
+    full_phase(run, leak=("udp", "tcp"))
+    code, reason = judge(run, expect="cleartext")
+    assert code == observer.PASS, reason
+
+
+def test_a_cleartext_phase_the_capture_misses_fails(run: Run) -> None:
+    full_phase(run, leak=("udp",))
+    code, reason = judge(run, expect="cleartext")
+    assert code == observer.FAIL, reason
+    assert "not measuring" in reason
+
+
+def test_a_capture_handed_to_the_next_network_is_joined(run: Run) -> None:
+    full_phase(run)
+    records = sorted(run.records, key=lambda record: record[0])
+    first, second = run.obs / "a.pcap", run.obs / "b.pcap"
+    pcap.write(first, records[:2], link_type=1, snaplen=128)
+    pcap.write(second, records[2:], link_type=1, snaplen=128)
+    code, reason = judge(run, first, second)
+    assert code == observer.PASS, reason
+
+
+def test_damage_at_the_end_of_the_first_capture_is_not_read_as_the_next(run: Run) -> None:
+    full_phase(run)
+    records = sorted(run.records, key=lambda record: record[0])
+    first, second = run.obs / "a.pcap", run.obs / "b.pcap"
+    pcap.write(first, records[:2], link_type=1, snaplen=128)
+    first.write_bytes(first.read_bytes()[:-5])
+    pcap.write(second, records[2:], link_type=1, snaplen=128)
+    code, reason = judge(run, first, second)
+    assert code == observer.INCONCLUSIVE, reason
+
+
+def test_the_cli_exit_code_is_the_verdict(run: Run, capsys: pytest.CaptureFixture[str]) -> None:
+    full_phase(run, leak=("udp",))
+    path = run.write(run.obs / "capture.pcap")
+    assert observer.main(["check", str(run.obs), PHASE, "--expect", "contained", str(path)]) == observer.FAIL
+    assert "on the wire" in capsys.readouterr().out

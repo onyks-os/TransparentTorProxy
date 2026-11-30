@@ -121,7 +121,13 @@ code changes, and weekly:
 
 - **Lifecycle transitions**: shutdown, reboot and suspend/resume onto a new
   network, judged from a packet capture QEMU writes outside the guest, under
-  systemd-networkd and under NetworkManager.
+  systemd-networkd and under NetworkManager. Each phase runs NSE's stimulus
+  streams in the guest between two beacons that carry the guest's clocks. A
+  probe seen on the wire always counts. An absence counts only when the capture
+  is intact, holds both beacons, and covers every attempt, and when no stretch
+  of time went untested except a measured suspend. The power-off phase is still
+  judged by a stdlib reader, because a stream its machine kills never has a
+  complete log.
 - **The watchdog chaos sweep**: every fault once against a live session. Each audit
   is paired with a **canary**, a bypassed user audited the same way in the same
   pass, which must be seen - the same positive-control rule, applied to a running
@@ -132,7 +138,7 @@ What they assert and what they found is in section 4.3 of the
 
 ## The dependency, and why it is pinned hard
 
-`network-sandbox-engine>=2.5.2,<3`. The floor is not a preference.
+`network-sandbox-engine>=2.6.0,<3`. The floor is not a preference.
 
 Before 2.1.0 the engine's own test runner reported PASSED when its oracle had
 observed nothing, and its kernel trace monitor could stop reading mid-run without
@@ -160,7 +166,8 @@ so the DNAT positive controls require their own packet, and traces the rules a
 process's own packets meet, with readiness proven by a canary's own trace. Before
 2.5.2 every rule load into a namespace added another copy of NSE's trace rules,
 so each traced packet repeated them, and a readiness that could not be proven
-did not say why. A green result from an engine below
+did not say why. Before 2.6.0 nothing NSE could read judged a phase inside a
+VM. A green result from an engine below
 the floor would not have been evidence of
 anything - the same defect as the one described at the top of this page, one
 layer down. TTP refuses to run this suite against an older engine rather than

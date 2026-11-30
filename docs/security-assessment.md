@@ -307,10 +307,14 @@ reader should not have to guess which.
 **Measured in a VM.** `scripts/vm/lifecycle/run.sh` boots a disposable guest - Debian 13,
 whose network is brought up by systemd-networkd, and Fedora 44, by NetworkManager - under
 QEMU and records every packet it sends with QEMU's `filter-dump`, outside
-the guest and below TTP's own firewall. A probe inside the guest, running as an
-ordinary non-bypassed user, keeps trying to reach `198.51.100.7` (TEST-NET-2, never a
-Tor relay) over UDP/53 and TCP/80. A packet to that address in a capture is a leak,
-and a capture with TTP stopped must contain the probe or the run is void. It runs in
+the guest and below TTP's own firewall. Inside the guest, NSE stimulus streams
+running as an ordinary non-bypassed user keep trying to reach `198.51.100.7`
+(TEST-NET-2, never a Tor relay) over UDP/53 and TCP/80, between two beacons that
+carry the guest's clocks. An attempt in a capture is a leak. An absence counts only
+when the capture is intact, holds both beacons and covers every attempt, and no
+time went untested except a measured suspend. With TTP stopped, every attempt must
+be in the capture, or the run is void. Shutdown still uses a plain probe and a
+stdlib reader, because a stream that its machine kills has no complete log. It runs in
 `.github/workflows/lifecycle.yml` when the firewall, lifecycle or DNS code changes,
 weekly, and on demand.
 

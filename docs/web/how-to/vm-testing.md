@@ -89,11 +89,12 @@ For full kernel-level, DNS mount, and `systemd` integration testing, use the pro
 
 `scripts/vm/lifecycle/run.sh` takes a TTP session through shutdown, reboot and
 suspend/resume onto a new network, and judges each from a packet capture QEMU writes
-outside the guest. It needs KVM, `qemu-system-x86_64`, `genisoimage` and `curl`, and
-no root:
+outside the guest. It needs KVM, `qemu-system-x86_64`, `genisoimage`, `curl` and a
+host Python with `network-sandbox-engine>=2.6.0` (`NSE_PYTHON`, default `python3`),
+and no root:
 
 ```bash
-VM_WORK=~/.cache/ttp-lifecycle-vm scripts/vm/lifecycle/run.sh
+NSE_PYTHON=venv/bin/python VM_WORK=~/.cache/ttp-lifecycle-vm scripts/vm/lifecycle/run.sh
 # the same on a guest whose network is managed by NetworkManager
 VM_DISTRO=fedora VM_WORK=~/.cache/ttp-lifecycle-vm-fedora scripts/vm/lifecycle/run.sh
 ```
@@ -101,15 +102,36 @@ VM_DISTRO=fedora VM_WORK=~/.cache/ttp-lifecycle-vm-fedora scripts/vm/lifecycle/r
 `VM_DISTRO` is `debian` (default; Debian 13, systemd-networkd) or `fedora` (Fedora 44,
 NetworkManager, SELinux enforcing). It downloads that cloud image once (verified against
 the distribution's published checksum list; the list's signature is not checked),
-installs TTP from the working tree, and writes `results.txt`, one capture per phase
-and state snapshots into `$VM_WORK`. `scripts/vm/lifecycle/egress.py <file.pcap>`
-summarises a capture by destination; it streams the file, so size is not a concern.
-A capture it cannot vouch for is never summarised as clean: an empty, cut-short or
-non-Ethernet file, a frame snapped below its addresses, or a layout it does not parse
-(a VLAN tag, an unknown EtherType) prints `INCONCLUSIVE: <reason>` and exits 2. Each
-scenario also requires the guest's own SSH traffic in the same window
-(`--require-control`), so a window that saw only replies, or nothing, fails as
-inconclusive instead of passing as contained.
+installs TTP from the working tree, and writes `results.txt`, one capture per QEMU
+process, state snapshots and the observer's files (`observer/`) into `$VM_WORK`.
+
+Each phase is observed with NSE's portable agents, run in the guest over SSH:
+a clocked beacon, then a UDP and a TCP stimulus stream to `198.51.100.7` as the
+unprivileged, non-bypassed user, then a second beacon once the streams have
+stopped. `scripts/vm/lifecycle/observer.py` judges the phase once its capture is
+closed. An attempt on the wire always counts. An absence counts only when all of
+these hold:
+
+- the pcap is intact and holds both beacons;
+- the beacons place every attempt on the capture's clock, so the capture was open
+  for all of them;
+- each stream's log is complete;
+- no stretch of time went untested, except a gap NSE measured as the guest being
+  suspended (`CLOCK_BOOTTIME` advancing while `CLOCK_MONOTONIC` stops).
+
+Anything else is inconclusive, which fails the check. When the guest moves to a new
+network, `vm_swap_network` waits until QEMU no longer lists the old NIC, stops the
+capture, and starts the next one on the new network before its NIC exists. The
+observer joins the two files.
+
+The power-off phase is still judged by `scripts/vm/lifecycle/egress.py`, with
+`probe.py`: a stream its machine kills never has a complete log, so NSE cannot vouch
+for its absences. `egress.py <file.pcap>` summarises a capture by destination and
+streams the file. A capture it cannot vouch for is never summarised as clean: an
+empty, cut-short or non-Ethernet file, a frame snapped below its addresses, or a
+layout it does not parse (a VLAN tag, an unknown EtherType) prints
+`INCONCLUSIVE: <reason>` and exits 2. With `--require-control` it also needs the
+guest's own SSH traffic in the window.
 Transient download errors receive up to three retries. Downloads remain bounded
 by connection/transfer timeouts; checksum mismatches still fail the run.
 Guest readiness requires successful `cloud-init` completion. A timeout or error

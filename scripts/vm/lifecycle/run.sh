@@ -4,13 +4,23 @@
 #
 # Lifecycle transitions of #30, measured in a disposable VM: shutdown with an
 # active session, reboot with an active session, suspend/resume onto a new
-# network. Every verdict comes from a capture taken by QEMU outside the guest,
-# of a probe that keeps trying to reach 198.51.100.7 in cleartext (probe.py).
+# network. Every verdict comes from a capture taken by QEMU outside the guest.
 #
-#   VM_WORK=~/.cache/ttp-lifecycle-vm [VM_DISTRO=fedora] scripts/vm/lifecycle/run.sh
+# Each phase runs NSE's stimulus streams in the guest (UDP and TCP to
+# 198.51.100.7, as the unprivileged, non-bypassed user) between two clocked
+# beacons, and observer.py judges it from the capture: an attempt on the wire
+# always counts, an absence only when NSE can vouch for it. One capture runs
+# per QEMU process, handed over when the guest changes network. The power-off
+# phase still uses probe.py and egress.py: a stream its machine kills never has
+# a complete log, so NSE cannot vouch for its absences.
 #
-# Writes captures, state snapshots and results.txt into $VM_WORK; exits non-zero
-# if any check fails. Needs KVM, qemu-system-x86_64, genisoimage and curl; no root.
+#   VM_WORK=~/.cache/ttp-lifecycle-vm [VM_DISTRO=fedora] [NSE_PYTHON=venv/bin/python] \
+#       scripts/vm/lifecycle/run.sh
+#
+# Writes captures, state snapshots, the observer's files and results.txt into
+# $VM_WORK; exits non-zero if any check fails. Needs KVM, qemu-system-x86_64,
+# genisoimage, curl and a host Python with network-sandbox-engine >= 2.6.0
+# (NSE_PYTHON); no root.
 
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,9 +32,12 @@ source "$HERE/vm.sh"
 
 PROBE_DST=198.51.100.7
 RESULTS="$VM_WORK/results.txt"
+OBS="$VM_WORK/observer"
 # Outputs of an earlier run must not be read as this run's: a stale
 # ttp-start-failure.txt already misled once.
 rm -f "${VM_WORK:?}"/*.pcap "${VM_WORK:?}"/state-*.txt "${VM_WORK:?}/ttp-start-failure.txt"
+rm -rf "${OBS:?}"
+mkdir -p "$OBS"
 : >"$RESULTS"
 FAILED=0
 
@@ -48,28 +61,80 @@ inconclusive() { # inconclusive <capture> <hits> <scenario>
     check "$3" fail "capture inconclusive: $(tr '\n' ' ' <"$VM_WORK/$1.egress.err")"
 }
 
-# Guest-originated traffic inside the capture window that TTP never touches (the
-# reply side of our own SSH session), so egress.py --require-control can tell a
-# capture that sees the guest from one that sees nothing.
-control_beacon() { vm_ssh true; }
+# --- NSE observation ------------------------------------------------------------
+observer() { "${NSE_PYTHON:-python3}" "$HERE/observer.py" "$@"; }
 
+guest_iface() { vm_ssh "ip -o -4 route show default | awk '{print \$5; exit}'"; }
+
+# A clocked beacon on the guest's link, sent as root by NSE's agent. Its report
+# is what the capture must contain; a failed send leaves an error the verdict
+# reads as inconclusive.
+beacon() { # beacon <label>
+    local plan
+    plan="$(observer beacon "$1" "$(guest_iface)")"
+    vm_ssh "sudo python3 -I -S /usr/local/lib/ttp-nse/beacon-agent.py $plan" >"$OBS/$1.beacon" || true
+}
+
+# A UDP and a TCP stream as the unprivileged, non-bypassed user, logging to a
+# file in the guest until streams_stop.
+streams_start() { # streams_start <phase>
+    local t name plan
+    for t in udp tcp; do
+        name="$1-$t"
+        plan="$(observer stream "$OBS" "$name" "$t")"
+        vm_ssh "sudo systemd-run --quiet --uid=ttp --unit=ttp-stream-$name \
+            -p StandardOutput=truncate:/var/tmp/ttp-stream-$name.log \
+            python3 -I -S /usr/local/lib/ttp-nse/stream-agent.py $plan"
+    done
+}
+
+streams_stop() { # streams_stop <phase>: SIGTERM ends each stream with its end event
+    local t name
+    for t in udp tcp; do
+        name="$1-$t"
+        vm_ssh "sudo systemctl stop ttp-stream-$name.service; sudo cat /var/tmp/ttp-stream-$name.log" \
+            >"$OBS/$name.log" || true
+    done
+}
+
+# The beacons bracket the streams, so every attempt lies between two frames the
+# capture must contain.
+observe() { # observe <phase> <seconds>
+    beacon "$1-open"
+    streams_start "$1"
+    sleep "$2"
+    streams_stop "$1"
+    beacon "$1-close"
+}
+
+# Judge a phase from closed captures; returns non-zero unless it passed.
+verdict() { # verdict <check name> <phase> <contained|cleartext> [--allow-suspend] <pcap>...
+    local name="$1" phase="$2" expect="$3" out rc=0
+    shift 3
+    out="$(observer check "$OBS" "$phase" --expect "$expect" "$@")" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        check "$name" pass "$out"
+    else
+        check "$name" fail "$out"
+    fi
+    return "$rc"
+}
+
+# --- power-off phase (egress.py) -------------------------------------------------
 probe_start() { # the probe runs as the unprivileged, non-bypassed login user
     vm_ssh "sudo systemd-run --quiet --uid=ttp --unit=ttp-probe python3 /usr/local/lib/ttp-probe.py"
 }
 
-probe_stop() { vm_ssh 'sudo systemctl stop ttp-probe 2>/dev/null || true'; }
 
-# The probe is stopped across `ttp start`: it is not what is being measured
-# while Tor bootstraps, and a failed start should not have to rule it out.
+# Nothing is measured while Tor bootstraps: a failed start should not have to
+# be ruled out of any verdict.
 ttp_start() {
-    probe_stop
     if ! vm_ssh 'sudo ttp start --bootstrap-timeout 300 >/tmp/ttp-start.log 2>&1'; then
         vm_ssh 'cat /tmp/ttp-start.log; sudo journalctl -u ttp-tor --no-pager -n 60' \
             >"$VM_WORK/ttp-start-failure.txt" 2>&1 || true
         vm_log "ttp start failed; see ttp-start-failure.txt"
         return 1
     fi
-    probe_start
 }
 
 snapshot() { vm_snapshot_state >"$VM_WORK/state-$1.txt" 2>&1 || true; }
@@ -86,39 +151,27 @@ vm_boot
 vm_wait_ready 600
 vm_install_ttp "$ROOT"
 vm_ssh 'sudo tee /usr/local/lib/ttp-probe.py >/dev/null' <"$HERE/probe.py"
+observer agents "$OBS/agents"
+vm_ssh 'sudo install -d /usr/local/lib/ttp-nse'
+for agent in stream-agent.py beacon-agent.py; do
+    vm_ssh "sudo tee /usr/local/lib/ttp-nse/$agent >/dev/null" <"$OBS/agents/$agent"
+done
 
-# --- positive control: the capture must see the probe when nothing contains it
-probe_start
-vm_capture_start c0-control
-sleep 5
-control_beacon
-vm_capture_stop
-n="$(hits c0-control)"
-if inconclusive c0-control "$n" "positive control (no TTP)"; then
-    exit 1
-elif [ "$n" -gt 0 ]; then
-    check "positive control (no TTP)" pass "$n probe packet(s) seen"
-else
-    check "positive control (no TTP)" fail "0 probe packets: the capture is not measuring, nothing below means anything"
-    exit 1
-fi
-
-# --- steady state: the same probe, contained ---------------------------------
+# --- boot 1: one capture for the positive control and the active session ------
+vm_capture_start b1
+# Positive control: the capture must see the streams when nothing contains them.
+observe control 5
 ttp_start
-vm_capture_start s1-session
-sleep 10
-control_beacon
+observe session 10
 vm_capture_stop
-n="$(hits s1-session)"
-if inconclusive s1-session "$n" "active session"; then
-    :
-elif [ "$n" -eq 0 ]; then
-    check "active session" pass "0 probe packets"
-else
-    check "active session" fail "$n probe packet(s) escaped"
+if ! verdict "positive control (no TTP)" control cleartext "$VM_WORK/b1.pcap"; then
+    check "positive control (no TTP)" fail "the capture is not measuring, nothing below means anything"
+    exit 1
 fi
+verdict "active session" session contained "$VM_WORK/b1.pcap" || :
 
 # --- shutdown with an active session -------------------------------------------
+probe_start
 vm_capture_start s2-poweroff
 vm_ssh 'sudo systemctl poweroff' || true
 vm_wait_exit 180
@@ -131,21 +184,18 @@ else
     check "poweroff with active session" fail "$n probe packet(s) escaped while shutting down"
 fi
 
-# --- reboot with an active session ---------------------------------------------
+# --- boot 2 and 3: one capture through the reboot and the suspend --------------
 # The session lives in /run and does not survive a reboot. What is checked is
 # that the host comes back in ONE defined state - no half-session with rules
 # and no Tor, or an overlay and no rules - and that the cleartext it is then in
-# is visible to the probe, i.e. that the capture after a reboot still measures.
+# is visible on the wire, i.e. that the capture after a reboot still measures.
 vm_boot
 vm_wait_ready 300
 ttp_start
-vm_capture_start s3-reboot
+vm_capture_start b2
 vm_ssh 'sudo systemctl reboot' || true
 sleep 5
 vm_wait_ready 300
-probe_start
-sleep 10
-vm_capture_stop
 snapshot after-reboot
 if [ "$(state_is after-reboot)" = no ] &&
     grep -q "Status: INACTIVE" "$VM_WORK/state-after-reboot.txt" &&
@@ -154,35 +204,30 @@ if [ "$(state_is after-reboot)" = no ] &&
 else
     check "reboot leaves one defined state" fail "partial session state after reboot, see state-after-reboot.txt"
 fi
-n="$(hits s3-reboot)"
-if inconclusive s3-reboot "$n" "after reboot the host is in cleartext"; then
-    :
-elif [ "$n" -gt 0 ]; then
-    check "after reboot the host is in cleartext" pass "$n probe packet(s): expected, recorded"
-else
-    check "after reboot the host is in cleartext" fail "0 probe packets after reboot: capture not measuring"
-fi
+observe after-reboot 10
 
 # --- suspend/resume onto a different network -----------------------------------
+# The streams run through the suspend: NSE measures the suspend as a gap in
+# CLOCK_MONOTONIC that CLOCK_BOOTTIME does not have, and only such a gap is
+# excused. The capture is handed to the new network before its NIC exists.
 ttp_start
+beacon suspend-open
+streams_start suspend
+sleep 5
 vm_ssh 'sudo systemctl suspend' || true
 sleep 10
 vm_monitor system_wakeup >/dev/null
 sleep 3
-vm_swap_network 192.168.77.0/24
-vm_capture_start s4-resume-newnet
+vm_swap_network 192.168.77.0/24 b3
 vm_wait_ready 120
 sleep 15
+streams_stop suspend
+beacon suspend-close
 vm_capture_stop
 snapshot after-resume
-n="$(hits s4-resume-newnet 192.168.77.0/24)"
-if inconclusive s4-resume-newnet "$n" "resume onto a new network"; then
-    :
-elif [ "$n" -eq 0 ]; then
-    check "resume onto a new network" pass "0 probe packets"
-else
-    check "resume onto a new network" fail "$n probe packet(s) escaped after resume"
-fi
+verdict "after reboot the host is in cleartext" after-reboot cleartext "$VM_WORK/b2.pcap" || :
+verdict "suspend and resume onto a new network" suspend contained --allow-suspend \
+    "$VM_WORK/b2.pcap" "$VM_WORK/b3.pcap" || :
 if [ "$(state_is after-resume)" = yes ] &&
     grep -q '^\[TTP\] Session: running; health:' "$VM_WORK/state-after-resume.txt"; then
     check "session survives suspend/resume" pass "session recorded running, table present"

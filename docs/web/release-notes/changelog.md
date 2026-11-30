@@ -25,6 +25,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The lifecycle VM judges its phases with NSE 2.6.0, and the `nse` extra
+  requires `network-sandbox-engine>=2.6.0`. In the guest, NSE's stimulus streams
+  run as the non-bypassed user between two beacons that carry the guest's clocks.
+  `scripts/vm/lifecycle/observer.py` reads QEMU's capture. An attempt on the wire
+  always counts. An absence counts only when:
+
+  - the capture is intact and holds both beacons;
+  - the beacons place every attempt inside it;
+  - each stream's log is complete;
+  - no time went untested, except a gap NSE measured as a suspend.
+
+  The control, the active session and the reboot now share one continuous
+  capture. Previously each phase had its own file. The suspend/resume phase runs
+  its streams through the suspend. Before, nothing was measured until after the
+  move to the new network. `vm_swap_network` now hands the capture to the new
+  network before its NIC exists, after QEMU confirms the old NIC is gone. The
+  power-off phase stays on `egress.py`: a stream its machine kills never has a
+  complete log, so NSE cannot vouch for its absences.
+  [Tests](tests/test_lifecycle_observer.py) run the real agents against loopback
+  and break one instrument at a time: a missing beacon, a cut or joined capture,
+  a killed stream, attempts outside the beacons, a gap while the guest ran.
+
 - The `nse` extra requires `network-sandbox-engine>=2.5.2`. Each rule load in
   the zero-leak suite used to add another copy of NSE's trace rules to the
   namespace, so every traced packet repeated them once per load. The
