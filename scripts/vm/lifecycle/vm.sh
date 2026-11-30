@@ -216,13 +216,30 @@ vm_capture_stop() {
 # Move the guest to a different network, as a laptop does between two places:
 # unplug the NIC, and plug a new one into a user network on subnet $1 (e.g.
 # 192.168.77.0/24). The guest sees a new link and must acquire a new lease.
-# Stop any capture first; it is attached to the old network.
+# A capture is attached to one network. Without $2, stop it first. With $2,
+# the running capture is handed over: it is stopped once the old NIC is gone
+# and capture $2 starts on the new network before its NIC exists, so nothing
+# the guest sends falls between the two files.
 vm_swap_network() {
     local next="n$((${VM_NETDEV#n} + 1))"
+    local deadline=$((SECONDS + 30))
     vm_monitor "device_del nic0" >/dev/null
-    sleep 2
+    # The unplug is asynchronous: the guest has to release the device. Until
+    # QEMU no longer lists it, the old network can still carry traffic.
+    # A reply without the netdev listing proves nothing, so it is asked again.
+    local listing
+    while :; do
+        listing="$(vm_monitor "info network")"
+        if grep -q "type=user" <<<"$listing" && ! grep -q "nic0: index=" <<<"$listing"; then
+            break
+        fi
+        [ "$SECONDS" -lt "$deadline" ] || { vm_log "nic0 still present 30 s after device_del"; return 1; }
+        sleep 1
+    done
+    [ -z "${2:-}" ] || vm_capture_stop
     vm_monitor "netdev_del ${VM_NETDEV:-n0}" >/dev/null
     vm_monitor "netdev_add user,id=$next,net=$1,hostfwd=tcp:127.0.0.1:$VM_SSH_PORT-:22" >/dev/null
+    [ -z "${2:-}" ] || VM_NETDEV="$next" vm_capture_start "$2"
     vm_monitor "device_add virtio-net-pci,netdev=$next,id=nic0" >/dev/null
     VM_NETDEV="$next"
     vm_log "guest moved to $1 ($next)"

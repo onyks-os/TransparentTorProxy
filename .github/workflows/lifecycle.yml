@@ -38,6 +38,7 @@ on:
       - "tests/leak/oracle.py"
       - "tests/test_chaos_capture.py"
       - "tests/test_automap_capture.py"
+      - "tests/test_lifecycle_observer.py"
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -108,10 +109,21 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils genisoimage
 
+      # The host-side observer (scripts/vm/lifecycle/observer.py) judges each
+      # phase with network-sandbox-engine, from the reviewed lock.
+      - name: Set up Python for the observer
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install the observer's locked dependencies
+        run: bash scripts/install_locked.sh python ci
+
       - name: Run the lifecycle scenarios
         env:
           VM_WORK: ${{ runner.temp }}/vm
           VM_DISTRO: ${{ matrix.distro }}
+          NSE_PYTHON: python
         run: scripts/vm/lifecycle/run.sh
 
       - name: Upload captures, state and logs
@@ -122,6 +134,7 @@ jobs:
           path: |
             ${{ runner.temp }}/vm/*.pcap
             ${{ runner.temp }}/vm/*.txt
+            ${{ runner.temp }}/vm/observer/
             ${{ runner.temp }}/vm/cloud-init.json
             ${{ runner.temp }}/vm/*.log
           if-no-files-found: warn
