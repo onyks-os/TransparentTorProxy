@@ -153,7 +153,25 @@ purpose. It collects the log and exit code through QEMU Guest Agent over
 virtio-serial, independently of SSH and the guest's firewall. Failure to retrieve
 the result remains an error; it never counts as containment.
 
-Both scripts run in CI from `.github/workflows/lifecycle.yml`. See
+Both install TTP with pip, so no `ttp-watchdog` account exists and the watchdog
+runs as root. `scripts/vm/lifecycle/heal.sh <package.deb>` installs the `.deb`
+instead, as a user would. In that setup the watchdog runs as `ttp-watchdog` and
+restarts Tor through polkit. The script runs three checks:
+
+1. polkitd came with the package;
+2. after `systemctl stop ttp-tor`, the watchdog restarted Tor and no killswitch
+   engaged;
+3. as a control, with polkit masked the same fault ends in the killswitch.
+
+The chaos sweep counts a killswitch as contained, so it cannot tell a healed
+Tor from a refused restart; this scenario can:
+
+```bash
+packaging/build_deb.sh
+VM_WORK=~/.cache/ttp-heal-vm scripts/vm/lifecycle/heal.sh packaging/transparent-tor-proxy_*_all.deb
+```
+
+These scripts run in CI from `.github/workflows/lifecycle.yml`. See
 `docs/security-assessment.md` section 4.3 for what it asserts and what it found.
 
 ### Required VPN with real Tor

@@ -49,7 +49,9 @@ license=('MIT')
 optdepends=('networkmanager: required VPN mode' 'wireguard-tools: required VPN mode'
             'apparmor: required for managed Tor when the kernel selects AppArmor')
 
-depends=('python>=3.12' 'python-typer' 'python-rich' 'python-stem' 'python-six' 'nftables' 'tor')
+# polkit: its daemon reads 50-ttp-watchdog.rules, which lets ttp-watchdog
+# restart ttp-tor; without it the watchdog's Tor heal is refused.
+depends=('python>=3.12' 'python-typer' 'python-rich' 'python-stem' 'python-six' 'nftables' 'tor' 'polkit')
 
 # Build dependencies. These are only needed temporarily while creating the package.
 # python-hatchling is the build backend; with --no-isolation it must be installed.
