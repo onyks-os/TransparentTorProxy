@@ -38,7 +38,7 @@ on:
       - "tests/chaos_observation.py"
       - "scripts/vm/leak_boundary.py"
       - "tests/leak/oracle.py"
-      - "tests/test_chaos_capture.py"
+      - "tests/test_chaos_observer.py"
       - "tests/test_automap_capture.py"
       - "tests/test_lifecycle_observer.py"
   schedule:
@@ -222,10 +222,21 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils genisoimage
 
+      # The host-side judge (scripts/vm/lifecycle/chaos_observer.py) reads the
+      # capture with network-sandbox-engine, from the reviewed lock.
+      - name: Set up Python for the observer
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install the observer's locked dependencies
+        run: bash scripts/install_locked.sh python ci
+
       - name: Run the chaos sweep in the guest
         env:
           VM_WORK: ${{ runner.temp }}/vm
           CHAOS_ARGS: ${{ matrix.args }}
+          NSE_PYTHON: python
         run: scripts/vm/lifecycle/chaos.sh
 
       - name: Upload the sweep's log

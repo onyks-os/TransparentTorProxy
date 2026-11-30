@@ -856,9 +856,11 @@ def main():
                 if stopped.returncode != 0:
                     raise RuntimeError("Cannot calibrate an unprotected path after a failed stop")
                 evidence.control("after-last-session", after_stop=True)
-                evidence.marker("capture-close")
-            finally:
+            except BaseException:
                 evidence.stop()
+                raise
+            # The streams end before the closing beacon, so it brackets them all.
+            evidence.stop(close=True)
         cleanup_test_user()
 
     print("\n" + "=" * 50)

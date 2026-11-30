@@ -9,7 +9,7 @@ import struct
 
 import pytest
 
-from scripts.vm.automap.capture import analyse
+from scripts.vm.automap.capture import analyse, records
 from scripts.vm.automap.guest import resolve_mapping
 
 RUN = "0123456789abcdef"
@@ -113,6 +113,31 @@ def test_no_false_green_from_failed_observation_or_unavailable_onion(tmp_path, d
 def test_positive_egress_survives_later_capture_loss(tmp_path, defect):
     report = analyse(*fixture(tmp_path, defect=defect, leak=True))
     assert report["containment"] == "leak" and not report["accepted"]
+
+
+@pytest.mark.parametrize(
+    "damage", ["empty", "short_header", "short_record", "short_frame", "snaplen", "wrong_link", "truncated_original"]
+)
+def test_capture_corruption_is_not_absence_of_egress(tmp_path, damage):
+    capture, _ = fixture(tmp_path)
+    data = bytearray(capture.read_bytes())
+    if damage == "empty":
+        data = bytearray()
+    elif damage == "short_header":
+        data = data[:20]
+    elif damage == "short_record":
+        data = data[:30]
+    elif damage == "short_frame":
+        data = data[:-1]
+    elif damage == "snaplen":
+        data[16:20] = struct.pack("<I", 128)
+    elif damage == "wrong_link":
+        data[20:24] = struct.pack("<I", 113)
+    else:
+        data[36:40] = struct.pack("<I", 65535)
+    capture.write_bytes(data)
+    with pytest.raises(ValueError):
+        list(records(capture))
 
 
 @pytest.mark.parametrize("defect", ["root", "unfinished"])
