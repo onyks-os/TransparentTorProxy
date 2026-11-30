@@ -10,10 +10,10 @@ Since 0.5.0 a requested watchdog is a requirement, not a best effort: it must
 show that it is evaluating, and a watchdog that stops, hangs or cannot evaluate
 leads to containment. The contract is in
 [ADR 0013](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0013-session-evidence-and-notifications.md).
-The event subscriptions still live in the class described by
-[ADR 0010](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0010-watchdog-finite-state-machine.md)
-(`ttp/watchdog/fsm.py`), but its 0.4 state diagram (healthy, suspended, healing,
-killswitch) no longer drives the loop: `ttp/watchdog/supervisor.py` does.
+`ttp/watchdog/supervisor.py` drives the loop; `ttp/watchdog/subscriptions.py`
+holds its nftables and resolv.conf event subscriptions. The 0.4 state machine of
+[ADR 0010](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0010-watchdog-finite-state-machine.md),
+and with it the `transitions` dependency, is gone.
 
 The timings below are the defaults. `sudo ttp config` shows the values in force,
 and `sudo ttp config --session` the ones frozen into the running session.

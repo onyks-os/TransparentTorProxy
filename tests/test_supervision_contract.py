@@ -31,7 +31,7 @@ def supervised(tmp_path, monkeypatch):
     monkeypatch.setattr(supervisor, "session_store", lambda: store)
     monkeypatch.setattr(service, "session_store", lambda: store)
     fsm = Mock(netlink_socket=object(), inotify_fd=5, wd_real=1, wd_link=2)
-    monkeypatch.setattr(supervisor, "WatchdogFSM", lambda: fsm)
+    monkeypatch.setattr(supervisor, "EventSubscriptions", lambda: fsm)
     monkeypatch.setattr(supervisor, "check_system_integrity", Mock(return_value=(None, None)))
     monkeypatch.setattr(supervisor, "notify_progress", Mock())
 
@@ -46,7 +46,7 @@ def supervised(tmp_path, monkeypatch):
 def test_ready_requires_subscriptions_and_completed_initial_evaluation(supervised):
     store, _, fsm = supervised
     order = []
-    fsm.initialize.side_effect = lambda **kwargs: order.append("subscribed")
+    fsm.open.side_effect = lambda: order.append("subscribed")
     supervisor.check_system_integrity.side_effect = lambda: (order.append("evaluated") and None, None)
 
     def notify(**kwargs):
@@ -57,7 +57,7 @@ def test_ready_requires_subscriptions_and_completed_initial_evaluation(supervise
     supervisor.notify_progress.side_effect = notify
     supervisor.run_supervisor()
     assert order == ["subscribed", "evaluated", "ready"]
-    fsm.shutdown.assert_called_once()
+    fsm.close.assert_called_once()
 
 
 def test_readiness_never_sent_for_failed_subscription(supervised, monkeypatch):
@@ -160,7 +160,7 @@ def test_no_session_requires_no_subscriptions(supervised):
     _, _, fsm = supervised
     state.LOCK_PATH.unlink()
     supervisor.run_supervisor()
-    fsm.initialize.assert_not_called()
+    fsm.open.assert_not_called()
 
 
 def _unit(monkeypatch, invocation=INSTANCE, active="active"):

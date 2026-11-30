@@ -674,7 +674,7 @@ def main():
                     'test "$(dpkg-deb -f /tmp/ttp.deb Package)" = transparent-tor-proxy\n'
                     "DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/ttp.deb\n"
                     "dpkg-query -W transparent-tor-proxy python3 python3-typer python3-rich python3-stem "
-                    "python3-transitions nftables tor\npython3 -c 'import ttp; print(ttp.__file__)'",
+                    "nftables tor\npython3 -c 'import ttp; print(ttp.__file__)'",
                     timeout=300,
                 )
                 (client.work / "package-install.txt").write_text(installation)

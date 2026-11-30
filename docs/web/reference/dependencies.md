@@ -11,16 +11,14 @@ This document provides an exhaustive inventory of Python package requirements, s
 Required for basic TTP execution (`pip install transparent-tor-proxy` or package installation):
 
 The floors are the versions Ubuntu 24.04 LTS ships, and CI runs the unit suite against
-exactly those (`packaging/oldest-supported.pins`). The watchdog is the only user of
-`transitions`: without it, everything else works and `--watchdog` is refused before
-the session starts.
+exactly those (`packaging/oldest-supported.pins`). The native packages bundle
+nothing: every dependency comes from the distribution.
 
 | Package | Constraint | License | Primary Purpose |
 |---|---|---|---|
 | [typer](https://pypi.org/project/typer/) | `>=0.9.0` | MIT | CLI command construction & parameter validation. |
 | [stem](https://pypi.org/project/stem/) | `>=1.8.2` | LGPLv3 | Interfacing with Tor Control Socket/Port (`NEWNYM`, circuit validation). |
 | [rich](https://pypi.org/project/rich/) | `>=13.7.1` | MIT | Terminal formatting, progress spinners, and diagnostic panels. |
-| [transitions](https://pypi.org/project/transitions/) | `>=0.9.0` | MIT | Finite State Machine engine governing the watchdog daemon. |
 
 ### Optional Extras
 
@@ -94,7 +92,7 @@ watchdog runs as root and does not need polkit.
 
     ```text
     Depends: python3 (>= 3.12), python3-typer, python3-rich (>= 13.7.1), python3-stem,
-             python3-transitions (>= 0.9.0), nftables, tor, apparmor, polkitd
+             nftables, tor, apparmor, polkitd
     Suggests: network-manager, wireguard-tools
     ```
 
@@ -103,25 +101,21 @@ watchdog runs as root and does not need polkit.
 === "Fedora (.rpm)"
 
     ```text
-    Requires: python3 >= 3.12, python3-typer, python3-rich, python3-stem, python3-six,
+    Requires: python3 >= 3.12, python3-typer, python3-rich, python3-stem,
               nftables, tor, policycoreutils, polkit
     Suggests: NetworkManager, wireguard-tools
-    Provides: bundled(python3dist(transitions)) = 0.9.3
     ```
 
     Separate RPMs are built for Fedora 44 (Python 3.14) and Fedora 45 (Python
     3.15). The Fedora 45 RPM carries an inline OpenPGP signature; its public
-    key is published with the release and verified through Sigstore. Fedora does not package
-    `transitions`, so the .rpm bundles it in `/usr/lib/transparent-tor-proxy/vendor`,
-    which TTP uses only when the system has no `transitions` of its own.
+    key is published with the release and verified through Sigstore.
 
 === "Arch Linux (PKGBUILD)"
 
     ```text
-    depends=('python>=3.12' 'python-typer' 'python-rich' 'python-stem' 'python-six' 'nftables' 'tor' 'polkit')
+    depends=('python>=3.12' 'python-typer' 'python-rich' 'python-stem' 'nftables' 'tor' 'polkit')
     ```
 
-    `transitions` is only in the AUR, so the PKGBUILD bundles it the same way as the
-    .rpm, from a wheel pinned by SHA-256. The community
-    [AUR package](https://aur.archlinux.org/packages/transparent-tor-proxy) does
-    not bundle it: it depends on the AUR package `python-transitions` instead.
+    The community [AUR package](https://aur.archlinux.org/packages/transparent-tor-proxy)
+    depended on the AUR package `python-transitions` up to 0.5.1; from the next
+    release it no longer needs it.

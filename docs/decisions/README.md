@@ -28,7 +28,7 @@ Each ADR is formatted using the Markdown standard and named using a sequential I
 7. [0007-ruleset-testing-with-nse.md](0007-ruleset-testing-with-nse.md) — Programmatic testing using Network Sandbox Engine (NSE) and Scapy sniffer.
 8. [0008-byod-architecture.md](0008-byod-architecture.md) — Support for custom external Tor instances via Bring Your Own Daemon (BYOD) on systemd hosts.
 9. [0009-systemd-resolved-bypass.md](0009-systemd-resolved-bypass.md) — systemd-resolved DNS bypass and fail-closed firewall kernel drop.
-10. [0010-watchdog-finite-state-machine.md](0010-watchdog-finite-state-machine.md) — Watchdog FSM (Finite State Machine) using the transitions library.
+10. [0010-watchdog-finite-state-machine.md](0010-watchdog-finite-state-machine.md) — Watchdog FSM (Finite State Machine) using the transitions library. Superseded by 0013.
 11. [0011-start-exit-codes.md](0011-start-exit-codes.md) — Distinct exit code for a session that is active but whose Tor routing could not be verified.
 12. [0012-doh-dot-and-browser-leaks-are-out-of-scope.md](0012-doh-dot-and-browser-leaks-are-out-of-scope.md) — The structural guarantee, not a resolver blocklist, is what protects against DoH/DoT; browser-level WebRTC leaks are not packets and are out of scope.
 13. [0013-session-evidence-and-notifications.md](0013-session-evidence-and-notifications.md) — Session evidence, required supervision, emergency retention and optional desktop delivery.

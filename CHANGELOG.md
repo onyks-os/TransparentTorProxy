@@ -12,6 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The `transitions` dependency, and the watchdog's state machine built on it
+  (#193). Since 0.5.0 `supervisor.py` drives the watchdog, and none of the
+  machine's transitions fired. Only its netlink and inotify subscriptions were
+  still used; they are now a plain class, `ttp/watchdog/subscriptions.py`, which
+  still engages the killswitch when it cannot subscribe. The packages get
+  lighter: the `.deb` no longer depends on `python3-transitions`, the `.rpm` and
+  the PKGBUILD no longer bundle a `transitions` wheel in
+  `/usr/lib/transparent-tor-proxy/vendor` or depend on `six` for it, and the AUR
+  package can drop `python-transitions`. `ttp start --watchdog` and
+  `ttp watchdog start` no longer check for it before starting.
+
 ### Fixed
 
 - `ttp stop` deleted the session lock even when it could not remove the

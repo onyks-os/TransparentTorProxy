@@ -83,8 +83,8 @@ keeps nothing on disk.
 
 ## Features
 
-* **Continuous integrity protection** (`--watchdog`) - a watchdog governed by a
-  formal FSM (`transitions`) compares the live `inet ttp` table, rule for rule,
+* **Continuous integrity protection** (`--watchdog`) - a watchdog
+  compares the live `inet ttp` table, rule for rule,
   with the one the session applied, and watches Tor and the DNS overlay. It is
   woken by nftables and inotify events rather than polling, so a flushed or
   altered table reaches the killswitch in tens of milliseconds (31-48 ms

@@ -9,7 +9,7 @@ This document outlines the **realistic, near-term** development plan for Transpa
 Delivered and in use:
 
 - Volatile core, stateless nftables, DNS overlay + systemd-resolved bypass
-- Watchdog governed by a formal FSM (`transitions`), woken by nftables and inotify events; it restarts a failed Tor, and otherwise applies an emergency killswitch it holds until `ttp stop`
+- Watchdog woken by nftables and inotify events; it restarts a failed Tor, and otherwise applies an emergency killswitch it holds until `ttp stop`
 - Split tunneling (UID/GID + cgroups v2 `ttp bypass`)
 - Tor bridges (obfs4/snowflake), BYOD mode, zero-leak teardown
 - Privilege-separated watchdog user (`ttp-watchdog` + `CAP_NET_ADMIN`)
