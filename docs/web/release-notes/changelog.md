@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer records `watchdog_active` and `watchdog_pid`, which nothing read:
   `ttp watchdog status` asks systemd.
 
+### Changed
+
+- When the session lock does not say which UID Tor runs as, `ttp stop` and
+  `ttp start --external-daemon` look the account up among all four known
+  names (`debian-tor`, `toranon`, `tor`, `_tor`), the list that Tor detection
+  already used, instead of only `tor` and `debian-tor`.
+
 ### Fixed
 
 - `ttp stop` deleted the session lock even when it could not remove the
