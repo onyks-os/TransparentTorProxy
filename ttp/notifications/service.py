@@ -31,7 +31,10 @@ class NotificationError(Exception):
 def recipient(explicit: str | None = None) -> dict[str, Any]:
     selected = explicit or os.environ.get("SUDO_UID")
     if not selected:
-        raise NotificationError("Direct root invocation needs --notification-user USER; no recipient is guessed")
+        raise NotificationError(
+            "Direct root invocation needs --notification-user USER or notifications.user in "
+            "/etc/ttp/ttp.conf; no recipient is guessed"
+        )
     try:
         account = pwd.getpwuid(int(selected)) if selected.isdigit() else pwd.getpwnam(selected)
     except (KeyError, ValueError) as exc:
@@ -87,6 +90,13 @@ def recipient(explicit: str | None = None) -> dict[str, Any]:
             and details.get("Class") == "user"
         ):
             candidates.append(identifier)
+    if not candidates:
+        # The recipient is chosen once, at start: a session started at boot,
+        # before anyone logs in, runs without notifications.
+        raise NotificationError(
+            f"{account.pw_name} has no local graphical session yet; "
+            "notifications need one when the session starts, so a session started at boot runs without them"
+        )
     if len(candidates) != 1:
         raise NotificationError("Exactly one local graphical session is required for the notification recipient")
     resolve("busctl")
