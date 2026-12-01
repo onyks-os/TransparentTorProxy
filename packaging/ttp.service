@@ -26,6 +26,12 @@ RemainAfterExit=yes
 # --quiet ensures it doesn't print UI elements to the system logs.
 ExecStart=/usr/bin/ttp --quiet start
 
+# Exit 3 (Tor not verified) and 9 (notifications unavailable) leave the session
+# up and failing closed. Counted as failures, they left the unit 'failed', and
+# systemd never runs ExecStop for a unit that did not start: 'systemctl stop ttp'
+# then removed nothing. The reason is still in the journal and in 'ttp status'.
+SuccessExitStatus=3 9
+
 # The command to run when the user types 'sudo systemctl stop ttp' or on shutdown.
 # This ensures the network is cleanly restored before the computer turns off.
 ExecStop=/usr/bin/ttp --quiet stop
