@@ -28,7 +28,10 @@ def config_command(
         else:
             loaded = load_settings()
             settings, origins = loaded.settings, loaded.origins
-        typer.echo(json.dumps({"settings": settings.snapshot(), "origins": origins}, indent=2))
+        output = {"settings": settings.snapshot(), "origins": origins}
+        if not session:
+            output["notification_user"] = loaded.notification_user
+        typer.echo(json.dumps(output, indent=2))
     except (SettingsError, StateError) as exc:
         print_error("Configuration Unavailable", str(exc))
         raise typer.Exit(code=1)

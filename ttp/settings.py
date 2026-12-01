@@ -130,13 +130,19 @@ _SECTIONS = {"watchdog": WatchdogSettings, "verification": VerificationSettings,
 class LoadedSettings:
     settings: Settings
     origins: dict[str, str]
+    #: notifications.user: who gets the desktop notifications when no
+    #: --notification-user is given. It picks a recipient, not session policy,
+    #: so it stays out of Settings and of the snapshot frozen in the lock.
+    notification_user: str | None = None
 
     def select(self, *, watchdog: bool | None = None, notifications: bool | None = None) -> LoadedSettings:
         origins = dict(self.origins)
         for section, value in (("watchdog", watchdog), ("notifications", notifications)):
             if value is not None:
                 origins[f"{section}.enabled"] = "command line"
-        return LoadedSettings(self.settings.select(watchdog=watchdog, notifications=notifications), origins)
+        return LoadedSettings(
+            self.settings.select(watchdog=watchdog, notifications=notifications), origins, self.notification_user
+        )
 
 
 def _read_file(path: Path) -> str | None:
@@ -171,12 +177,19 @@ def load_settings(path: Path | None = None) -> LoadedSettings:
         if parser.defaults():
             raise SettingsError("[DEFAULT] inheritance is not supported; set each value in its section")
         parsed: dict[str, Any] = {}
+        notification_user = None
         for section in parser.sections():
             if section not in _SECTIONS:
                 raise SettingsError(f"Unknown settings section: {section}")
             kind = _SECTIONS[section]
             values: dict[str, Any] = {}
             for key, value in parser[section].items():
+                if section == "notifications" and key == "user":
+                    if not value or any(c.isspace() or not c.isprintable() for c in value):
+                        raise SettingsError("notifications.user must be one user name or UID")
+                    notification_user = value
+                    origins[f"{section}.{key}"] = str(path)
+                    continue
                 if key not in {field.name for field in fields(kind)}:
                     raise SettingsError(f"Unknown setting: {section}.{key}")
                 if key == "enabled":
@@ -187,6 +200,6 @@ def load_settings(path: Path | None = None) -> LoadedSettings:
                     values[key] = int(value) if key == "attempts" else float(value)
                 origins[f"{section}.{key}"] = str(path)
             parsed[section] = kind(**values)
-        return LoadedSettings(Settings(**parsed).validate(), origins)
+        return LoadedSettings(Settings(**parsed).validate(), origins, notification_user)
     except (OSError, ValueError, configparser.Error) as exc:
         raise SettingsError(f"Cannot load {path}: {exc}") from exc

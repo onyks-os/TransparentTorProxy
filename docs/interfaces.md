@@ -86,7 +86,9 @@ using it; its release qualification remains mandatory.
 root-owned and rejects unknown keys. See the [configuration example](../assets/ttp.conf.example).
 
 `--notifications/--no-notifications` is independent of watchdog selection;
-`--notification-user USER` selects the recipient for direct-root invocations.
+`--notification-user USER` selects the recipient for direct-root invocations;
+`notifications.user` in `/etc/ttp/ttp.conf` does the same when no flag is given
+(for example under `ttp.service`). It is not part of the frozen session snapshot.
 Desktop dependencies are needed only when notifications are selected.
 
 | Code | Meaning |

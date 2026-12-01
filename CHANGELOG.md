@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `user` under `[notifications]` in `/etc/ttp/ttp.conf` names the desktop
+  recipient when no `--notification-user` is given. `ttp.service` has no sudo
+  user, so with notifications enabled it could not start a session without
+  editing the unit. The recipient's graphical session must already be running
+  when TTP starts; a session started at boot now says so plainly, rather than
+  "Exactly one local graphical session is required".
+
 ### Removed
 
 - The `transitions` dependency, and the watchdog's state machine built on it
@@ -34,12 +43,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `assets/ttp.conf.example` has every value commented out. A package that
+  installs it as `/etc/ttp/ttp.conf` no longer pins the defaults of the day once
+  an administrator edits one key.
+- An inconclusive Tor check at `ttp start` now says what holds meanwhile: the
+  nftables table was read back from the kernel as applied, and it blocks
+  non-exempt traffic rather than sending it in clear while Tor is not working.
+
 - When the session lock does not say which UID Tor runs as, `ttp stop` and
   `ttp start --external-daemon` look the account up among all four known
   names (`debian-tor`, `toranon`, `tor`, `_tor`), the list that Tor detection
   already used, instead of only `tor` and `debian-tor`.
 
 ### Fixed
+
+- `ttp.service` marked the unit failed when `ttp start` exited 3 (Tor not
+  verified) or 9 (notifications unavailable), although the session was
+  installed. systemd runs `ExecStop` only for a unit that started, so
+  `systemctl stop ttp` then removed nothing: the table and DNS overlay stayed
+  until `sudo ttp stop`. The unit now has `SuccessExitStatus=3 9`.
 
 - `ttp stop` deleted the session lock even when it could not remove the
   `inet ttp` table. The table stayed (no network, or an empty table and no

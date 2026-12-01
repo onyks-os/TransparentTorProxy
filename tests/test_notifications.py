@@ -153,6 +153,20 @@ def test_sudo_recipient_requires_local_graphical_session(monkeypatch):
     assert service.recipient()["uid"] == 1000
 
 
+def test_direct_root_is_pointed_at_the_config_key_too(monkeypatch):
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    with pytest.raises(service.NotificationError, match=r"notifications\.user"):
+        service.recipient()
+
+
+def test_a_recipient_not_logged_in_yet_is_told_why(monkeypatch):
+    """At boot nobody is logged in: say so instead of "exactly one session"."""
+    monkeypatch.setattr(service.pwd, "getpwnam", lambda name: SimpleNamespace(pw_name=name, pw_uid=1000, pw_gid=1000))
+    monkeypatch.setattr(service.subprocess, "run", Mock(return_value=SimpleNamespace(stdout="")))
+    with pytest.raises(service.NotificationError, match=r"alice has no local graphical session yet.*at boot"):
+        service.recipient("alice")
+
+
 @pytest.mark.parametrize("selected", ["root", "unknown"])
 def test_root_and_nonexistent_recipients_are_rejected(monkeypatch, selected):
     def account(name):

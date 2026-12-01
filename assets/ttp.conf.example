@@ -1,30 +1,35 @@
 # TTP session settings. Optional administrator-owned /etc/ttp/ttp.conf.
 # Install as root:root, mode 0644. Unknown keys/invalid combinations refuse start.
-# Changes affect NEW sessions only. Values below are the built-in defaults.
+# Changes affect NEW sessions only. Every value below is commented out and is the
+# built-in default: uncomment only what you change, so later defaults still apply.
 # A CLI --watchdog/--no-watchdog or --notifications/--no-notifications overrides
 # its matching enabled setting. Notifications never require a watchdog.
 
 [watchdog]
-enabled = false
-readiness_timeout = 30
-heartbeat_interval = 5
-service_timeout = 30
-check_interval = 15
-check_timeout = 10
-observation_max_age = 30
+# enabled = false
+# readiness_timeout = 30
+# heartbeat_interval = 5
+# service_timeout = 30
+# check_interval = 15
+# check_timeout = 10
+# observation_max_age = 30
 # service_timeout >= 2 * (check_timeout + heartbeat_interval)
 # readiness_timeout >= check_timeout + heartbeat_interval
 # observation_max_age >= check_interval + check_timeout
 
 [verification]
 # Separate from the existing Tor bootstrap timeout; total external probe budget.
-timeout = 60
+# timeout = 60
 
 [notifications]
-enabled = false
-readiness_timeout = 15
-call_timeout = 5
-delivery_timeout = 15
-attempts = 3
+# enabled = false
+# readiness_timeout = 15
+# call_timeout = 5
+# delivery_timeout = 15
+# attempts = 3
 # delivery_timeout >= call_timeout. At most 3 attempts within the total budget;
 # the deadline can expire before all attempts have been made.
+# Who gets the notifications when no --notification-user is given, e.g. under
+# ttp.service, where there is no sudo user. Their graphical session must already
+# be running when TTP starts, so a session started at boot has none.
+# user = alice

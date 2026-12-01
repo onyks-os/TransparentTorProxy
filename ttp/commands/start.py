@@ -202,7 +202,7 @@ def start_command(
         from ttp.notifications.service import recipient
 
         try:
-            target = recipient(notification_user)
+            target = recipient(notification_user or selected.notification_user)
         except Exception as exc:
             _print_error("Notifications Unavailable", str(exc))
             result = result.add(
@@ -460,8 +460,11 @@ def start_command(
         else:
             _print_error(
                 "Tor Verification Inconclusive",
-                "This result does not prove Tor traffic is absent or that the network is isolated. "
-                "The session remains configured; inspect 'ttp status' and 'ttp check'.",
+                "The external check got no answer in time, so Tor is not verified. The session stays "
+                "up: its nftables table was read back from the kernel as applied, and that table sends "
+                "traffic that is not exempted to Tor or blocks it, so a Tor that is not working leaves "
+                "it blocked, not in clear. This does not prove that Tor carries traffic. "
+                "Run 'ttp check' to repeat the check; 'ttp status' shows the session.",
             )
 
     # A watchdog can detect a fault while the external probe is running.

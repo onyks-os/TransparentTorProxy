@@ -32,8 +32,12 @@ refuses startup; failure after configuration requests emergency containment.
 The command reports an error even with `--quiet`. Notifications are optional:
 their failure is reported, but never causes containment by itself.
 
-For a direct root invocation, provide `--notification-user USER`. TTP requires
-exactly one local graphical session belonging to that recipient; it does not
+For a direct root invocation, provide `--notification-user USER`, or set
+`user = USER` under `[notifications]` in `/etc/ttp/ttp.conf`: that is the way
+for `ttp.service`, which has no sudo user. The flag wins over the file. TTP
+requires exactly one local graphical session belonging to that recipient, when
+the session starts: a session started at boot, before the user logs in, runs
+without notifications and says so; it does not
 guess a desktop or broadcast to unrelated logged-in users. The recipient agent
 runs without firewall capabilities and talks to the user's desktop notification
 server. No network action is attached to a notification button.

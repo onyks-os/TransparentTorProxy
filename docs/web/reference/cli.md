@@ -77,7 +77,7 @@ Usage: ttp start [OPTIONS]
 | `--tor-uid` | | String | `None` | Numeric UID or user name of the host's Tor process in BYOD mode. |
 | `--no-ipv6` | | Flag | `False` | Drop all outgoing IPv6 instead of routing it through Tor. |
 | `--notifications` / `--no-notifications` | | Flag | `notifications.enabled` (off) | Send session events to the initiating user's desktop. Independent of the watchdog. |
-| `--notification-user` | | String | `None` | Desktop recipient. Required when root runs `ttp` directly rather than through `sudo`; needs notifications enabled. |
+| `--notification-user` | | String | `notifications.user` | Desktop recipient. Required when root runs `ttp` directly rather than through `sudo`, unless `notifications.user` is set; needs notifications enabled. |
 | `--require-vpn` | | UUID | `None` | Require an active, full-tunnel NetworkManager WireGuard profile before Tor. Needs `--watchdog` and `--no-lan-bypass`, managed Tor, and no root, user or group bypass. See [VPN before Tor](../how-to/vpn.md). |
 
 The defaults for the watchdog and notifications come from the optional
@@ -329,3 +329,8 @@ anything changes.
     failed start means cleartext; `8` means unknown. Read `sudo ttp status --json`
     for the full set of causes. See
     [Automation & Scripts](../tutorials/automating-sessions.md).
+
+The packaged `ttp.service` counts `3` and `9` as a successful start
+(`SuccessExitStatus=3 9`): the session is installed, so the unit must be active
+for `systemctl stop ttp` to end it. The reason stays in the journal and in
+`sudo ttp status`.

@@ -5,6 +5,7 @@
 
 import math
 import os
+import re
 import stat
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
@@ -45,11 +46,40 @@ def test_absent_file_keeps_optional_features_off_and_approved_budgets(tmp_path, 
     assert set(result.origins.values()) == {"default"}
 
 
-def test_documented_example_is_valid_and_complete(config_file):
-    config_file.write_text((Path(__file__).parents[1] / "assets/ttp.conf.example").read_text())
+EXAMPLE = (Path(__file__).parents[1] / "assets/ttp.conf.example").read_text()
+
+
+def test_documented_example_installed_as_is_pins_nothing(config_file):
+    """Packages may install it as /etc/ttp/ttp.conf: every value must stay a default."""
+    config_file.write_text(EXAMPLE)
+    result = settings.load_settings(config_file)
+    assert result.settings == settings.Settings()
+    assert set(result.origins.values()) == {"default"}
+
+
+def test_documented_example_uncommented_is_valid_and_complete(config_file):
+    config_file.write_text(re.sub(r"^# ([a-z_]+ = )", r"\1", EXAMPLE, flags=re.M))
     result = settings.load_settings(config_file)
     assert result.settings == settings.Settings()
     assert set(result.origins.values()) == {str(config_file)}
+    assert result.notification_user == "alice"
+
+
+def test_notifications_user_is_read_but_never_frozen_into_the_snapshot(config_file):
+    """A recipient, not session policy: an older lock must still read after an upgrade."""
+    config_file.write_text("[notifications]\nenabled=true\nuser=alice\n")
+    loaded = settings.load_settings(config_file).select(watchdog=None, notifications=None)
+    assert loaded.notification_user == "alice"
+    assert loaded.origins["notifications.user"] == str(config_file)
+    assert "user" not in loaded.settings.snapshot()["notifications"]
+    assert settings.load_settings(config_file.parent / "absent").notification_user is None
+
+
+@pytest.mark.parametrize("value", ["", "alice bob", "al\x1bice"])
+def test_notifications_user_must_be_one_name(config_file, value):
+    config_file.write_text(f"[notifications]\nuser={value}\n")
+    with pytest.raises(settings.SettingsError, match=r"notifications\.user"):
+        settings.load_settings(config_file)
 
 
 def test_explicit_cli_false_overrides_admin_true_without_mutating_snapshot(config_file):

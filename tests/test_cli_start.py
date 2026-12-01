@@ -24,7 +24,7 @@ from typer.testing import CliRunner
 
 from ttp import state
 from ttp.cli import app
-from ttp.evidence import ExitCode, Verification, VerificationState
+from ttp.evidence import ExitCode, Result, Verification, VerificationState
 from ttp.exceptions import DNSError, FirewallError, StateError, TorError
 from ttp.runtime_records import RecordStore
 from ttp.tor_detect import TOR_ACCOUNTS
@@ -295,9 +295,14 @@ def test_start_tor_verification_fails(
     """
     result = runner.invoke(app, ["start"])
     assert result.exit_code == ExitCode.UNVERIFIED
-    assert "Tor Verification Inconclusive" in result.output
-    assert "does not prove" in result.output
-    assert "held fail-closed" not in result.output
+    # Rich wraps the panel's text between borders; compare it as one line.
+    output = " ".join(result.output.translate(str.maketrans("│╭╮╰╯─", "      ")).split())
+    assert "Tor Verification Inconclusive" in output
+    assert "does not prove" in output
+    assert "held fail-closed" not in output
+    # What the session does without Tor, and the evidence for it (ADR 0013).
+    assert "read back from the kernel" in output
+    assert "blocked, not in clear" in output
     assert mock_verify.call_count == 1
 
     # The session survives: rules produced, lock written, nothing torn down.
@@ -1435,6 +1440,35 @@ def test_start_notification_and_degraded_outcomes(mock_write, mock_firewall, moc
     if scenario == "recipient_missing":
         agent.assert_not_called()
         assert "notifications.recipient_unavailable" in result.output
+
+
+@pytest.mark.parametrize(
+    ("cli", "configured", "chosen"),
+    [([], "alice", "alice"), (["--notification-user", "bob"], "alice", "bob"), ([], None, None)],
+)
+@patch("ttp.firewall.apply_rules", return_value=100)
+@patch("ttp.state.write_lock")
+def test_notifications_user_from_the_config_file_when_the_cli_names_none(
+    mock_write, mock_firewall, mock_base_start, monkeypatch, cli, configured, chosen
+):
+    """ttp.service has no SUDO_UID: notifications.user names the recipient, --notification-user wins."""
+    from unittest.mock import Mock
+
+    from ttp.commands import start
+    from ttp.notifications import service
+    from ttp.settings import LoadedSettings, Settings
+
+    loaded = LoadedSettings(Settings(), {}, configured)
+    monkeypatch.setattr(start, "load_settings", Mock(return_value=loaded))
+    recipient = Mock(return_value={"uid": 1000, "gid": 1000, "login_session": "2"})
+    monkeypatch.setattr(service, "recipient", recipient)
+    monkeypatch.setattr(service, "start_agent", Mock())
+    monkeypatch.setattr(service, "emit", Mock(return_value=Result()))
+
+    result = runner.invoke(app, ["start", "--notifications", *cli])
+
+    assert result.exit_code == 0, (result.output, result.exception)
+    recipient.assert_called_once_with(chosen)
 
 
 # interrupted start (L01)
