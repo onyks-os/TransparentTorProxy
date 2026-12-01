@@ -424,6 +424,7 @@ sudo ttp diagnose
   <a href="https://github.com/onyks-os/TransparentTorProxy/stargazers"><img src="https://img.shields.io/github/stars/onyks-os/TransparentTorProxy?style=flat-square&logo=github" alt="GitHub stars"></a>
   <a href="https://github.com/onyks-os/TransparentTorProxy/tree/stats"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fonyks-os%2FTransparentTorProxy%2Fstats%2Fdownloads.json&style=flat-square&logo=github" alt="Estimated release downloads"></a>
   <a href="https://pypistats.org/packages/transparent-tor-proxy"><img src="https://img.shields.io/pypi/dm/transparent-tor-proxy?style=flat-square&logo=pypi" alt="PyPI downloads per month"></a>
+  <a href="https://pepy.tech/projects/transparent-tor-proxy"><img src="https://img.shields.io/pepy/dt/transparent-tor-proxy?style=flat-square&logo=pypi&label=total%20downloads" alt="PyPI downloads in total"></a>
 </p>
 
 <a href="https://star-history.com/#onyks-os/TransparentTorProxy&Date">
@@ -441,6 +442,11 @@ least downloaded SBOM, which nobody fetches by hand) from its packages. It is
 an estimate: one person downloading twice counts twice. The method is in
 [`scripts/release_stats.py`](scripts/release_stats.py); the weekly history is on
 the [`stats` branch](https://github.com/onyks-os/TransparentTorProxy/tree/stats).
+PyPI's counts come monthly from
+[pypistats](https://pypistats.org/packages/transparent-tor-proxy), which leaves
+out known mirrors, and in total from
+[pepy](https://pepy.tech/projects/transparent-tor-proxy); both count automated
+installs too.
 
 ## Have you tried TTP?
 
