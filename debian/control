@@ -1,0 +1,44 @@
+Source: transparent-tor-proxy
+Section: net
+Maintainer: onyks <ttp.nzkav@aleeas.com>
+Build-Depends:
+ debhelper-compat (= 14),
+ dh-sequence-python3,
+ dh-sequence-single-binary,
+ pybuild-plugin-pyproject,
+ python3-all,
+ python3-hatchling,
+Standards-Version: 4.7.4
+Homepage: https://github.com/onyks-os/TransparentTorProxy
+Vcs-Git: https://gitlab.com/kalilinux/packages/transparent-tor-proxy.git
+Vcs-Browser: https://gitlab.com/kalilinux/packages/transparent-tor-proxy
+
+Package: transparent-tor-proxy
+Architecture: all
+Depends:
+ nftables,
+ polkitd,
+ tor,
+ ${misc:Depends},
+ ${python3:Depends},
+Recommends:
+ apparmor,
+Suggests:
+ lyrebird | obfs4proxy,
+ network-manager,
+ snowflake-client,
+ wireguard-tools,
+Description: route all TCP and DNS traffic of the system through Tor
+ TTP (Transparent Tor Proxy) sends the TCP and DNS traffic of every process on
+ the machine through Tor with one command, without per-application proxy
+ settings. It installs its own nftables table and a DNS overlay, and removes
+ both on stop.
+ .
+ It fails closed: traffic that is not exempted either goes through Tor or is
+ rejected, including UDP and IPv6. An optional watchdog compares the live
+ ruleset with the one it applied, restarts a failed Tor, and otherwise holds an
+ emergency killswitch until the session is stopped. Session state lives only in
+ tmpfs, so nothing persists across reboots.
+ .
+ It also supports Tor bridges (obfs4, snowflake), exemptions by user or group,
+ an optional WireGuard VPN before Tor, and a systemd unit.

@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+
+export PYBUILD_NAME=ttp
+export PYBUILD_DESTDIR=debian/transparent-tor-proxy
+
+%:
+	dh $@ --buildsystem=pybuild
+
+# The upstream suite needs root, network namespaces and network-sandbox-engine,
+# which is not packaged; debian/tests runs the installed command instead.
+override_dh_auto_test:
+
+# The license is in /usr/share/doc/transparent-tor-proxy/copyright.
+override_dh_auto_install:
+	dh_auto_install
+	rm -f debian/transparent-tor-proxy/usr/lib/python3*/dist-packages/*.dist-info/licenses/LICENSE
+
+# Installing must not route the machine through Tor: the unit is enabled and
+# started only by the administrator.
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start

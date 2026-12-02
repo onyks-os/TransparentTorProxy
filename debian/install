@@ -1,0 +1,2 @@
+packaging/ttp.service usr/lib/systemd/system/
+ttp/resources/polkit/50-ttp-watchdog.rules usr/share/polkit-1/rules.d/
