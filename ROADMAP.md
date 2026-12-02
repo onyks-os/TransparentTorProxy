@@ -136,11 +136,13 @@ browser tests are order 4 above.
 
 ### Isolation model — deferred until core hardening is qualified
 
-Optional per-application isolation remains a later design track:
+Optional per-application isolation remains a later design track. Gateway mode
+comes first: `ttp run` needs the same three pieces.
 
 | Item | Description |
 | :--- | :--- |
-| **`ttp run <app>`** | Transient network namespaces routed through Tor via veth pairs. |
+| **Gateway mode for local VMs and containers** | `ttp start --gateway <bridge>`: guests on a dedicated, isolated bridge reach the network only through the host's Tor. Tor's TransPort and DNSPort also listen on the bridge address, `prerouting` is scoped to the named interfaces, and a new input chain admits only those ports and DHCP from the bridge, so guests cannot reach the host's other services. Forwarding stays dropped, as today. An isolated bridge has no route out of its own, so guests stay offline while TTP is stopped. Today `prerouting` already redirects, but Tor listens only on loopback, so guest traffic is blocked rather than carried. The host and its Tor stay in the guests' trusted base: a compromised Tor or host is out of scope, and for that boundary Whonix-Gateway remains the recommendation. The same code inside a VM with two network interfaces is a gateway VM. Evidence: a guest's NSE streams judged from a capture of the host's uplink taken outside the VM, and a two-VM run. |
+| **`ttp run <app>`** | Transient network namespaces routed through Tor via veth pairs, built on gateway mode. |
 | **Application-scoped routing** | Host stays on clearnet; only selected sandboxed apps use Tor. Requires its own threat model and evidence. |
 
 *Research / long-term (no committed date):*
