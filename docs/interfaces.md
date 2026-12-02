@@ -198,7 +198,7 @@ TTP creates a dedicated, isolated nftables table that does not interfere with an
 
 | Chain        | Hook         | Type     | Purpose                                                   |
 | :----------- | :----------- | :------- | :-------------------------------------------------------- |
-| `prerouting` | `prerouting` | `nat`    | Intercepts traffic arriving on the machine (gateway mode) |
+| `prerouting` | `prerouting` | `nat`    | Redirects DNS and TCP arriving from other interfaces to Tor's ports. Tor listens only on loopback, so that traffic does not reach Tor: TTP has no gateway mode yet ([roadmap](../ROADMAP.md#isolation-model--deferred-until-core-hardening-is-qualified)) |
 | `output`     | `output`     | `nat`    | Redirects local TCP and DNS to Tor ports                  |
 | `filter_out` | `output`     | `filter` | Kill-switch: drops/rejects traffic that bypasses Tor      |
 | `filter_forward` | `forward` | `filter` | `policy drop`: no traffic is forwarded around Tor     |

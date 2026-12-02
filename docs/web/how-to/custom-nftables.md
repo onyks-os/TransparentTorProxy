@@ -11,7 +11,7 @@ table. It adds four base chains:
 
 | Chain | Hook | Priority | Job |
 | :--- | :--- | :--- | :--- |
-| `prerouting` | nat prerouting | `dstnat` (-100) | Redirect DNS and TCP arriving from other interfaces |
+| `prerouting` | nat prerouting | `dstnat` (-100) | Redirect DNS and TCP arriving from other interfaces. Tor listens only on loopback, so this traffic does not reach Tor: TTP is not a gateway for VMs or containers yet |
 | `output` | nat output | -150 | Redirect local DNS and TCP to Tor |
 | `filter_out` | filter output | `filter` (0) | The kill-switch: reject everything not redirected or exempt |
 | `filter_forward` | filter forward | `filter` (0) | Drop all forwarded traffic |
