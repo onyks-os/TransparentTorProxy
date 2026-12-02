@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A `ttp(1)` man page, installed by the `.deb`, `.rpm` and PKGBUILD.
+  `packaging/make_manpage.py` generates it from the CLI's commands, options and
+  help texts, and a test fails when the committed page no longer matches them.
+  `ttp.service` names it and the documentation site in `Documentation=`.
+
 - `user` under `[notifications]` in `/etc/ttp/ttp.conf` names the desktop
   recipient when no `--notification-user` is given. `ttp.service` has no sudo
   user, so with notifications enabled it could not start a session without
@@ -38,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ttp watchdog status` asks systemd.
 
 ### Changed
+
+- `ttp start --help` says where `--notification-user` comes from when it is
+  not given: `notifications.user` in `/etc/ttp/ttp.conf`, else the sudo user. It
+  still said the option was required for a direct root invocation.
 
 - `assets/ttp.conf.example` has every value commented out. A package that
   installs it as `/etc/ttp/ttp.conf`, as the AUR package does, no longer pins

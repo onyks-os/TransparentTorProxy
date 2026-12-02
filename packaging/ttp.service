@@ -4,6 +4,7 @@
 # The [Unit] section provides metadata and dependencies for the service.
 [Unit]
 Description=Transparent Tor Proxy (TTP)
+Documentation=https://onyks-os.github.io/ttp/ man:ttp(1)
 
 # Ordering: This tells systemd not to start TTP until the network is up.
 # TTP manages the Tor service via systemctl, so the Tor daemon

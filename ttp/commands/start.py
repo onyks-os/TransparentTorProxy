@@ -157,7 +157,9 @@ def start_command(
         help="Enable optional desktop notifications for the initiating user.",
     ),
     notification_user: Optional[str] = typer.Option(
-        None, "--notification-user", help="Explicit non-root desktop recipient (required for direct root invocation)."
+        None,
+        "--notification-user",
+        help="Non-root desktop recipient. Default: notifications.user in /etc/ttp/ttp.conf, else the sudo user.",
     ),
     require_vpn: Optional[str] = typer.Option(
         None,

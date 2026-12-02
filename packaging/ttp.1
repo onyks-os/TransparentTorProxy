@@ -1,0 +1,262 @@
+.TH TTP 1 "" "ttp 0.5.1" "User Commands"
+.SH NAME
+ttp \- route all TCP and DNS traffic of the system through Tor
+.SH SYNOPSIS
+\fBttp\fR [\fIOPTIONS\fR] \fICOMMAND\fR [\fIARGS\fR]...
+.SH DESCRIPTION
+TTP sends the TCP and DNS traffic of every process through Tor, with its own
+nftables table and a DNS overlay that are removed on stop. Traffic that is not
+exempted either goes through Tor or is rejected, including UDP and IPv6.
+.PP
+Commands that change the network need root. Run
+\fBttp\fR \fICOMMAND\fR \fB\-\-help\fR for the options of one command.
+.SH OPTIONS
+.TP
+\fB\-\-verbose\fR, \fB\-v\fR
+Show debug output.
+.TP
+\fB\-\-quiet\fR, \fB\-q\fR
+Suppress all output except errors.
+.TP
+\fB\-\-log\-format\fR \fILOG_FORMAT\fR
+Log format: 'text' or 'json'. Default: text.
+.SH COMMANDS
+.SS
+\fBttp bypass\fR \fICOMMAND\fR...
+.PP
+Execute a command bypassing the Tor transparent proxy.
+.PP
+This command runs the target process and its children inside a systemd transient scope configured under 'ttp-bypass.slice', de-escalating privileges to the invoking user.
+.TP
+\fICOMMAND\fR
+The command and arguments to execute with Tor bypass.
+.SS
+\fBttp check\fR
+.PP
+Explicit bounded Tor verification, with independent degraded-state causes.
+.SS
+\fBttp check-leak\fR
+.PP
+Check for network leaks using Tor Project API and optional DNS probes.
+.SS
+\fBttp config\fR [\fIOPTIONS\fR]
+.PP
+Show the validated settings and where each value comes from (root only).
+.TP
+\fB\-\-session\fR
+Show the frozen running-session configuration.
+.SS
+\fBttp diagnose\fR
+.PP
+Run a system diagnostic and print a report for troubleshooting.
+.SS
+\fBttp logs\fR
+.PP
+View recent TTP logs from the volatile log file (root only).
+.SS
+\fBttp monitor\fR [\fIOPTIONS\fR]
+.PP
+Watch local session evidence and changes seen while this view is open.
+.TP
+\fB\-\-interval\fR \fIINTERVAL\fR
+Seconds between observations (2 to 60). Default: 5.0.
+.SS
+\fBttp refresh\fR
+.PP
+Request a new Tor circuit (new exit IP).
+.SS
+\fBttp restart\fR [\fIOPTIONS\fR]
+.PP
+Restart the transparent Tor proxy session.
+.TP
+\fB\-\-interface\fR, \fB\-i\fR \fIINTERFACE\fR
+Interface to record in the session, for diagnostics only (default: the default route's). TTP applies to every interface.
+.TP
+\fB\-\-bootstrap\-timeout\fR \fIBOOTSTRAP_TIMEOUT\fR
+Timeout in seconds to wait for Tor to bootstrap. Default: 180.
+.TP
+\fB\-\-transport\-port\fR, \fB\-t\fR \fITRANSPORT_PORT\fR
+Port for Tor's TransPort redirect. Default: 9041.
+.TP
+\fB\-\-dns\-port\fR, \fB\-d\fR \fIDNS_PORT\fR
+Port for Tor's DNSPort redirect. Default: 9054.
+.TP
+\fB\-\-allow\-root\fR
+Allow root processes to bypass Tor routing (not recommended, increases leak risk).
+.TP
+\fB\-\-no\-lan\-bypass\fR
+Do not bypass Tor routing for local subnets (RFC 1918 & Link-Local).
+.TP
+\fB\-\-watchdog\fR, \fB\-w\fR, \fB\-\-no\-watchdog\fR
+Start the background watchdog daemon to monitor session integrity.
+.TP
+\fB\-\-bypass\-user\fR \fIBYPASS_USER\fR
+System user(s) to bypass Tor routing.
+.TP
+\fB\-\-bypass\-group\fR \fIBYPASS_GROUP\fR
+System group(s) to bypass Tor routing.
+.TP
+\fB\-\-use\-bridges\fR
+Globally enable Tor bridges support.
+.TP
+\fB\-\-bridge\-file\fR \fIBRIDGE_FILE\fR
+Path to a file containing Tor bridge lines.
+.TP
+\fB\-\-bridge\fR \fIBRIDGE\fR
+Individual Tor bridge line. Can be specified multiple times.
+.TP
+\fB\-\-external\-daemon\fR
+Run TTP in BYOD mode, delegating Tor lifecycle management to the host.
+.TP
+\fB\-\-tor\-uid\fR \fITOR_UID\fR
+Specify the numeric UID or username of the Tor process manually in BYOD mode.
+.TP
+\fB\-\-no\-ipv6\fR
+Force disable all IPv6 traffic (drops outgoing IPv6 to prevent leaks).
+.TP
+\fB\-\-notifications\fR, \fB\-\-no\-notifications\fR
+Enable optional desktop notifications for the initiating user.
+.TP
+\fB\-\-notification\-user\fR \fINOTIFICATION_USER\fR
+Non-root desktop recipient. Default: notifications.user in /etc/ttp/ttp.conf, else the sudo user.
+.SS
+\fBttp start\fR [\fIOPTIONS\fR]
+.PP
+Start TTP. --require-vpn UUID requires an active full-tunnel NM WireGuard profile.
+.PP
+VPN guide: https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/web/how-to/vpn.md
+.TP
+\fB\-\-interface\fR, \fB\-i\fR \fIINTERFACE\fR
+Interface to record in the session, for diagnostics only (default: the default route's). TTP applies to every interface.
+.TP
+\fB\-\-bootstrap\-timeout\fR \fIBOOTSTRAP_TIMEOUT\fR
+Timeout in seconds to wait for Tor to bootstrap. Default: 180.
+.TP
+\fB\-\-transport\-port\fR, \fB\-t\fR \fITRANSPORT_PORT\fR
+Port for Tor's TransPort redirect. Default: 9041.
+.TP
+\fB\-\-dns\-port\fR, \fB\-d\fR \fIDNS_PORT\fR
+Port for Tor's DNSPort redirect. Default: 9054.
+.TP
+\fB\-\-allow\-root\fR
+Allow root processes to bypass Tor routing (not recommended, increases leak risk).
+.TP
+\fB\-\-no\-lan\-bypass\fR
+Do not bypass Tor routing for local subnets (RFC 1918 & Link-Local).
+.TP
+\fB\-\-watchdog\fR, \fB\-w\fR, \fB\-\-no\-watchdog\fR
+Start the background watchdog daemon to monitor session integrity.
+.TP
+\fB\-\-bypass\-user\fR \fIBYPASS_USER\fR
+System user(s) to bypass Tor routing.
+.TP
+\fB\-\-bypass\-group\fR \fIBYPASS_GROUP\fR
+System group(s) to bypass Tor routing.
+.TP
+\fB\-\-use\-bridges\fR
+Globally enable Tor bridges support.
+.TP
+\fB\-\-bridge\-file\fR \fIBRIDGE_FILE\fR
+Path to a file containing Tor bridge lines.
+.TP
+\fB\-\-bridge\fR \fIBRIDGE\fR
+Individual Tor bridge line. Can be specified multiple times.
+.TP
+\fB\-\-external\-daemon\fR
+Run TTP in BYOD mode, delegating Tor lifecycle management to the host.
+.TP
+\fB\-\-tor\-uid\fR \fITOR_UID\fR
+Specify the numeric UID or username of the Tor process manually in BYOD mode.
+.TP
+\fB\-\-no\-ipv6\fR
+Force disable all IPv6 traffic (drops outgoing IPv6 to prevent leaks).
+.TP
+\fB\-\-notifications\fR, \fB\-\-no\-notifications\fR
+Enable optional desktop notifications for the initiating user.
+.TP
+\fB\-\-notification\-user\fR \fINOTIFICATION_USER\fR
+Non-root desktop recipient. Default: notifications.user in /etc/ttp/ttp.conf, else the sudo user.
+.TP
+\fB\-\-require\-vpn\fR \fIREQUIRE_VPN\fR
+Require an already active native NetworkManager WireGuard UUID; watchdog and no bypass required. See the VPN guide in command help.
+.SS
+\fBttp status\fR [\fIOPTIONS\fR]
+.PP
+Observe the recorded session without changing it or probing the internet.
+.TP
+\fB\-\-json\fR
+Print structured observations.
+.SS
+\fBttp stop\fR [\fIOPTIONS\fR]
+.PP
+Stop the transparent Tor proxy and restore the network.
+.TP
+\fB\-\-restore\-only\fR
+Force network restoration even if TTP is crashed or no session is active.
+.SS
+\fBttp uninstall\fR
+.PP
+Fully remove TTP and clean up system state (including SELinux).
+.SS
+\fBttp watchdog start\fR
+.PP
+Start the background session watchdog manually.
+.SS
+\fBttp watchdog status\fR
+.PP
+Show the background session watchdog status.
+.SS
+\fBttp watchdog stop\fR
+.PP
+Stop the background session watchdog manually.
+.SH EXIT STATUS
+.TP
+\fB0\fR
+Requirements satisfied. For status and monitor, only that the observation completed.
+.TP
+\fB1\fR
+Error. A failed start restores the network, so the host is in cleartext.
+.TP
+\fB2\fR
+Usage error. Nothing changed.
+.TP
+\fB3\fR
+Tor verification inconclusive. The session is installed; Tor is not verified.
+.TP
+\fB4\fR
+An interface requires DNSSEC=yes. Refused before any network change.
+.TP
+\fB5\fR
+Required watchdog unavailable.
+.TP
+\fB6\fR
+Tor verification negative: a non-exempt request left outside Tor.
+.TP
+\fB7\fR
+Emergency rules verified: everything but loopback is dropped until ttp stop.
+.TP
+\fB8\fR
+Containment unconfirmed: treat the host as possibly leaking.
+.TP
+\fB9\fR
+Notification failure. Never causes containment by itself.
+.TP
+\fB10\fR
+Required VPN unavailable, or the operation would weaken VPN protection.
+.PP
+When several causes apply, the most severe code is returned. Do not test only
+for 0: 3 and 7 mean the host is blocked, not leaking; 8 means unknown.
+.SH FILES
+.TP
+\fI/etc/ttp/ttp.conf\fR
+Optional configuration; an example is shipped with the documentation.
+.TP
+\fI/run/ttp/\fR
+Session state, lock and log. tmpfs: nothing survives a reboot.
+.TP
+\fI/run/tor/ttp/\fR
+The session's torrc and Tor control socket.
+.SH SEE ALSO
+\fBtor\fR(1), \fBnft\fR(8)
+.PP
+Full documentation: \fIhttps://onyks-os.github.io/ttp/\fR
