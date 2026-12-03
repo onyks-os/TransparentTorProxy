@@ -117,5 +117,5 @@ watchdog runs as root and does not need polkit.
     ```
 
     The community [AUR package](https://aur.archlinux.org/packages/transparent-tor-proxy)
-    depended on the AUR package `python-transitions` up to 0.5.1; from the next
-    release it no longer needs it.
+    depended on the AUR package `python-transitions` up to 0.5.1; from 0.5.2 it no
+    longer needs it.

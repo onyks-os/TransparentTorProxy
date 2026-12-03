@@ -61,7 +61,7 @@ child loads it. It raises `StartInterrupted` instead. The call in flight
 unwinds first (`subprocess.run` kills and reaps its child), and only then does
 start undo itself. A second Ctrl-C during the undo is ignored.
 
-Until the release after 0.5.1, an interruption in phases 1 to 4 found no session record and
+Up to 0.5.1, an interruption in phases 1 to 4 found no session record and
 undid nothing. The table, the overlay and Tor stayed in place. `ttp status`
 reported `INACTIVE` and `ttp stop` reported that no session was found. Start
 exited `0`, so a script that trusted it believed the host was protected.

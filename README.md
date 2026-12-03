@@ -131,8 +131,8 @@ Installing via native packages ensures that all system dependencies (`tor`, `nft
 
 Download the `.deb` or `.rpm` for the version you want from the [latest release](https://github.com/onyks-os/TransparentTorProxy/releases/latest) - the packages are release assets and are not checked into the repository - then install it:
 
-* **Debian / Ubuntu**: `sudo apt install ./transparent-tor-proxy_0.5.1_all.deb`
-* **Fedora 44**: `sudo dnf install ./transparent-tor-proxy-0.5.1-1.fc44.noarch.rpm`
+* **Debian / Ubuntu**: `sudo apt install ./transparent-tor-proxy_0.5.2_all.deb`
+* **Fedora 44**: `sudo dnf install ./transparent-tor-proxy-0.5.2-1.fc44.noarch.rpm`
 * **Arch Linux (AUR)**: `yay -S transparent-tor-proxy`, or the equivalent
   command of another AUR helper. Thanks to Rafael Dominiquini, who packaged TTP
   for the [AUR](https://aur.archlinux.org/packages/transparent-tor-proxy) and
