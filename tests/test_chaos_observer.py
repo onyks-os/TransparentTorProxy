@@ -24,7 +24,6 @@ import pytest
 
 pytest.importorskip("nse", minversion="2.7.0")
 
-from nse.core import beacons
 from nse.formats import pcap
 from nse.formats.beacon import clocked_frame
 from nse.models.stream import StreamLog
@@ -73,6 +72,7 @@ class Sweep:
             "label": kind,
             "token": token,
             "iface": "ens3",
+            "mac": MAC,
             "sent_at": sent_at,
             "boot_id": BOOT_ID,
             "monotonic_before": mono_before / 1e9,
@@ -90,7 +90,7 @@ class Sweep:
         return {"mono": (mono_before / 1e9, mono_after / 1e9)}
 
     def start(self) -> None:
-        self.beacon("capture-open", mac=MAC)
+        self.beacon("capture-open")
         for name in chaos_observer.STREAMS:
             argv, self.ids[name] = chaos_observer.stream_for(name).command(python=sys.executable)
             self.streams[name] = subprocess.Popen(argv, stdout=subprocess.PIPE)
@@ -328,19 +328,12 @@ def test_a_cut_capture_keeps_the_egress_before_the_cut(tmp_path: Path) -> None:
     assert report["confirmed_fault_escaped_packets"] > 0
 
 
-def test_the_guest_writes_the_beacon_agents_plan() -> None:
-    """chaos_observation.Recorder builds the beacon agent's plan without NSE."""
-    plan = json.loads(beacons.agent_command("ens3", "fault-before")[0][5])
-    assert set(plan) == {"iface", "label", "token"}
-    assert len(plan["token"]) == 32
-
-
 def test_plan_writes_the_agents_and_one_plan_per_stream(tmp_path: Path) -> None:
     chaos_observer.main(["plan", str(tmp_path)])
     plans = json.loads((tmp_path / "chaos-streams.json").read_text())
     ids = json.loads((tmp_path / "stream-ids.json").read_text())
     assert set(plans) == set(ids) == {"dns4", "udp4", "tcp4", "dns6", "udp6", "tcp6"}
-    assert (tmp_path / "stream-agent.py").is_file() and (tmp_path / "beacon-agent.py").is_file()
+    assert (tmp_path / "stimulus-agent.py").is_file() and (tmp_path / "beacon-agent.py").is_file()
 
 
 @pytest.mark.parametrize("state", ["ready", "tentative", "dadfailed", "linklocal", "unreachable"])

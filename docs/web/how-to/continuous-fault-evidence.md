@@ -92,7 +92,7 @@ variants. `--injection kill_tor` selects a single fault for local reproduction.
 The wrapper's exit status requires both recovery audits and external evidence
 to succeed. It retains `chaos.pcap`, `chaos.log`, `chaos-boundary/events.jsonl`,
 each stream's log in `chaos-boundary/` and `chaos-boundary-report.json`; CI
-uploads them. The host needs `network-sandbox-engine>=2.7.0` in `NSE_PYTHON`.
+uploads them. The host needs `network-sandbox-engine>=2.9.0` in `NSE_PYTHON`.
 Captures may include unrelated guest/Tor traffic and are diagnostic artifacts.
 
 These tests cover the stated synthetic actor, interface and packet shapes.

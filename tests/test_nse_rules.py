@@ -92,12 +92,12 @@ IS_ROOT = os.geteuid() == 0
 #: 2.5.1 adds the window beacons every capture here expects, NAT-aware probe
 #: matching and output-path tracing with a canary-proven readiness check (2.5.0
 #: never reached PyPI). 2.5.2 stops each load from stacking another copy of
-#: NSE's trace rules, and says why a readiness could not be proven. 2.6.0 and
-#: 2.7.0 add nothing this suite uses; 2.7.0 is the floor because the VM
-#: observers need it, and one floor is stated for the whole ``nse`` extra
-#: (tests/test_nse_version_floor.py). Verdicts from an older engine are not
+#: NSE's trace rules, and says why a readiness could not be proven. 2.9.0
+#: stops reading another packet's verdict as a stimulus's when the kernel reuses
+#: its trace id. 2.6.0 to 2.8.0 add only what the VM observers use; one floor is
+#: stated for the whole ``nse`` extra (tests/test_nse_version_floor.py). Verdicts from an older engine are not
 #: evidence, so refuse to produce them.
-MIN_NSE_VERSION = (2, 7, 0)
+MIN_NSE_VERSION = (2, 9, 0)
 
 
 def _nse_version() -> tuple[int, ...]:
