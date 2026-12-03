@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `scripts/install.sh` could not upgrade a source install. It installs the
+  wheel with `installer`, which refuses to overwrite a file, so a second run
+  stopped at `/opt/ttp/venv/bin/ttp` with `FileExistsError`, possibly after
+  part of the new version was already written. The previous version is now
+  uninstalled from the venv first, and `/opt/ttp/ttp` is replaced rather than
+  copied over, so modules a release removed do not linger. CI installs the
+  runtime twice into one venv.
+
 ### Tests
 
 - The `nse` extra requires `network-sandbox-engine>=2.9.0`. In 2.9.0 a
