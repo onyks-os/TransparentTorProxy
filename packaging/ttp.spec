@@ -82,6 +82,9 @@ EOF
 chmod +x %{buildroot}%{_bindir}/ttp
 
 # Install systemd service
+mkdir -p %{buildroot}%{_mandir}/man1
+cp packaging/ttp.1 %{buildroot}%{_mandir}/man1/
+
 mkdir -p %{buildroot}%{_unitdir}
 cp packaging/ttp.service %{buildroot}%{_unitdir}/
 
@@ -132,6 +135,7 @@ fi
 %doc assets/ttp.conf.example
 %doc docs/web/how-to/vpn.md docs/web/how-to/session-observations.md docs/web/how-to/apparmor.md
 %{_bindir}/ttp
+%{_mandir}/man1/ttp.1*
 %{python3_sitelib}/ttp/
 %{python3_sitelib}/transparent_tor_proxy-*.dist-info/
 %{_unitdir}/ttp.service

@@ -129,6 +129,9 @@ cp ttp/resources/polkit/50-ttp-watchdog.rules "$BUILD_DIR/usr/share/polkit-1/rul
 mkdir -p "$BUILD_DIR/usr/share/doc/transparent-tor-proxy"
 cp LICENSE "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/copyright"
 cp assets/ttp.conf.example "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/ttp.conf.example"
+mkdir -p "$BUILD_DIR/usr/share/man/man1"
+# -n: no name or timestamp in the gzip header, so the build stays reproducible.
+gzip -9n < packaging/ttp.1 > "$BUILD_DIR/usr/share/man/man1/ttp.1.gz"
 cp docs/web/how-to/session-observations.md "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/session-observations.md"
 cp docs/web/how-to/vpn.md "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/vpn.md"
 install -m 0644 docs/web/how-to/apparmor.md "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/apparmor.md"

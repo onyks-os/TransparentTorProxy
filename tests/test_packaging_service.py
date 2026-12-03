@@ -25,3 +25,7 @@ def test_degraded_but_installed_sessions_count_as_started():
 
 def test_the_unit_still_stops_through_ttp():
     assert _values("ExecStop") == ["/usr/bin/ttp --quiet stop"]
+
+
+def test_the_unit_points_at_the_documentation():
+    assert _values("Documentation") == ["https://onyks-os.github.io/ttp/ man:ttp(1)"]
