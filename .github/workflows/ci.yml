@@ -78,6 +78,8 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/ttp-runtime"
           bash scripts/install_locked.sh "$RUNNER_TEMP/ttp-runtime/bin/python" runtime
+          # Again over the first: scripts/install.sh upgrades a source install this way.
+          bash scripts/install_locked.sh "$RUNNER_TEMP/ttp-runtime/bin/python" runtime
           "$RUNNER_TEMP/ttp-runtime/bin/ttp" --help >/dev/null
           "$RUNNER_TEMP/ttp-runtime/bin/ttp" start --help >/dev/null
           "$RUNNER_TEMP/ttp-runtime/bin/ttp" config --help >/dev/null

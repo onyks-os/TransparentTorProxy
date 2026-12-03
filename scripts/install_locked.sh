@@ -13,6 +13,8 @@ if [ "$profile" != docs ]; then
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
     "$python" -m build --no-isolation --wheel --outdir "$work" "$source_dir"
+    # installer never overwrites: without this, re-running install.sh to upgrade stops at bin/ttp.
+    "$python" -m pip uninstall --yes --quiet transparent-tor-proxy
     "$python" -m installer "$work"/*.whl
 fi
 "$python" -m pip check

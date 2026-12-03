@@ -51,6 +51,8 @@ echo "[TTP] Starting system-wide installation..."
 # This follows Linux best practices for optional/third-party software.
 echo "[TTP] Deploying files to /opt/ttp..."
 mkdir -p /opt/ttp
+# A copy, not a merge: modules a newer release removed must not linger.
+rm -rf /opt/ttp/ttp
 cp -r ttp /opt/ttp/
 cp -r assets /opt/ttp/
 cp pyproject.toml /opt/ttp/
