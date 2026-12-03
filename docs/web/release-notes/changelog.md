@@ -18,6 +18,7 @@ when `ttp start` exits `3` or `9`, and takes its notification recipient from
 remove the table. Every package ships a `ttp(1)` man page.
 
 Upgrade notes:
+
 - Packagers: depend on polkit (`polkitd` on Debian and Ubuntu), and drop
   `transitions` (`python3-transitions`, `python-transitions`).
 - `ttp start` interrupted by Ctrl-C or SIGTERM exits `1`, not `0`. `ttp stop`
