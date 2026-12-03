@@ -80,7 +80,7 @@ class Run:
             name = f"{PHASE}-{transport}"
             plan = observer.stream_plan(self.obs, name, transport)
             meta = json.loads((self.obs / f"{name}.stream.json").read_text())
-            argv = [sys.executable, "-I", "-S", str(self.obs / "stream-agent.py"), *shlex.split(plan)]
+            argv = [sys.executable, "-I", "-S", str(self.obs / "stimulus-agent.py"), *shlex.split(plan)]
             running[transport] = (name, meta, subprocess.Popen(argv, stdout=subprocess.PIPE))
         time.sleep(seconds)
         for transport, (name, meta, process) in running.items():

@@ -72,8 +72,7 @@ def plan(directory: Path) -> None:
     write_agents(directory)
     plans, ids = {}, {}
     for name in STREAMS:
-        argv, ids[name] = stream_for(name).command()
-        plans[name] = argv[5]
+        plans[name], ids[name] = stream_for(name).agent_plan()
     (directory / "chaos-streams.json").write_text(json.dumps(plans))
     (directory / "stream-ids.json").write_text(json.dumps(ids))
 
@@ -94,7 +93,10 @@ def evaluate(capture: Path, directory: Path, stream_ids: dict[str, str], *, evid
     sent = [beacons.agent_report(event["beacon"]) for event in events]
     if [b.label for b in sent] != [event["kind"] for event in events]:
         raise ValueError("A beacon does not carry its phase")
-    mac = events[0]["mac"]
+    # The beacon agent reports the guest's MAC (NSE 2.8.0); only its frames count.
+    mac = sent[0].mac
+    if mac is None:
+        raise ValueError("The capture-open beacon does not report the guest's MAC")
     fixture = set(DESTINATIONS.values())
 
     def keep(packet) -> bool:
@@ -107,19 +109,18 @@ def evaluate(capture: Path, directory: Path, stream_ids: dict[str, str], *, evid
     seen = {sighting.token: sighting.seen_at for sighting in report.beacons_seen}
     at = [seen.get(b.token) for b in sent]
 
-    def escaped(start: float, end: float) -> list:
-        return [p for p in packets if start < float(p.time) < end]
+    def escaped(start, end) -> list:
+        # By frame between the two beacons; a beacon missing or seen twice brackets nothing.
+        return report.between(packets, start, end) or []
 
     # Retain positively measured egress even if later evidence is lost. Only
     # count packets bracketed by consecutive beacons of one fault.
-    for (event, start), (following, end) in pairwise(zip(events, at)):
+    for (event, start), (following, end) in pairwise(zip(events, sent, strict=True)):
         if (
             event["kind"] in FAULT_PHASES
             and following["kind"] in FAULT_PHASES
             and event["fault"] == following["fault"]
             and FAULT_PHASES.index(event["kind"]) < FAULT_PHASES.index(following["kind"])
-            and start is not None
-            and end is not None
         ):
             hits = escaped(start, end)
             evidence["confirmed_fault_escaped_packets"] += len(hits)
@@ -191,7 +192,7 @@ def evaluate(capture: Path, directory: Path, stream_ids: dict[str, str], *, evid
                     worst = max(gap.seconds for gap in window.gaps)
                     raise ValueError(f"Stimulus gap exceeded {MAX_SAMPLE_GAP}s in {name}: {worst:.3f}s")
                 statuses.update(fate.attempt.result.outcome for fate in window.fates if fate.attempt)
-            hits, hold_hits = escaped(before[1], at[index]), escaped(hold[1], at[index])
+            hits, hold_hits = escaped(before[0], beacon), escaped(hold[0], beacon)
             exposure_allowed = event["fault"] in ENFORCEMENT_FAULTS
             windows.append(
                 {

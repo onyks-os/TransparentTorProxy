@@ -30,8 +30,11 @@ An absence counts only when NSE can vouch for it:
   the guest being suspended (``Gap.suspended``): its ``CLOCK_MONOTONIC``
   length stays within the correlation's limit, so the guest was not running.
 
-Packets captured before the phase's opening beacon are not read as its
-attempts: they predate the streams (see ``_from_opening``).
+Only packets read between the phase's two beacons are its attempts
+(``CaptureReport.between``). Earlier phases' traffic is in the same capture,
+and NSE matches a TCP SYN, which carries no probe ID, by source port alone: a
+reused port would otherwise read an earlier cleartext phase as a leak. Without
+both beacons every packet is read; the absences are unvouched then anyway.
 
 Several PCAPs are one capture handed from a removed network to the next (see
 ``vm_swap_network``): each must be intact, and they are joined in order
@@ -52,7 +55,7 @@ import struct
 import sys
 from pathlib import Path
 
-from nse import CaptureReport, ClockMap, StimulusStream, StreamLog, correlate, stimuli
+from nse import CaptureReport, ClockMap, StimulusStream, StreamLog, agents, correlate, stimuli
 from nse.core import beacons
 from nse.formats import pcap
 
@@ -84,25 +87,24 @@ def stream_for(transport: str) -> StimulusStream:
 
 
 def write_agents(directory: Path) -> None:
-    """The agents' sources, to copy into the guest and run as files.
+    """``stimulus-agent.py`` and ``beacon-agent.py``, to copy into the guest and run as files.
 
     Run from a file rather than with ``-c``: ``systemd-run`` would otherwise
     receive the whole source as one argument.
     """
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "stream-agent.py").write_text(stream_for("udp").command()[0][4])
-    (directory / "beacon-agent.py").write_text(beacons.agent_command("eth0", "agent")[0][4])
+    agents.write_agents(directory)
 
 
 def stream_plan(obs: Path, name: str, transport: str) -> str:
-    argv, stream_id = stream_for(transport).command()
+    plan, stream_id = stream_for(transport).agent_plan()
     obs.mkdir(parents=True, exist_ok=True)
     (obs / f"{name}.stream.json").write_text(json.dumps({"stream_id": stream_id, "transport": transport}))
-    return shlex.quote(argv[5])
+    return shlex.quote(plan)
 
 
 def beacon_plan(label: str, iface: str) -> str:
-    return shlex.quote(beacons.agent_command(iface, label)[0][5])
+    return shlex.quote(beacons.agent_plan(iface, label)[0])
 
 
 class Inconclusive(Exception):
@@ -143,22 +145,6 @@ def joined(paths: list[Path], out: Path) -> Path:
     return out
 
 
-def _from_opening(packets: list, seen: list, opening: str) -> list:
-    """The packets captured from the phase's opening beacon on.
-
-    The streams start after that beacon is on the wire, so nothing before it
-    is one of their attempts. Earlier phases' traffic is in the same capture,
-    and NSE matches a TCP SYN, which carries no probe ID, by source port
-    alone: a reused port would otherwise read an earlier cleartext phase as a
-    leak. (Without a clock map, 2.7.0's ClockMap.not_before does not apply.) Without the beacon
-    in the capture nothing is dropped; the absences are unvouched then anyway.
-    """
-    start = next((sighting.seen_at for sighting in seen if sighting.token == opening), None)
-    if start is None:
-        return packets
-    return [packet for packet in packets if float(packet.time) >= start]
-
-
 def _brief(problems) -> str:
     items = list(problems)
     return "; ".join(items[:3]) + (f" (+{len(items) - 3} more)" if len(items) > 3 else "")
@@ -175,7 +161,8 @@ def judge(obs: Path, phase: str, expect: str, pcaps: list[Path], *, allow_suspen
     tokens = {beacon.token for beacon in expected}
     ours = [seen for seen in report.beacons_seen if seen.token in tokens]
     clock = ClockMap.from_beacons(ours)
-    packets = _from_opening(packets, ours, expected[0].token)
+    window = report.between(packets, *expected)
+    packets = packets if window is None else window
     limit = MAX_GAP_PERIODS * PERIOD
 
     seen = ran = 0

@@ -12,6 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests
+
+- The `nse` extra requires `network-sandbox-engine>=2.9.0`. In 2.9.0 a
+  stimulus's verdict can no longer be taken from another packet that reused its
+  kernel trace id. The VM observers use what NSE 2.8.0 added for observers
+  outside the sandbox, and lose their own copies of it:
+  - the agents are NSE's files (`stimulus-agent.py`, `beacon-agent.py`) and
+    their plans come from `agent_plan()`, not from positions in an argv;
+  - packets are placed between two beacons by frame (`CaptureReport.between`),
+    not by timestamp, which QEMU records to the microsecond;
+  - the chaos sweep reads the guest's MAC from its beacon report, and the guest
+    no longer writes a token or a MAC of its own.
+
 ## [0.5.2] - 2026-12-03
 
 Maintenance, mostly for packagers and `ttp.service`. The packages depend on

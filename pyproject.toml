@@ -73,7 +73,7 @@ nse = [
     # read whole into memory (the chaos sweep's full-frame captures).
     # The upper bound is a real bound: 2.0.0 already rewrote
     # run_test_pipeline's signature once.
-    "network-sandbox-engine>=2.7.0,<3",
+    "network-sandbox-engine>=2.9.0,<3",
     "pyroute2",
 ]
 

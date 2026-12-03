@@ -12,7 +12,6 @@ import contextlib
 import ipaddress
 import json
 import pwd
-import secrets
 import socket
 import struct
 import subprocess
@@ -100,13 +99,13 @@ class Recorder:
         self.events = (directory / "events.jsonl").open("w")
         self.streams: dict[str, subprocess.Popen] = {}
         # Before any stream starts, so every attempt lies between two beacons.
-        self.marker("capture-open", mac=self.mac)
+        self.marker("capture-open")
         identity = pwd.getpwnam(user)
         try:
             for name, plan in json.loads((AGENTS / "chaos-streams.json").read_text()).items():
                 with (directory / f"{name}.log").open("wb") as log, (directory / f"{name}.err").open("wb") as err:
                     self.streams[name] = subprocess.Popen(
-                        [sys.executable, "-I", "-S", str(AGENTS / "stream-agent.py"), plan],
+                        [sys.executable, "-I", "-S", str(AGENTS / "stimulus-agent.py"), plan],
                         user=identity.pw_uid,
                         group=identity.pw_gid,
                         extra_groups=[],
@@ -130,8 +129,8 @@ class Recorder:
         self._beacon(kind, fields)
 
     def _beacon(self, kind: str, fields: dict):
-        # NSE's beacon agent plan (nse.core.beacons.agent_command); the token is ours.
-        plan = json.dumps({"iface": self.interface, "label": kind, "token": secrets.token_hex(16)})
+        # NSE's beacon agent plan, a stable contract since 2.8.0; the agent draws the token.
+        plan = json.dumps({"iface": self.interface, "label": kind})
         sent = subprocess.run(
             [sys.executable, "-I", "-S", str(AGENTS / "beacon-agent.py"), plan],
             capture_output=True,

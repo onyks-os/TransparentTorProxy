@@ -84,7 +84,7 @@ streams_start() { # streams_start <phase>
         plan="$(observer stream "$OBS" "$name" "$t")"
         vm_ssh "sudo systemd-run --quiet --uid=ttp --unit=ttp-stream-$name \
             -p StandardOutput=truncate:/var/tmp/ttp-stream-$name.log \
-            python3 -I -S /usr/local/lib/ttp-nse/stream-agent.py $plan"
+            python3 -I -S /usr/local/lib/ttp-nse/stimulus-agent.py $plan"
     done
 }
 
@@ -153,7 +153,7 @@ vm_install_ttp "$ROOT"
 vm_ssh 'sudo tee /usr/local/lib/ttp-probe.py >/dev/null' <"$HERE/probe.py"
 observer agents "$OBS/agents"
 vm_ssh 'sudo install -d /usr/local/lib/ttp-nse'
-for agent in stream-agent.py beacon-agent.py; do
+for agent in stimulus-agent.py beacon-agent.py; do
     vm_ssh "sudo tee /usr/local/lib/ttp-nse/$agent >/dev/null" <"$OBS/agents/$agent"
 done
 

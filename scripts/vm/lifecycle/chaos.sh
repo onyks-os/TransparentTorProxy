@@ -38,7 +38,7 @@ vm_boot
 vm_wait_ready 600
 vm_install_ttp "$ROOT"
 vm_ssh 'sudo install -d /usr/local/lib/ttp-nse'
-for file in stream-agent.py beacon-agent.py chaos-streams.json; do
+for file in stimulus-agent.py beacon-agent.py chaos-streams.json; do
     vm_ssh "sudo tee /usr/local/lib/ttp-nse/$file >/dev/null" <"$OBS/$file"
 done
 VM_CAPTURE_MAXLEN=65535 vm_capture_start chaos
