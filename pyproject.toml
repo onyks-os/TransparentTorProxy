@@ -8,7 +8,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "transparent-tor-proxy"
-version = "0.5.1"
+version = "0.5.2"
 description = "Transparent Tor Proxy - route all system traffic through Tor"
 readme = "README.md"
 license = {text = "MIT"}
@@ -128,7 +128,7 @@ exclude = [
 packages = ["ttp"]
 
 [tool.bumpversion]
-current_version = "0.5.1"
+current_version = "0.5.2"
 commit = false
 tag = false
 
@@ -151,6 +151,12 @@ replace = "VERSION       := {new_version}"
 filename = "packaging/PKGBUILD"
 search = "pkgver={current_version}"
 replace = "pkgver={new_version}"
+
+# The man page's header names the version; tests/test_manpage.py fails otherwise.
+[[tool.bumpversion.files]]
+filename = "packaging/ttp.1"
+search = "\"ttp {current_version}\""
+replace = "\"ttp {new_version}\""
 
 # One rule for both install lines: the .deb (transparent-tor-proxy_X_all.deb)
 # and the .rpm (transparent-tor-proxy-X-1.fc44.noarch.rpm). A second rule for the

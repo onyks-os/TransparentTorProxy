@@ -85,7 +85,7 @@ jobs:
       # The coverage floor lives in the Makefile, so `make coverage` locally and
       # this job cannot disagree about what "covered enough" means. Running it
       # on one interpreter is enough: the number does not vary by version.
-      - name: Enforce the coverage ratchet
+      - name: Enforce the coverage floor
         if: matrix.python-version == '3.12'
         run: make coverage
 

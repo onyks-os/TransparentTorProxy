@@ -5,7 +5,7 @@
 
 Less consequential than tests/test_failure_paths.py, but each is behaviour an
 operator can hit: a missing helper binary, an unreadable file, an unusual
-argument. They are here so that the coverage ratchet measures the code, not
+argument. They are here so that the coverage report measures the code, not
 the parts of it that happened to be convenient to test.
 """
 
