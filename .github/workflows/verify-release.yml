@@ -137,14 +137,24 @@ jobs:
           done
           exit "$status"
 
+      # The smoke test checks what a release ships, so it is the tag's own. Run
+      # from main, it imported ttp.watchdog.subscriptions, which 0.5.1 predates,
+      # and failed the weekly check of a release that was fine.
       - name: Install the published packages in clean containers
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          packaging/smoke_test.sh release-assets/*.deb docker.io/library/debian:13
-          packaging/smoke_test.sh release-assets/*.deb docker.io/library/ubuntu:24.04
-          packaging/smoke_test.sh release-assets/*.fc44.noarch.rpm
+          set -euo pipefail
+          git fetch --quiet --depth 1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          smoke="$RUNNER_TEMP/smoke_test.sh"
+          git show "$TAG:packaging/smoke_test.sh" > "$smoke"
+          chmod +x "$smoke"
+          "$smoke" release-assets/*.deb docker.io/library/debian:13
+          "$smoke" release-assets/*.deb docker.io/library/ubuntu:24.04
+          "$smoke" release-assets/*.fc44.noarch.rpm
           for rpm in release-assets/*.fc45.noarch.rpm; do
             [ -f "$rpm" ] || continue
             key="${rpm%-1.fc45.noarch.rpm}-fc45-rpm-key.asc"
             test -f "$key"
-            TTP_RPM_PUBLIC_KEY="$key" packaging/smoke_test.sh "$rpm"
+            TTP_RPM_PUBLIC_KEY="$key" "$smoke" "$rpm"
           done

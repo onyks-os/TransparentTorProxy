@@ -277,6 +277,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`release: published`) never ran for a tag push: 0.5.0 and 0.5.1 were
   published by hand. `release.yml` now calls `publish-docs.yml` with the tag
   once PyPI has the version.
+- *Verify release* runs the smoke test of the tag it verifies, not main's. The
+  weekly check of 0.5.1 failed on 2026-12-03: main's smoke test imports
+  `ttp.watchdog.subscriptions`, which 0.5.1 predates. The published packages
+  were fine.
 
 ## [0.5.1] - 2026-11-21
 
