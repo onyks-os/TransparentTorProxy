@@ -41,6 +41,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The VM tests ask `cloud-init status` again, up to three times, when it
+  reports "Failed due to systemd unit failure" with exit code 1. While
+  cloud-init still runs, cloud-init 25.x reads its units' state from systemd
+  and counts a transient reply (for example during the daemon-reload of a
+  package installed in the final stage) as a unit failure. Twice on
+  2026-12-04 this failed the Fedora 44 integration VM, whose packages had
+  installed. A unit that really failed keeps failing, and the provisioning
+  log now also records `systemctl --failed` and the cloud-init units' state.
 - L01 of the leak-testing plan: `ttp start` is interrupted with SIGTERM right
   after each of its phases returns, in a Debian VM. A wrapper,
   `scripts/vm/lifecycle/start_checkpoint.py`, wraps the phase's function in
