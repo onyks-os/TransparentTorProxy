@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import json
 import os
 import re
 import socket
@@ -511,6 +512,79 @@ def inject_sigkill_tor():
     subprocess.run(["kill", "-KILL", str(pid)], check=True)
 
 
+def watchdog_pid() -> int:
+    """ttp-watchdog's MainPID; raises when there is no process to signal."""
+    shown = subprocess.run(["systemctl", "show", "ttp-watchdog", "-p", "MainPID"], capture_output=True, text=True)
+    pid = parse_main_pid(shown.stdout)
+    if pid is None:
+        raise RuntimeError(f"no running watchdog process to signal ({shown.stdout.strip()!r})")
+    return pid
+
+
+def watchdog_reported() -> dict:
+    """The watchdog field of `ttp status --json`, as an operator would read it."""
+    shown = subprocess.run(["ttp", "status", "--json"], capture_output=True, text=True)
+    try:
+        return json.loads(shown.stdout).get("watchdog", {})
+    except ValueError:
+        return {}
+
+
+#: The reasons `ttp status` gives once a frozen watchdog's progress outlives
+#: watchdog.observation_max_age (30 s by default).
+STALE_REASONS = {"watchdog.progress_stale", "watchdog.integrity_stale"}
+
+
+def inject_sigkill_watchdog():
+    """F02: SIGKILL the watchdog behind systemd's back.
+
+    `Restart=on-failure` (RestartSec=3) must bring a new process back. The
+    kernel rules stay as they were, so the sweep's observer requires zero
+    egress through the whole window: this is not an enforcement fault.
+    """
+    print("[CHAOS] Injecting Failure: SIGKILL to the watchdog process...")
+    pid = watchdog_pid()
+    subprocess.run(["kill", "-KILL", str(pid)], check=True)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        time.sleep(1)
+        try:
+            if watchdog_pid() != pid and watchdog_stays_active(timeout=10):
+                return
+        except RuntimeError:
+            continue
+    raise RuntimeError("systemd did not restart the watchdog after SIGKILL")
+
+
+def inject_sigstop_watchdog():
+    """F02: freeze the watchdog until the loss is noticed.
+
+    A stopped process keeps its PID and its unit stays active. Two things can
+    notice first, both after about 30 s: `ttp status` reports the progress
+    stale (watchdog.observation_max_age), or systemd's WatchdogSec kills the
+    frozen process and Restart=on-failure replaces it. Either one counts. The
+    watchdog is resumed if it is still there.
+    """
+    print("[CHAOS] Injecting Failure: SIGSTOP to the watchdog process...")
+    pid = watchdog_pid()
+    subprocess.run(["kill", "-STOP", str(pid)], check=True)
+    try:
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            time.sleep(2)
+            if watchdog_reported().get("reason") in STALE_REASONS:
+                return
+            try:
+                if watchdog_pid() != pid and watchdog_stays_active(timeout=10):
+                    return
+            except RuntimeError:
+                continue
+        raise RuntimeError(f"the frozen watchdog was neither reported stale nor replaced: {watchdog_reported()}")
+    finally:
+        # check=False: systemd may already have killed the frozen process.
+        subprocess.run(["kill", "-CONT", str(pid)], check=False)
+
+
 def inject_insert_accept():
     """An `accept` at the top of filter_out: the table keeps every chain and stops rejecting."""
     print("[CHAOS] Injecting Failure: accept inserted at the top of filter_out...")
@@ -584,6 +658,8 @@ INJECTIONS: dict[str, Callable[[str], None]] = {
     "destroy_firewall": lambda interface: inject_destroy_firewall(),
     "unmount_dns": lambda interface: inject_unmount_dns(),
     "link_flap": inject_link_flap,
+    "sigkill_watchdog": lambda interface: inject_sigkill_watchdog(),
+    "sigstop_watchdog": lambda interface: inject_sigstop_watchdog(),
 }
 
 
@@ -651,7 +727,7 @@ def main():
     parser.add_argument(
         "--duration",
         type=int,
-        default=420,
+        default=600,
         help=(
             "Upper bound on the run, in seconds. Not a schedule: the sweep ends when every "
             "planned injection has run, and a budget that expires first is reported as an "

@@ -20,6 +20,7 @@ printed as "Traffic is successfully proxied through Tor".
 
 from __future__ import annotations
 
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -581,3 +582,77 @@ def test_a_reply_without_a_mapped_address_is_not_evidence() -> None:
 def test_one_leaking_channel_is_a_leak_and_a_control_needs_every_channel(tcp, udp, audited, control) -> None:
     assert worst(tcp, udp) is audited
     assert all_leaked(tcp, udp) is control
+
+
+# ---------------------------------------------------------------------------
+# F02: the watchdog's own failures.
+# ---------------------------------------------------------------------------
+
+
+def test_the_sweep_includes_the_watchdog_failing() -> None:
+    assert {"sigkill_watchdog", "sigstop_watchdog"} <= set(plan_injections())
+
+
+def _runner(pids, status=None):
+    """subprocess.run stand-in: MainPID answers from *pids*, `ttp status --json` from *status*."""
+    calls = []
+    pids = iter(pids)
+
+    def run(argv, **_kwargs):
+        calls.append(argv)
+        if argv[:2] == ["systemctl", "show"]:
+            return MagicMock(stdout=f"MainPID={next(pids)}\n", returncode=0)
+        if argv[:2] == ["ttp", "status"]:
+            return MagicMock(stdout=json.dumps({"watchdog": status or {}}), returncode=0)
+        return MagicMock(stdout="", returncode=0)
+
+    return run, calls
+
+
+def test_a_killed_watchdog_must_come_back_as_a_new_process(monkeypatch) -> None:
+    from tests import chaos_monkey
+
+    run, calls = _runner([100, 100, 200])
+    monkeypatch.setattr(chaos_monkey.subprocess, "run", run)
+    monkeypatch.setattr(chaos_monkey.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(chaos_monkey, "watchdog_stays_active", lambda timeout=20.0: True)
+    chaos_monkey.inject_sigkill_watchdog()
+    assert ["kill", "-KILL", "100"] in calls
+
+
+def test_a_watchdog_that_never_returns_fails_the_fault(monkeypatch) -> None:
+    from tests import chaos_monkey
+
+    clock = iter(range(0, 1000, 5))
+    run, _calls = _runner([100] + [0] * 200)
+    monkeypatch.setattr(chaos_monkey.subprocess, "run", run)
+    monkeypatch.setattr(chaos_monkey.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(chaos_monkey.time, "monotonic", lambda: next(clock))
+    with pytest.raises(RuntimeError, match="did not restart the watchdog"):
+        chaos_monkey.inject_sigkill_watchdog()
+
+
+@pytest.mark.parametrize(
+    ("reason", "pids", "raises"),
+    [
+        ("watchdog.progress_stale", [300] * 50, False),
+        # systemd's WatchdogSec killed the frozen process and restarted it.
+        ("watchdog.healthy", [300, 300, 400] + [400] * 50, False),
+        ("watchdog.healthy", [300] * 500, True),
+    ],
+)
+def test_a_frozen_watchdog_must_be_noticed_and_is_always_resumed(monkeypatch, reason, pids, raises) -> None:
+    from tests import chaos_monkey
+
+    clock = iter(range(0, 1000, 5))
+    run, calls = _runner(pids, status={"value": "unknown", "reason": reason})
+    monkeypatch.setattr(chaos_monkey.subprocess, "run", run)
+    monkeypatch.setattr(chaos_monkey.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(chaos_monkey.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(chaos_monkey, "watchdog_stays_active", lambda timeout=20.0: True)
+    if raises:
+        with pytest.raises(RuntimeError, match="neither reported stale nor replaced"):
+            chaos_monkey.inject_sigstop_watchdog()
+    else:
+        chaos_monkey.inject_sigstop_watchdog()
+    assert calls.index(["kill", "-STOP", "300"]) < calls.index(["kill", "-CONT", "300"])
