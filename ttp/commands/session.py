@@ -63,7 +63,7 @@ def status_command(json_output: bool = typer.Option(False, "--json", help="Print
     import json
 
     from ttp.exceptions import StateError
-    from ttp.session_report import observe_session
+    from ttp.session_report import UNASSESSED_HEALTH, observe_session
     from ttp.settings import SettingsError
 
     try:
@@ -80,7 +80,10 @@ def status_command(json_output: bool = typer.Option(False, "--json", help="Print
     if report["phase"] == "absent":
         console.print(f"{_PREFIX} Status: INACTIVE (no recorded TTP session)")
         return
-    console.print(f"{_PREFIX} Session: {report['phase']}; health: {report['health']}")
+    health = report["health"]
+    console.print(f"{_PREFIX} Session: {report['phase']}; health: {health}")
+    if health == "unknown":
+        console.print(f"{_PREFIX} Health {health}: {UNASSESSED_HEALTH}.")
     console.print(f"{_PREFIX} TransPort: {report['transport_port']}; DNSPort: {report['dns_port']}")
     console.print(f"{_PREFIX} LAN Bypass configured: {report['lan_bypass']}; Allow Root: {report['allow_root']}")
     console.print(f"{_PREFIX} IPv6 configuration: {report['ipv6']}")
@@ -182,11 +185,20 @@ def check_leak_command() -> None:
             response = subprocess.run(
                 [dig_bin, "+short", query_type, name], capture_output=True, text=True, timeout=10, check=False
             )
-            if response.returncode or not response.stdout.strip():
+            answered = not response.returncode and bool(response.stdout.strip())
+            if query_type == "TXT" and not response.returncode and not answered:
+                # Tor's DNSPort answers only A, AAAA and PTR: no TXT answer is what Tor gives.
+                console.print(
+                    f"{_PREFIX} DNS TXT: no answer, as expected through Tor (its DNSPort answers only A, AAAA and PTR)."
+                )
+            elif not answered:
                 console.print(f"{_PREFIX} DNS {query_type} observation inconclusive (exit {response.returncode}).")
             elif query_type == "TXT":
-                resolver = _parse_txt_dig_ipv4(response.stdout)
-                console.print(f"{_PREFIX} Resolver observation (informational): {resolver or 'unknown'}")
+                resolver = _parse_txt_dig_ipv4(response.stdout) or "unknown"
+                console.print(
+                    f"{_PREFIX} DNS TXT answered (resolver {resolver}): this query did not reach Tor's DNSPort, "
+                    "or came from a cache. Check the DNS path."
+                )
             else:
                 console.print(f"{_PREFIX} DNS A response received; it does not prove the DNS traffic path.")
         except (OSError, subprocess.SubprocessError) as exc:
