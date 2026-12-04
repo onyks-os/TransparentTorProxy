@@ -656,3 +656,43 @@ def test_a_frozen_watchdog_must_be_noticed_and_is_always_resumed(monkeypatch, re
     else:
         chaos_monkey.inject_sigstop_watchdog()
     assert calls.index(["kill", "-STOP", "300"]) < calls.index(["kill", "-CONT", "300"])
+
+
+def test_restarting_resolved_needs_it_running(monkeypatch) -> None:
+    from tests import chaos_monkey
+
+    calls = []
+    monkeypatch.setattr(
+        chaos_monkey.subprocess, "run", lambda argv, **_k: calls.append(argv) or MagicMock(returncode=3)
+    )
+    with pytest.raises(RuntimeError, match="not running"):
+        chaos_monkey.inject_restart_resolved()
+    assert ["systemctl", "restart", "systemd-resolved"] not in calls
+
+
+@pytest.mark.parametrize(
+    ("status", "raises"),
+    [
+        ({"result": {"diagnostics": [{"reason": "session.evidence_invalid"}]}}, False),
+        ({"watchdog": {"value": "emergency"}}, False),
+        ({"watchdog": {"value": "healthy"}}, True),
+    ],
+)
+def test_unreadable_evidence_must_show_and_the_mode_is_restored(monkeypatch, tmp_path, status, raises) -> None:
+    from tests import chaos_monkey
+
+    records = tmp_path / "watchdog"
+    records.mkdir(mode=0o700)
+    clock = iter(range(0, 1000, 5))
+    monkeypatch.setattr(chaos_monkey, "RECORDS_DIR", str(records))
+    monkeypatch.setattr(
+        chaos_monkey.subprocess, "run", lambda argv, **_k: MagicMock(stdout=json.dumps(status), returncode=0)
+    )
+    monkeypatch.setattr(chaos_monkey.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(chaos_monkey.time, "monotonic", lambda: next(clock))
+    if raises:
+        with pytest.raises(RuntimeError, match="kept reporting"):
+            chaos_monkey.inject_unreadable_evidence()
+    else:
+        chaos_monkey.inject_unreadable_evidence()
+    assert records.stat().st_mode & 0o777 == 0o700
