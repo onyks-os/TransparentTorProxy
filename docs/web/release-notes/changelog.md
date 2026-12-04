@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests
+
+- The onion automap VM job (E01) reaches its new onion service once per mapped
+  address, as the probes' unprivileged identity, before any judged phase. The
+  first connection to a new service fetches its descriptor and builds
+  rendezvous circuits on the public Tor network, which often outlasted the
+  45-second budget of the first protected probe: about 13 of 32 runs from
+  2026-11-27 to 2026-12-03 failed that way with no packet out. The criterion
+  is unchanged: every protected probe must still reach the service. A service
+  still unreachable after six attempts stops the run as "Tor network not
+  ready", without a verdict.
+
 ### Fixed
 
 - `scripts/install.sh` could not upgrade a source install. It installs the

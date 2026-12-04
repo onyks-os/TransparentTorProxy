@@ -26,6 +26,8 @@ def fixture(tmp_path, *, defect=None, leak=False):
     for profile in ("strict", "lan"):
         for _family, address in ((4, "10.192.0.7"), (6, "fc00::7")):
             events.append(dict(kind="mapping", run=RUN, profile=profile, address=address, reused=address))
+            # The guest's warm-up (guest.warm_up): not a probe, and not judged.
+            events.append(dict(kind="warm-up", run=RUN, address=address, attempt=1, reached=True))
         for phase in ("control-pre", "protected", "mutant", "control-post"):
             if phase == "mutant" and profile == "strict":
                 continue
