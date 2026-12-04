@@ -231,3 +231,25 @@ def test_termination_entrypoint_preserves_session_identity_and_result(monkeypatc
     result = runner.invoke(app, ["watchdog", "terminated", "--session", "test"])
     assert result.exit_code == 8
     handler.assert_called_once_with("test")
+
+
+@pytest.mark.parametrize(
+    ("txt", "expected"),
+    [("", "as expected through Tor"), ('"ns" "192.0.2.1"', "did not reach Tor's DNSPort")],
+)
+def test_check_leak_reads_a_txt_answer_the_way_tor_gives_it(monkeypatch, txt, expected):
+    """Tor's DNSPort answers only A, AAAA and PTR, so an empty TXT is Tor's answer, not a doubt."""
+    monkeypatch.setattr(
+        "ttp.session_report.check_session",
+        lambda: (Verification(VerificationState.CONFIRMED, "tor.confirmed"), Result()),
+    )
+    monkeypatch.setattr("ttp.commands.session.resolve_optional", lambda name: "/test/dig")
+
+    def dig(argv, **_kwargs):
+        return SimpleNamespace(stdout=txt if argv[2] == "TXT" else "198.51.100.1", returncode=0)
+
+    monkeypatch.setattr("ttp.commands.session.subprocess.run", dig)
+    result = runner.invoke(app, ["check-leak"])
+    assert result.exit_code == 0, result.output
+    assert expected in " ".join(result.output.split())
+    assert "TXT observation inconclusive" not in result.output

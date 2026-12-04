@@ -565,6 +565,10 @@ def observe_trace(ns, loop, stimulus: Probe, settle: float = 1.0):  # type: igno
         return readiness, state
 
     readiness, state = loop.run_until_complete(_run())
+    # NSE 2.9.0: a packet that reused a canary's trace id is dropped with the
+    # canary's traces, so the absence read below would not be evidence.
+    shared = readiness.shared(events)
+    assert not shared, "HARNESS FAILED: " + "; ".join(shared)
     return readiness, state, readiness.without(events)
 
 

@@ -301,7 +301,7 @@ reader should not have to guess which.
 | The teardown lockdown window | `apply_teardown_lockdown()` closes the LAN/bypass traffic that TTP otherwise permits, and still exempts the Tor UID — which `do_stop` needs, because it applies the lockdown *before* asking Tor to close its circuits. | `tests/test_nse_rules.py`, on the wire, in CI on every commit |
 | A completed teardown | `destroy_rules()` leaves no `inet ttp` table behind and the host reaches the WAN again. A teardown that strands the lockdown rule would remove the user's network with no session left to explain it. | Same |
 | `ttp start` failing mid-sequence | The four rollback branches in `ttp/commands/start.py` each unwind a different amount of state. | Unit tests, in CI on every commit. Not on the wire |
-| A live session under tampering | Eight faults are bracketed by external QEMU phase beacons. An ordinary identity continuously attempts TCP, UDP and DNS in both families, with pre/post controls, sequence/cadence checks and a final hold. Any initial egress remains a leak in the report. Deliberate privileged enforcement removal is a measured exposure/recovery experiment; it does not establish uninterrupted containment. Legacy public-IP/canary audits remain separate recovery observations. See the [full evidence contract](web/how-to/continuous-fault-evidence.md). | In a VM, `.github/workflows/lifecycle.yml`, chained/fresh/no-bypass variants. The standalone `make chaos-monkey` audits do not measure the initial interval. |
+| A live session under tampering | Ten faults are bracketed by external QEMU phase beacons. An ordinary identity continuously attempts TCP, UDP and DNS in both families, with pre/post controls, sequence/cadence checks and a final hold. Any initial egress remains a leak in the report. Deliberate privileged enforcement removal is a measured exposure/recovery experiment; it does not establish uninterrupted containment. Legacy public-IP/canary audits remain separate recovery observations. See the [full evidence contract](web/how-to/continuous-fault-evidence.md). | In a VM, `.github/workflows/lifecycle.yml`, chained/fresh/no-bypass variants. The standalone `make chaos-monkey` audits do not measure the initial interval. |
 
 **Measured in a VM.** `scripts/vm/lifecycle/run.sh` boots a disposable guest - Debian 13,
 whose network is brought up by systemd-networkd, and Fedora 44, by NetworkManager - under
@@ -338,15 +338,17 @@ canary either, because a bypass puts a rule in the table that the watchdog check
 with the canary configured, a flushed table was caught for a reason a normal session does
 not have. There the positive control is the audited user's own audit before each
 `ttp start`: weaker than same-pass, since it shows the audit could see a leak shortly
-before rather than at that moment. Eight faults, including an `accept` inserted into
-`filter_out` and its last rule deleted - changes that keep every chain name.
+before rather than at that moment. Ten faults, including an `accept` inserted into
+`filter_out` and its last rule deleted - changes that keep every chain name - and
+the watchdog killed behind systemd's back or frozen until `ttp status` reports it
+stale or systemd's `WatchdogSec` replaces it, with no egress allowed while it is down.
 
 **Every audit is TCP and UDP.** TTP's `nat output` sends TCP to Tor whatever
 `filter_out` does, so a fault that only opens `filter_out` lets UDP out while a TCP audit
 still reads "held". Each audit therefore also asks a STUN server, over UDP, which address
 its datagram came from; a leak on either channel is a leak, and a positive control must
 have seen this host on both. On a build without #80 the no-bypass sweep fails at
-`insert_accept`, on the UDP audit; with #80 and #81 all eight faults are contained.
+`insert_accept`, on the UDP audit; with #80 and #81 the eight original faults are contained.
 
 **What the sweep found.** Stopping `ttp-tor` also stopped the watchdog
 ([#75](https://github.com/onyks-os/TransparentTorProxy/issues/75)); after the killswitch

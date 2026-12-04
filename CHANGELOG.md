@@ -12,6 +12,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Three messages from a real session read as problems when nothing was wrong:
+  - `ttp check-leak` called an empty DNS TXT answer "inconclusive (exit 0)".
+    Tor's DNSPort answers only A, AAAA and PTR, so no TXT answer is what Tor
+    gives; it now says so. A TXT that *is* answered means the query did not
+    reach Tor's DNSPort, or came from a cache, and is now reported as such
+    rather than as informational.
+  - `ttp monitor` and `ttp status` showed "Health assessment unknown" with
+    every other field healthy. Unknown is the usual value by design: only an
+    emergency is assessed, and a passive observation cannot verify routing
+    (ADR 0013). Both now say this next to the value.
+  - `ttp stop` logged `[ERROR] Tor control socket authentication failed:
+    socket connection failed ([Errno 2] ...)` when Tor removed its control
+    socket between TTP's check and the handshake, as it does while exiting.
+    That case is now a debug line.
+
 ### Fixed
 
 - `scripts/install.sh` could not upgrade a source install. It installs the
@@ -24,6 +41,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The chaos sweep injects the watchdog's own failures (F02 of the
+  leak-testing plan). `sigkill_watchdog` kills it behind systemd's back and
+  requires a new process from `Restart=on-failure`; `sigstop_watchdog` freezes
+  it until `ttp status --json` reports its supervision stale or systemd's
+  `WatchdogSec` replaces the frozen process, then resumes it if it is still there.
+  Neither touches the rules, so the continuous observer allows no egress in
+  either window. The sweep's default time budget rises from 420 to 600 seconds
+  for the two extra faults.
+- The zero-leak suite refuses a trace in which another packet reused a
+  canary's trace id (NSE 2.9.0's `TraceReadiness.shared`). That packet's
+  events were dropped with the canary's, so the absence of a match read
+  afterwards was not evidence.
 - The `nse` extra requires `network-sandbox-engine>=2.9.0`. In 2.9.0 a
   stimulus's verdict can no longer be taken from another packet that reused its
   kernel trace id. The VM observers use what NSE 2.8.0 added for observers
