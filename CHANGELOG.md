@@ -41,7 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-<<<<<<< HEAD
 - The chaos sweep injects the watchdog's own failures (F02 of the
   leak-testing plan). `sigkill_watchdog` kills it behind systemd's back and
   requires a new process from `Restart=on-failure`; `sigstop_watchdog` freezes
@@ -50,12 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Neither touches the rules, so the continuous observer allows no egress in
   either window. The sweep's default time budget rises from 420 to 600 seconds
   for the two extra faults.
-=======
 - The zero-leak suite refuses a trace in which another packet reused a
   canary's trace id (NSE 2.9.0's `TraceReadiness.shared`). That packet's
   events were dropped with the canary's, so the absence of a match read
   afterwards was not evidence.
->>>>>>> origin/main
 - The `nse` extra requires `network-sandbox-engine>=2.9.0`. In 2.9.0 a
   stimulus's verdict can no longer be taken from another packet that reused its
   kernel trace id. The VM observers use what NSE 2.8.0 added for observers
