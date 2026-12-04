@@ -2,7 +2,8 @@
 
 # Leak testing and hardening plan
 
-Status: planned work, recorded on 2026-11-10. This document schedules testing
+Status: planned work, recorded on 2026-11-10; progress per scenario in
+[section 6.1](#61-status). This document schedules testing
 and investigation; it does not change runtime defaults, accept a new
 architecture, or claim that the scenarios below have passed.
 
@@ -293,6 +294,32 @@ planned, implemented, measured, blocked or not-applicable with supporting links.
 | 6. Qualify real applications | Slices 3–5 | A01/A02 and T05 with real Tor; browser privacy observations separated from network verdicts |
 | 7. Finish VPN evidence | Existing ADR 0015 contract; slice 3 for new observer features | V01 stays a 0.5.0 gate; V02/V03 extend coverage without widening supported VPN configurations |
 | 8. Release and review | All required P0/P1 evidence | Published matrix/artifacts, refreshed threat assessment and focused independent human review; record reviewer availability and unresolved findings honestly |
+
+### 6.1 Status
+
+Updated 2026-12-04 on `main`. *Implemented* means a test or fixture exists;
+*measured* means it runs in CI and its last runs passed. Neither is a
+qualification of a release candidate (slice 8). A row lists what is still
+missing when only part of a scenario is covered.
+
+| ID | Status | Evidence | Missing |
+| :--- | :--- | :--- | :--- |
+| O01 | measured | #132: DNS and UDP containment require calibrated external evidence; a timeout, error rcode or counter cannot certify it | — |
+| O02 | measured | #183 (lifecycle capture reader), #189, #195 and #210 (VM phases and fault windows judged by NSE from QEMU's capture) | The power-off phase is still read by `egress.py` |
+| D01–D05 | planned | Older NSE-suite DNS tests (redirect, resolver UID) | Every row |
+| T01–T05 | planned | Older UDP egress leak probes | Every row; NSE now has the stimuli (fragments, IPv6 extension headers, TCP flags, QUIC Initial, STUN) |
+| F01 | measured | #149, #195: three chaos variants with six continuous NSE streams, judged per fault window from outside the guest | — |
+| F02 | planned | Isolated systemd supervision tests (no external capture) | Watchdog SIGKILL/SIGSTOP and a lost subscription under continuous observation |
+| F03 | implemented | `unmount_dns` fault in the chaos sweep | Resolver restart, overlay replacement, unreadable evidence |
+| L01 | implemented | #185: an interrupted `ttp start` undoes itself (unit tests) | External observation of each interrupted phase in a VM |
+| L02 | implemented | 0.5.0: redirected sockets closed before teardown (`SOCK_DESTROY`), VPN guard tests | Stop/restore-only/partial-cleanup matrix under continuous observation |
+| L03 | measured | #189: shutdown, reboot and suspend/resume (Debian, Fedora) judged by NSE | Power-off, see O02 |
+| N01–N03 | planned | Competing-ruleset shapes in the NSE suite (N03, without live reloads) | Every row |
+| E01 | measured | #150: automap ranges reserved ahead of LAN bypass; the onion automap VM job, with a warm-up since #214 | — |
+| E02–E05 | planned | Unit tests of bypass and LAN rules | Every row |
+| A01–A03 | planned | — | Every row |
+| V01 | measured | 0.5.0 gates: six topologies, obfs4 bridge, suspend and reboot in CI; ParrotOS by hand | — |
+| V02–V03 | planned | — | Every row |
 
 Confirmed false-positive test logic should be corrected at the earliest
 applicable release. Do not defer a demonstrated in-scope runtime leak simply
