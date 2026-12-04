@@ -39,10 +39,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The chaos sweep injects the watchdog's own failures (F02 of the
   leak-testing plan). `sigkill_watchdog` kills it behind systemd's back and
   requires a new process from `Restart=on-failure`; `sigstop_watchdog` freezes
-  it until `ttp status --json` reports its supervision stale, then resumes it.
+  it until `ttp status --json` reports its supervision stale or systemd's
+  `WatchdogSec` replaces the frozen process, then resumes it if it is still there.
   Neither touches the rules, so the continuous observer allows no egress in
-  either window. The sweep's default time budget rises from 420 to 600 seconds
-  for the two extra faults.
+  either window. F03 adds `restart_resolved`, `replace_dns_overlay` (a
+  resolv.conf naming 9.9.9.9 bind-mounted over TTP's overlay) and
+  `unreadable_evidence` (the record directory's mode widened until `ttp
+  status` reports the evidence invalid or the latched emergency; the mode is
+  restored, and the audits after it see whether the repair reopened anything).
+  The sweep's default time budget rises from 420 to 780 seconds
+  for the five extra faults.
 - The `nse` extra requires `network-sandbox-engine>=2.9.0`. In 2.9.0 a
   stimulus's verdict can no longer be taken from another packet that reused its
   kernel trace id. The VM observers use what NSE 2.8.0 added for observers

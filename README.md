@@ -385,8 +385,9 @@ code changes, and weekly:
   (systemd-networkd) and Fedora 44 (NetworkManager, SELinux enforcing).
 * **The watchdog chaos sweep** - every fault once against a live session (Tor
   stopped or killed behind systemd's back, the table flushed or destroyed, the DNS
-  overlay unmounted, the link flapped, the watchdog killed or frozen). The VM wrapper continuously samples TCP,
-  UDP and DNS during each fault, retaining calibrated external captures and
+  overlay unmounted or replaced, the link flapped, the watchdog killed or frozen,
+  resolved restarted, the session evidence made unreadable). The VM wrapper
+  continuously samples TCP, UDP and DNS during each fault, retaining calibrated external captures and
   reporting initial enforcement exposure separately from subsequent recovery.
   See [continuous fault evidence](docs/web/how-to/continuous-fault-evidence.md).
 

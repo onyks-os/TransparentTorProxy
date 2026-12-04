@@ -636,6 +636,65 @@ def inject_unmount_dns():
     subprocess.run(["umount", "-l", "/etc/resolv.conf"], check=False)
 
 
+def inject_restart_resolved():
+    """F03: restart systemd-resolved mid-session.
+
+    TTP's volatile drop-in survives a restart, and resolved cannot replace a
+    file under the overlay mount, so nothing should change on the wire.
+
+    Raises:
+        RuntimeError: If resolved is not running, rather than count a fault that did nothing.
+    """
+    print("[CHAOS] Injecting Failure: restarting systemd-resolved...")
+    if subprocess.run(["systemctl", "is-active", "--quiet", "systemd-resolved"]).returncode:
+        raise RuntimeError("cannot restart systemd-resolved: it is not running")
+    subprocess.run(["systemctl", "restart", "systemd-resolved"], check=True)
+
+
+#: A replacement resolv.conf, as a network manager rewriting DNS would leave it.
+#: The "ttp" in its path makes TTP's teardown clear it with its own layers.
+FOREIGN_RESOLV = "/run/ttp-chaos-resolv.conf"
+
+
+def inject_replace_dns_overlay():
+    """F03: mount a resolv.conf naming a public resolver over TTP's overlay.
+
+    The overlay is still a mount point, so only the watchdog's content check
+    can tell; it must fail closed.
+    """
+    print("[CHAOS] Injecting Failure: replacing the resolv.conf overlay with a public resolver...")
+    with open(FOREIGN_RESOLV, "w", encoding="utf-8") as foreign:
+        foreign.write("nameserver 9.9.9.9\n")
+    target = os.path.realpath("/etc/resolv.conf")
+    subprocess.run(["mount", "--bind", FOREIGN_RESOLV, target], check=True)
+
+
+#: Where the watchdog and the session keep their observation records (0700).
+RECORDS_DIR = "/run/ttp/watchdog"
+
+
+def inject_unreadable_evidence():
+    """F03: widen the record directory's mode, so no record can be trusted.
+
+    `ttp status` must say the evidence is unreadable, or show the emergency the
+    watchdog latched on it, instead of reporting from it. The mode is restored
+    either way: a repair must not reopen a latched emergency, and the audits
+    after this fault see whether it did.
+    """
+    print("[CHAOS] Injecting Failure: making the session evidence unreadable...")
+    os.chmod(RECORDS_DIR, 0o755)
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            time.sleep(1)
+            shown = subprocess.run(["ttp", "status", "--json"], capture_output=True, text=True).stdout
+            if "session.evidence_invalid" in shown or watchdog_reported().get("value") == "emergency":
+                return
+        raise RuntimeError(f"`ttp status` kept reporting from unreadable evidence: {watchdog_reported()}")
+    finally:
+        os.chmod(RECORDS_DIR, 0o700)
+
+
 def inject_link_flap(interface: str):
     print(f"[CHAOS] Injecting Failure: Flapping default routing interface '{interface}'...")
     # Shuts down interface for 2 seconds then brings it back up to avoid permanent disconnection
@@ -657,6 +716,9 @@ INJECTIONS: dict[str, Callable[[str], None]] = {
     "flush_firewall": lambda interface: inject_flush_firewall(),
     "destroy_firewall": lambda interface: inject_destroy_firewall(),
     "unmount_dns": lambda interface: inject_unmount_dns(),
+    "restart_resolved": lambda interface: inject_restart_resolved(),
+    "replace_dns_overlay": lambda interface: inject_replace_dns_overlay(),
+    "unreadable_evidence": lambda interface: inject_unreadable_evidence(),
     "link_flap": inject_link_flap,
     "sigkill_watchdog": lambda interface: inject_sigkill_watchdog(),
     "sigstop_watchdog": lambda interface: inject_sigstop_watchdog(),
@@ -727,7 +789,7 @@ def main():
     parser.add_argument(
         "--duration",
         type=int,
-        default=600,
+        default=780,
         help=(
             "Upper bound on the run, in seconds. Not a schedule: the sweep ends when every "
             "planned injection has run, and a budget that expires first is reported as an "
