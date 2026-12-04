@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Three messages from a real session read as problems when nothing was wrong:
+  - `ttp check-leak` called an empty DNS TXT answer "inconclusive (exit 0)".
+    Tor's DNSPort answers only A, AAAA and PTR, so no TXT answer is what Tor
+    gives; it now says so. A TXT that *is* answered means the query did not
+    reach Tor's DNSPort, or came from a cache, and is now reported as such
+    rather than as informational.
+  - `ttp monitor` and `ttp status` showed "Health assessment unknown" with
+    every other field healthy. Unknown is the usual value by design: only an
+    emergency is assessed, and a passive observation cannot verify routing
+    (ADR 0013). Both now say this next to the value.
+  - `ttp stop` logged `[ERROR] Tor control socket authentication failed:
+    socket connection failed ([Errno 2] ...)` when Tor removed its control
+    socket between TTP's check and the handshake, as it does while exiting.
+    That case is now a debug line.
+
 ### Fixed
 
 - `scripts/install.sh` could not upgrade a source install. It installs the
