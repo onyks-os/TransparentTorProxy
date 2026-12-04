@@ -136,3 +136,47 @@ vm_fetch_image
         thread.join()
     assert (result.returncode == 0) is valid, result.stderr
     assert cached.read_bytes() == (expected if valid else b"wrong-image-bytes")
+
+
+@pytest.mark.parametrize(
+    ("replies", "ready"),
+    [
+        (["1:Failed due to systemd unit failure", "0:status: done"], True),
+        (["1:Failed due to systemd unit failure"] * 4, False),
+        (["1:Failed due to systemd unit failure", "1:status: error"], False),
+        (["1:some other error"], False),
+    ],
+)
+def test_a_running_cloud_init_systemd_failure_is_asked_again(tmp_path, replies, ready):
+    """cloud-init 25.x reports a transient systemd reply as a unit failure while it
+    still runs; only its own result once finished may make the guest ready."""
+    (tmp_path / "replies").write_text("\n".join(replies) + "\n")
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            """
+source scripts/vm/lifecycle/vm.sh
+sleep() { :; }
+vm_ssh() {
+    case "$1" in
+        true) return 0 ;;
+        *'cloud-init status --wait'*)
+            local reply
+            reply=$(head -1 "$VM_WORK/replies"); sed -i 1d "$VM_WORK/replies"
+            echo "${reply#*:}"; return "${reply%%:*}" ;;
+        *) echo guest-diagnostics; return 0 ;;
+    esac
+}
+vm_wait_ready 5
+""",
+        ],
+        env={**os.environ, "VM_WORK": str(tmp_path), "VM_DISTRO": "fedora"},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert (result.returncode == 0) is ready, result.stderr
+    evidence = (tmp_path / "cloud-init.txt").read_text()
+    assert evidence.count("\n") >= min(len(replies), 4)
+    assert ("guest-diagnostics" in evidence) is not ready
