@@ -193,3 +193,11 @@ def test_closing_monitor_never_stops_session(monkeypatch, interruption):
     with patch("ttp.commands.lifecycle.do_stop", side_effect=AssertionError("monitor stopped TTP")):
         monitor_command_module.monitor_command(interval=2.0)
     assert signal.getsignal(signal.SIGTERM) == original_handler
+
+
+def test_an_unknown_health_says_why_it_is_unknown():
+    """With no emergency, health stays unknown by design (ADR 0013); the view says so."""
+    view = MonitorView()
+    view.accept(sample(), datetime(2026, 11, 6, 10, 0, tzinfo=UTC), boot_now=105.0)
+    assert sample()["health"] == "unknown"
+    assert "a passive observation cannot verify routing" in " ".join(rendered(view).split())
