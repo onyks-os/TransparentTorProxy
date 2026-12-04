@@ -2,6 +2,14 @@
 
 This guide provides operational recipes for running multi-distribution integration tests, managing QEMU/KVM virtual machines, and executing Watchdog chaos monkey routines.
 
+All VM scenarios drive QEMU through one module, `scripts/vm/harness.py`. It
+boots a guest from a disposable overlay and a cloud-init seed, runs commands over
+the QEMU guest agent, captures the guest's frames with `filter-dump`, and moves
+the guest between networks. Python scenarios (the VPN qualification) use its
+`Machine` class. Bash scenarios call it through `scripts/vm/lifecycle/vm.sh`,
+which keeps only the guest images, cloud-init, SSH and the TTP install. The
+method names follow the NixOS test driver's `Machine`.
+
 ---
 
 ## 1. Multi-Distribution Docker Integration Testing
