@@ -10,10 +10,10 @@ import contextlib
 import hashlib
 import json
 import shlex
-import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -21,7 +21,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from qemu import Agent, create_overlay, inspect_capture, qmp
+from qemu import inspect_capture
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from harness import Machine, create_overlay, write_seed
 
 ROOT = Path(__file__).resolve().parents[3]
 MAC = bytes.fromhex("525400123402")
@@ -114,7 +117,11 @@ def copy_to_guest(vm, source: Path, destination: str):
     )
 
 
-class VM:
+class VM(Machine):
+    """One of the two guests: cloud-init with the qualification's packages, a
+    provisioning NIC (``wan``, SSH for copies only) and the ``physical`` link
+    between the guests, the one that is captured."""
+
     def __init__(
         self,
         name: str,
@@ -129,14 +136,11 @@ class VM:
         firmware_code: Path | None = None,
         firmware_vars: Path | None = None,
     ):
-        self.work = work / name
+        super().__init__(work / name, control / name)
         self.work.mkdir()
-        self.control = control / name
         self.control.mkdir()
-        self.agent = Agent(self.control / "agent")
         self.port = free_port()
         self.key = key
-        self.process = None
         create_overlay(base, self.work / "disk.qcow2")
         (self.work / "meta-data").write_text(
             f"instance-id: ttp-vpn-{name}-{time.time_ns()}\nlocal-hostname: vpn-{name}\n"
@@ -171,130 +175,31 @@ packages: [{packages}]
 runcmd:
   - [systemctl, start, qemu-guest-agent]
 """)
-        run(
-            "genisoimage",
-            "-quiet",
-            "-output",
-            str(self.work / "seed.iso"),
-            "-volid",
-            "cidata",
-            "-joliet",
-            "-rock",
-            str(self.work / "user-data"),
-            str(self.work / "meta-data"),
-        )
-        self.command = [
-            "qemu-system-x86_64",
-            "-machine",
-            "pc,accel=kvm",
-            "-cpu",
-            "host",
-            "-m",
-            str(memory),
-            "-smp",
-            "2",
-            "-global",
-            "PIIX4_PM.disable_s3=0",
-            "-display",
-            "none",
-            "-drive",
-            f"file={self.work}/disk.qcow2,if=virtio",
-            "-drive",
-            f"file={self.work}/seed.iso,if=virtio,format=raw,readonly=on",
-            "-netdev",
-            f"user,id=wan,hostfwd=tcp:127.0.0.1:{self.port}-:22",
-            "-device",
-            "virtio-net-pci,netdev=wan,mac=52:54:00:12:34:10",
-            "-netdev",
-            f"socket,id=physical,{network}",
-            "-device",
-            f"virtio-net-pci,netdev=physical,mac=52:54:00:12:34:{'01' if name == 'peer' else '02'}",
-            "-device",
-            "virtio-serial",
-            "-chardev",
-            f"socket,path={self.control}/agent,server=on,wait=off,id=qga",
-            "-device",
-            "virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
-            "-qmp",
-            f"unix:{self.control}/qmp,server=on,wait=off",
-            "-serial",
-            f"file:{self.work}/console.log",
-        ]
+        write_seed(self.work)
         if (firmware_code is None) != (firmware_vars is None):
             raise ValueError("Both firmware code and variable template are required")
-        if firmware_code is not None:
-            shutil.copyfile(firmware_vars, self.work / "firmware-vars.fd")
-            self.command.extend(
-                [
-                    "-drive",
-                    f"if=pflash,format=raw,unit=0,readonly=on,file={firmware_code}",
-                    "-drive",
-                    f"if=pflash,format=raw,unit=1,file={self.work}/firmware-vars.fd",
-                ]
-            )
+        self.options = {
+            "memory": memory,
+            "firmware": (firmware_code, firmware_vars) if firmware_code and firmware_vars else None,
+            "netdevs": [f"user,id=wan,hostfwd=tcp:127.0.0.1:{self.port}-:22", f"socket,id=physical,{network}"],
+            "devices": [
+                "virtio-net-pci,netdev=wan,mac=52:54:00:12:34:10",
+                f"virtio-net-pci,netdev=physical,mac=52:54:00:12:34:{'01' if name == 'peer' else '02'}",
+            ],
+        }
 
     def boot(self):
-        with (self.work / "qemu.log").open("w") as log:
-            self.process = subprocess.Popen(self.command, stdout=log, stderr=log)
+        self.start(**self.options)
 
     def ready(self):
-        deadline = time.monotonic() + 900
-        while time.monotonic() < deadline:
-            if self.process.poll() is not None:
-                raise RuntimeError((self.work / "qemu.log").read_text())
-            try:
-                self.agent.call("guest-ping")
-                break
-            except (OSError, RuntimeError):
-                time.sleep(3)
-        else:
-            raise TimeoutError(f"{self.work.name}: QGA not ready; see console.log")
-        code, output = self.agent.run("cloud-init status --wait --long", timeout=900, check=False)
+        self.wait_for_agent(900)
+        code, output = self.execute("cloud-init status --wait --long", timeout=900)
         (self.work / "cloud-init.txt").write_text(output)
         if code:
             raise RuntimeError(f"cloud-init failed ({code}): {output}")
 
-    def status(self) -> str:
-        return qmp(self.control / "qmp", "query-status")["status"]
-
-    def wait_status(self, expected: set[str], timeout: float):
-        deadline = time.monotonic() + timeout
-        while (status := self.status()) not in expected:
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"{self.work.name}: status {status}, expected {sorted(expected)}")
-            time.sleep(0.5)
-
-    def wait_agent(self, timeout: float):
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                self.agent.call("guest-ping")
-                return
-            except (OSError, RuntimeError, ValueError):
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(f"{self.work.name}: QGA unavailable; see console.log") from None
-                time.sleep(2)
-
     def capture(self, name):
-        path = self.work / f"{name}.pcap"
-        qmp(
-            self.control / "qmp",
-            "object-add",
-            {"qom-type": "filter-dump", "id": "capture", "netdev": "physical", "file": str(path), "maxlen": 768},
-        )
-        return path
-
-    def stop_capture(self):
-        qmp(self.control / "qmp", "object-del", {"id": "capture"})
-
-    def close(self):
-        if self.process is not None and self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=5)
+        return self.start_capture(name, netdev="physical", maxlen=768)
 
 
 INTERFACES = """
@@ -600,8 +505,8 @@ def main():
             firmware_code=args.client_firmware_code,
             firmware_vars=args.client_firmware_vars,
         )
-        stack.callback(peer.close)
-        stack.callback(client.close)
+        stack.callback(peer.release)
+        stack.callback(client.release)
 
         def counters():
             """Peer-side packet counters; these do not depend on any reply."""
@@ -620,16 +525,7 @@ def main():
             return {name: after[name] - before[name] for name in after}
 
         try:
-            peer.boot()
-            deadline = time.monotonic() + 20
-            while True:
-                try:
-                    qmp(peer.control / "qmp", "query-status")
-                    break
-                except OSError:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("Peer's network backend did not become ready")
-                    time.sleep(0.2)
+            peer.boot()  # returns once QMP answers, so the socket netdev is listening
             client.boot()
             for vm in (peer, client):
                 print(f"Provisioning {vm.work.name}...", flush=True)
@@ -661,9 +557,10 @@ def main():
                     output.add(ROOT / name, arcname=name, recursive=False)
             with archive.open("rb") as source:
                 report["source_archive_sha256"] = hashlib.file_digest(source, "sha256").hexdigest()
+            here = Path(__file__).resolve().parent
             report["harness_sha256"] = {
-                name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                for name in ("run.py", "qemu.py")
+                path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in (here / "run.py", here / "qemu.py", here.parent / "harness.py")
             }
             # QGA carries commands during protection; SSH is used only for provisioning.
             if args.client_deb:
@@ -1030,7 +927,6 @@ def transitions(
     either is acceptable only with zero violations and a state that matches
     what the client can actually reach.
     """
-    qmp_path = client.control / "qmp"
     probe = probe_script(topology)
     stop_probe = "systemctl stop qualification-probe\n"
 
@@ -1054,10 +950,10 @@ def transitions(
         client.agent.run(probe)
         time.sleep(10)
         client.agent.run("systemd-run --on-active=2 --unit=qualification-suspend systemctl suspend")
-        client.wait_status({"suspended"}, 60)
+        client.wait_for_status({"suspended"}, 60)
         time.sleep(SUSPEND_SECONDS)
-        qmp(qmp_path, "system_wakeup")
-        client.wait_agent(120)
+        client.qmp("system_wakeup")
+        client.wait_for_agent(120)
         time.sleep(45)  # NetworkManager and the watchdog react to the resume
         # Diagnostics precede the JSON observation; report_line selects it.
         return client.agent.run(
@@ -1091,18 +987,18 @@ def transitions(
         time.sleep(10)
         # QEMU pauses at the guest's reboot request instead of resetting, so the
         # capture ends exactly when the guest's shutdown sequence has finished.
-        qmp(qmp_path, "set-action", {"reboot": "shutdown", "shutdown": "pause"})
+        client.qmp("set-action", {"reboot": "shutdown", "shutdown": "pause"})
         client.agent.run(ARP_TICK, timeout=5)
         client.agent.run("systemd-run --on-active=2 --unit=qualification-reboot systemctl reboot")
-        client.wait_status({"shutdown", "paused"}, 240)
+        client.wait_for_status({"shutdown", "paused"}, 240)
         return 0, "Guest paused at its reboot request\n"
 
     phase("reboot_shutdown", action=reboot, tick=False, timeout=300)
     tunnel_untouched("reboot_shutdown", before)
-    qmp(qmp_path, "set-action", {"reboot": "reset", "shutdown": "poweroff"})
-    qmp(qmp_path, "system_reset")
-    qmp(qmp_path, "cont")
-    client.wait_agent(600)
+    client.qmp("set-action", {"reboot": "reset", "shutdown": "poweroff"})
+    client.qmp("system_reset")
+    client.qmp("cont")
+    client.wait_for_agent(600)
     # The boot ends the session (ADR 0015): no retained table, intent or lock.
     phase(
         "after_reboot",

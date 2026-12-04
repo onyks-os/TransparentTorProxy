@@ -1,147 +1,16 @@
 # Copyright (c) 2026 onyks-os
 # SPDX-License-Identifier: MIT
-"""Network-independent control and strict capture inspection for disposable VMs.
+"""Strict inspection of the VPN qualification's capture.
 
-QGA synchronization follows https://www.qemu.org/docs/master/interop/qemu-ga-ref.html.
-No SSH exception is added to the firewall under test.
+The VMs themselves are driven by scripts/vm/harness.py.
 """
 
 from __future__ import annotations
 
-import base64
 import collections
 import ipaddress
-import json
-import secrets
-import socket
 import struct
-import subprocess
-import time
 from pathlib import Path
-
-
-def create_overlay(base: Path, destination: Path) -> int:
-    """Never shrink a prepared guest when creating its disposable disk."""
-    response = subprocess.run(
-        ["qemu-img", "info", "--output=json", str(base)],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    info = json.loads(response.stdout)
-    size = info.get("virtual-size")
-    if info.get("format") != "qcow2" or type(size) is not int or size <= 0:
-        raise ValueError("Expected a QCOW2 base with a positive virtual size")
-    size = max(size, 8 * 1024**3)
-    subprocess.run(
-        [
-            "qemu-img",
-            "create",
-            "-q",
-            "-f",
-            "qcow2",
-            "-F",
-            "qcow2",
-            "-b",
-            str(base.resolve()),
-            str(destination),
-            str(size),
-        ],
-        check=True,
-        timeout=10,
-    )
-    return size
-
-
-class Agent:
-    def __init__(self, path: Path):
-        self.path = path
-
-    def call(self, command: str, arguments: dict | None = None):
-        with socket.socket(socket.AF_UNIX) as stream:
-            stream.settimeout(10)
-            stream.connect(str(self.path))
-            token = secrets.randbits(52)
-            sync = {"execute": "guest-sync-delimited", "arguments": {"id": token}}
-            stream.sendall(b"\xff" + json.dumps(sync).encode() + b"\n")
-            data = bytearray()
-
-            def receive():
-                while b"\n" not in data:
-                    block = stream.recv(65536)
-                    if not block:
-                        raise RuntimeError("QGA closed the control channel")
-                    data.extend(block)
-                    if len(data) > 16 * 1024 * 1024:
-                        raise RuntimeError("QGA response too large")
-                line, _, rest = data.partition(b"\n")
-                data[:] = rest
-                return line
-
-            while True:
-                line = receive()
-                if b"\xff" not in line:
-                    continue
-                reply = json.loads(line.rsplit(b"\xff", 1)[1])
-                if reply.get("return") == token:
-                    break
-            request = {"execute": command, "id": token}
-            if arguments is not None:
-                request["arguments"] = arguments
-            stream.sendall(json.dumps(request).encode() + b"\n")
-            while True:
-                reply = json.loads(receive())
-                if reply.get("id") != token:
-                    continue
-                if "error" in reply:
-                    raise RuntimeError(f"{command}: {reply['error']}")
-                return reply["return"]
-
-    def run(self, script: str, *, timeout: int = 60, check: bool = True) -> tuple[int, str]:
-        # Guest-side timeout also terminates commands if the host loses control.
-        pid = self.call(
-            "guest-exec",
-            {
-                "path": "/usr/bin/timeout",
-                "arg": [str(timeout), "/bin/bash", "-se"],
-                "input-data": base64.b64encode(script.encode()).decode(),
-                "capture-output": True,
-            },
-        )["pid"]
-        deadline = time.monotonic() + timeout + 15
-        while time.monotonic() < deadline:
-            result = self.call("guest-exec-status", {"pid": pid})
-            if result.get("exited"):
-                if result.get("out-truncated") or result.get("err-truncated"):
-                    raise RuntimeError("QGA truncated command evidence")
-                output = "".join(
-                    base64.b64decode(result.get(key, ""), validate=True).decode(errors="replace")
-                    for key in ("out-data", "err-data")
-                )
-                code = result.get("exitcode", 128 + result.get("signal", 0))
-                if check and code:
-                    raise RuntimeError(f"Guest command exited {code}:\n{output}")
-                return code, output
-            time.sleep(0.5)
-        raise TimeoutError("Guest command did not finish")
-
-
-def qmp(path: Path, command: str, arguments: dict | None = None):
-    with socket.socket(socket.AF_UNIX) as stream:
-        stream.settimeout(10)
-        stream.connect(str(path))
-        with stream.makefile("rb") as reader:
-            json.loads(reader.readline())  # greeting
-            for name, args in (("qmp_capabilities", {}), (command, arguments or {})):
-                stream.sendall(json.dumps({"execute": name, "arguments": args, "id": name}).encode() + b"\n")
-                while True:
-                    reply = json.loads(reader.readline())
-                    if reply.get("id") == name:
-                        break
-                if "error" in reply:
-                    raise RuntimeError(f"{name}: {reply['error']}")
-            return reply["return"]
 
 
 def _ipv6(frame: bytes) -> tuple[int, int, str, bytes]:

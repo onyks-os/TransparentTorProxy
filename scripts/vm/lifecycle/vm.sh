@@ -14,7 +14,11 @@
 #   - QEMU user networking needs no root on the host, and `filter-dump` writes
 #     the guest's traffic to a pcap below the guest's own firewall - evidence
 #     TTP cannot vouch for itself.
-#   - The QEMU monitor socket gives suspend/wake and hard power-off from outside.
+#   - QMP gives suspend/wake and hard power-off from outside.
+#
+# QEMU itself is driven by scripts/vm/harness.py, the harness the VPN
+# qualification uses too; this file keeps what is specific to these scenarios:
+# the guest images, cloud-init, SSH and the TTP install.
 #
 # Source this file; it defines functions and changes nothing on load.
 #   VM_WORK   working directory (images, keys, logs, pcaps)   [required]
@@ -59,6 +63,9 @@ esac
 
 vm_log() { printf '[vm %s] %s\n' "$(date +%T)" "$*" >&2; }
 
+VM_HARNESS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/harness.py"
+vm_harness() { python3 "$VM_HARNESS" "$VM_WORK" "$@"; }
+
 # Download the base image once and refuse it unless its checksum matches the
 # published list. -L matters: both URLs redirect to a mirror.
 vm_fetch_image() {
@@ -90,13 +97,12 @@ vm_image_verified() {
 # A fresh copy-on-write disk and a cloud-init seed with a throwaway SSH key.
 vm_prepare() {
     rm -f "${VM_WORK:?}/disk.qcow2" "${VM_WORK:?}/id_vm" "${VM_WORK:?}/id_vm.pub"
-    qemu-img create -q -f qcow2 -F qcow2 -b "$VM_WORK/$VM_IMAGE_NAME" "$VM_WORK/disk.qcow2" 8G
+    vm_harness overlay "$VM_WORK/$VM_IMAGE_NAME"
     ssh-keygen -q -t ed25519 -N '' -f "$VM_WORK/id_vm"
-    mkdir -p "$VM_WORK/seed"
-    cat >"$VM_WORK/seed/meta-data" <<EOF
+    cat >"$VM_WORK/meta-data" <<EOF
 instance-id: ttp-lifecycle-$(date +%s)
 EOF
-    cat >"$VM_WORK/seed/user-data" <<EOF
+    cat >"$VM_WORK/user-data" <<EOF
 #cloud-config
 preserve_hostname: true
 users:
@@ -110,30 +116,16 @@ packages: [$VM_PACKAGES]
 runcmd:
   - [systemctl, start, qemu-guest-agent]
 EOF
-    genisoimage -quiet -output "$VM_WORK/seed.iso" -volid cidata -joliet -rock \
-        "$VM_WORK/seed/user-data" "$VM_WORK/seed/meta-data"
+    vm_harness seed
 }
 
 # Boot in the background, with no capture: provisioning moves hundreds of MB
 # (packages, the source tree) that no scenario needs, and a capture of it once
 # grew to 9 GB. Capture only around a scenario, with vm_capture_start/stop.
 vm_boot() {
-    VM_NETDEV=n0
-    VM_BOOTS=$((${VM_BOOTS:-0} + 1)) # one console log per boot of this run
-    rm -f "${VM_WORK:?}/qemu.pid" "${VM_WORK:?}/monitor.sock" "${VM_WORK:?}/agent.sock"
-    qemu-system-x86_64 \
-        -machine pc,accel=kvm -cpu host -m "$VM_MEM" -smp "$VM_CPUS" \
-        -global PIIX4_PM.disable_s3=0 \
-        -drive file="$VM_WORK/disk.qcow2",if=virtio \
-        -drive file="$VM_WORK/seed.iso",if=virtio,format=raw,readonly=on \
-        -netdev user,id=n0,hostfwd=tcp:127.0.0.1:"$VM_SSH_PORT"-:22 \
-        -device virtio-net-pci,netdev=n0,id=nic0 \
-        -display none -serial file:"$VM_WORK/console-$VM_BOOTS.log" \
-        -device virtio-serial \
-        -chardev socket,path="$VM_WORK/agent.sock",server=on,wait=off,id=qga \
-        -device virtserialport,chardev=qga,name=org.qemu.guest_agent.0 \
-        -monitor unix:"$VM_WORK/monitor.sock",server,nowait \
-        -daemonize -pidfile "$VM_WORK/qemu.pid"
+    vm_harness start --memory "$VM_MEM" --cpus "$VM_CPUS" \
+        --netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$VM_SSH_PORT-:22" \
+        --device virtio-net-pci,netdev=n0,id=nic0
     vm_log "booted"
 }
 
@@ -145,20 +137,7 @@ vm_ssh() {
 }
 
 # Control remains available when an injected fault deliberately blocks SSH.
-# Reuse the bounded QGA implementation already used by the VPN qualification.
-vm_guest() {
-    local module_dir
-    module_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../vpn" && pwd)
-    python3 - "$module_dir" "$VM_WORK/agent.sock" "$1" <<'PY'
-import sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from qemu import Agent
-code, output = Agent(Path(sys.argv[2])).run(sys.argv[3], timeout=30, check=False)
-print(output, end='')
-raise SystemExit(code)
-PY
-}
+vm_guest() { vm_harness execute "$1"; }
 
 # Wait until the guest answers over SSH and cloud-init has finished.
 vm_wait_ready() {
@@ -209,80 +188,37 @@ vm_wait_ready() {
     vm_log "guest ready"
 }
 
-# Send a command to the QEMU monitor (e.g. system_wakeup, system_powerdown, quit).
-vm_monitor() {
-    python3 - "$VM_WORK/monitor.sock" "$1" <<'PY'
-import socket, sys, time
-s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.2); s.recv(4096)
-s.sendall(sys.argv[2].encode() + b"\n"); time.sleep(0.5)
-print(s.recv(4096).decode(errors="replace"))
-PY
-}
+# One human monitor command (e.g. system_wakeup, system_powerdown, quit).
+vm_monitor() { vm_harness monitor "$1"; }
 
 # Record the guest's traffic into $VM_WORK/<name>.pcap from now until
 # vm_capture_stop. Headers only (maxlen): enough to say where a packet went and
 # on what port. Continuous fault evidence explicitly requests complete frames.
 vm_capture_start() {
-    vm_monitor "object_add filter-dump,id=cap,netdev=${VM_NETDEV:-n0},file=$VM_WORK/$1.pcap,maxlen=${VM_CAPTURE_MAXLEN:-128}" >/dev/null
+    vm_harness start-capture "$1" --maxlen "${VM_CAPTURE_MAXLEN:-128}"
     vm_log "capturing to $1.pcap"
 }
 
 vm_capture_stop() {
-    vm_monitor "object_del cap" >/dev/null
+    vm_harness stop-capture
     vm_log "capture stopped"
 }
 
-# Move the guest to a different network, as a laptop does between two places:
-# unplug the NIC, and plug a new one into a user network on subnet $1 (e.g.
-# 192.168.77.0/24). The guest sees a new link and must acquire a new lease.
-# A capture is attached to one network. Without $2, stop it first. With $2,
-# the running capture is handed over: it is stopped once the old NIC is gone
-# and capture $2 starts on the new network before its NIC exists, so nothing
-# the guest sends falls between the two files.
+# Move the guest to a user network on subnet $1 (e.g. 192.168.77.0/24) by
+# replugging its NIC. Without $2, stop the capture first; with $2, the capture
+# is handed over to $2.pcap with no gap (see Machine.swap_network).
 vm_swap_network() {
-    local next="n$((${VM_NETDEV#n} + 1))"
-    local deadline=$((SECONDS + 30))
-    vm_monitor "device_del nic0" >/dev/null
-    # The unplug is asynchronous: the guest has to release the device. Until
-    # QEMU no longer lists it, the old network can still carry traffic.
-    # A reply without the netdev listing proves nothing, so it is asked again.
-    local listing
-    while :; do
-        listing="$(vm_monitor "info network")"
-        if grep -q "type=user" <<<"$listing" && ! grep -q "nic0: index=" <<<"$listing"; then
-            break
-        fi
-        [ "$SECONDS" -lt "$deadline" ] || { vm_log "nic0 still present 30 s after device_del"; return 1; }
-        sleep 1
-    done
-    [ -z "${2:-}" ] || vm_capture_stop
-    vm_monitor "netdev_del ${VM_NETDEV:-n0}" >/dev/null
-    vm_monitor "netdev_add user,id=$next,net=$1,hostfwd=tcp:127.0.0.1:$VM_SSH_PORT-:22" >/dev/null
-    [ -z "${2:-}" ] || VM_NETDEV="$next" vm_capture_start "$2"
-    vm_monitor "device_add virtio-net-pci,netdev=$next,id=nic0" >/dev/null
-    VM_NETDEV="$next"
-    vm_log "guest moved to $1 ($next)"
+    vm_harness swap-network "$1" --hostfwd "tcp:127.0.0.1:$VM_SSH_PORT-:22" \
+        ${2:+--capture "$2"} --maxlen "${VM_CAPTURE_MAXLEN:-128}"
+    vm_log "guest moved to $1"
 }
 
 # Block until the QEMU process has exited (guest poweroff, or `quit`).
 vm_wait_exit() {
-    local pid deadline=$((SECONDS + ${1:-120}))
-    pid="$(cat "$VM_WORK/qemu.pid" 2>/dev/null || true)"
-    [ -n "$pid" ] || return 0
-    while kill -0 "$pid" 2>/dev/null; do
-        [ "$SECONDS" -lt "$deadline" ] || { vm_log "QEMU still running after ${1:-120}s"; return 1; }
-        sleep 1
-    done
+    vm_harness wait-for-shutdown --timeout "${1:-120}" || { vm_log "QEMU still running after ${1:-120}s"; return 1; }
 }
 
-vm_kill() {
-    local pid
-    pid="$(cat "$VM_WORK/qemu.pid" 2>/dev/null || true)"
-    if [ -n "$pid" ]; then
-        kill "$pid" 2>/dev/null || true
-    fi
-    vm_wait_exit 30 || true
-}
+vm_kill() { vm_harness release || true; }
 
 # Copy the working tree into the guest and install TTP the way the integration
 # containers do: a venv with the package installed from source.

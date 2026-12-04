@@ -17,7 +17,8 @@ on:
     paths:
       - "scripts/vm/lifecycle/**"
       - "scripts/vm/automap/**"
-      - "scripts/vm/vpn/qemu.py"
+      - "scripts/vm/harness.py"
+      - "tests/test_vm_harness.py"
       - ".github/workflows/lifecycle.yml"
       - "ttp/firewall/**"
       - "ttp/commands/**"

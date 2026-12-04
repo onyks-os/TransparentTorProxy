@@ -41,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The VM tests have one QEMU harness, `scripts/vm/harness.py` (#222). It
+  merges the bash harness of the lifecycle, chaos, heal, automap, startup
+  and integration VMs with the VPN qualification's Python one. Boot,
+  QMP, guest-agent commands, `filter-dump` capture, the gap-free network
+  move and shutdown now exist once. `vm.sh` calls it and keeps the images,
+  cloud-init, SSH and the TTP install; the lifecycle VM's monitor is QMP
+  instead of HMP. Method names follow the NixOS test driver's `Machine`,
+  so the module can move to NSE as `nse[vm]` unchanged
+  (onyks-os/NetworkSandboxEngine#56).
 - The VM tests ask `cloud-init status` again, up to three times, when it
   reports "Failed due to systemd unit failure" with exit code 1. While
   cloud-init still runs, cloud-init 25.x reads its units' state from systemd
