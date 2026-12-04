@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The networkd DNSSEC test snapshots the link's state file only once networkd
+  reports `ADMIN_STATE=configured`. It used to snapshot at the first
+  `DNSSEC=yes`, while networkd could still rewrite `configuring` to
+  `configured`, and blamed TTP for networkd's own write (#231).
 - The onion automap VM job (E01) reaches its new onion service once per mapped
   address, as the probes' unprivileged identity, before any judged phase. The
   first connection to a new service fetches its descriptor and builds

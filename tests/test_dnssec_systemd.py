@@ -171,7 +171,9 @@ def test_real_networkd_explicit_policy_is_preserved(resolved_service):
     process = subprocess.Popen(["/usr/lib/systemd/systemd-networkd"], stdout=log, stderr=log)
     processes.append(process)
     state = dns_policy.NETWORKD_LINKS / str(index)
-    _wait_for(lambda: "DNSSEC=yes" in state.read_text(), process)
+    # Snapshot only a settled link: networkd rewrites the file when ADMIN_STATE
+    # moves from "configuring" to "configured", which is not TTP's doing (#231).
+    _wait_for(lambda: {"DNSSEC=yes", "ADMIN_STATE=configured"} <= set(state.read_text().splitlines()), process)
     saved = state.read_bytes()
     with pytest.raises(DNSSECConflictError):
         dns_policy.check_dnssec_policy()
