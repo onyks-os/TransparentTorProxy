@@ -17,6 +17,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from ttp.session_report import UNASSESSED_HEALTH
+
 
 @dataclass(frozen=True)
 class MonitorEvent:
@@ -181,7 +183,10 @@ def render_monitor(view: MonitorView) -> Group:
         report = view.report
         session_id = str(report.get("session_id") or "unknown")
         current.add_row("Session", _text(f"{report.get('phase', 'unknown')} · {session_id[:12]}"))
-        current.add_row("Health assessment", _text(report.get("health", "unknown")))
+        health = report.get("health", "unknown")
+        current.add_row(
+            "Health assessment", _text(f"{health} · {UNASSESSED_HEALTH}" if health == "unknown" else health)
+        )
         if "apparmor" in report:
             confinement = report["apparmor"]
             current.add_row(
