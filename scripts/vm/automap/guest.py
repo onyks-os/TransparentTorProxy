@@ -135,6 +135,32 @@ class Experiment:
         )
         self.marker(tag + "-after")
 
+    def warm_up(self, addresses, attempts=6):
+        """Reach the onion once per address, as the probes' identity, before any judged phase.
+
+        The service is new: the first connection fetches its descriptor and
+        builds intro and rendezvous circuits on the public Tor network, which
+        can outlast a probe's budget. That is the Tor network's readiness, not
+        TTP's routing; every judged probe must still reach the service.
+        """
+        for address in addresses:
+            for attempt in range(1, attempts + 1):
+                result = subprocess.run(
+                    [sys.executable, "-c", PROBE, "tcp", address, f"E01:{self.run}:warm-up", "45"],
+                    user=65534,
+                    group=65534,
+                    extra_groups=[],
+                    capture_output=True,
+                    text=True,
+                    timeout=50,
+                )
+                reached = not result.returncode and json.loads(result.stdout).get("nonce_ok") is True
+                self.emit("warm-up", address=address, attempt=attempt, reached=reached)
+                if reached:
+                    break
+            else:
+                raise RuntimeError(f"Tor network not ready: {address} unreachable after {attempts} warm-up attempts")
+
     def load(self, rules):
         self.command(["nft", "-f", "-"], input="delete table inet ttp\n" + rules)
 
@@ -164,6 +190,7 @@ class Experiment:
                     raise RuntimeError("Automap did not reuse its mapping")
                 addresses.append(address)
                 self.emit("mapping", profile=profile, onion=onion, qtype=qtype, address=address, reused=reused)
+            self.warm_up(addresses)
             rules = self.command(["nft", "list", "table", "inet", "ttp"])
             for phase in ("control-pre", "protected", "mutant", "control-post"):
                 if phase == "mutant" and profile != "lan":

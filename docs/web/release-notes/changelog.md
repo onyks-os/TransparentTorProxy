@@ -46,6 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transaction returns, and no attempt may reach the wire until start has
   finished. The NSE helpers of `run.sh` moved to `scripts/vm/lifecycle/nse.sh`
   so both scripts use them.
+- The onion automap VM job (E01) reaches its new onion service once per mapped
+  address, as the probes' unprivileged identity, before any judged phase. The
+  first connection to a new service fetches its descriptor and builds
+  rendezvous circuits on the public Tor network, which often outlasted the
+  45-second budget of the first protected probe: about 13 of 32 runs from
+  2026-11-27 to 2026-12-03 failed that way with no packet out. The criterion
+  is unchanged: every protected probe must still reach the service. A service
+  still unreachable after six attempts stops the run as "Tor network not
+  ready", without a verdict.
 - The chaos sweep injects the watchdog's own failures (F02 of the
   leak-testing plan). `sigkill_watchdog` kills it behind systemd's back and
   requires a new process from `Restart=on-failure`; `sigstop_watchdog` freezes
@@ -59,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   restored, and the audits after it see whether the repair reopened anything).
   The sweep's default time budget rises from 420 to 780 seconds
   for the five extra faults.
+- The zero-leak suite refuses a trace in which another packet reused a
+  canary's trace id (NSE 2.9.0's `TraceReadiness.shared`). That packet's
+  events were dropped with the canary's, so the absence of a match read
+  afterwards was not evidence.
 - The `nse` extra requires `network-sandbox-engine>=2.9.0`. In 2.9.0 a
   stimulus's verdict can no longer be taken from another packet that reused its
   kernel trace id. The VM observers use what NSE 2.8.0 added for observers
