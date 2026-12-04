@@ -36,6 +36,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- L01 of the leak-testing plan: `ttp start` is interrupted with SIGTERM right
+  after each of its phases returns, in a Debian VM. A wrapper,
+  `scripts/vm/lifecycle/start_checkpoint.py`, wraps the phase's function in
+  its module and changes nothing in TTP. The phases are Tor, rules, DNS,
+  session record, watchdog and verification. Each run must exit 1, leave no
+  table, overlay, Tor or session, and a QEMU capture must show the host back
+  in cleartext. A further run starts NSE's streams the moment the rules
+  transaction returns, and no attempt may reach the wire until start has
+  finished. The NSE helpers of `run.sh` moved to `scripts/vm/lifecycle/nse.sh`
+  so both scripts use them.
 - The chaos sweep injects the watchdog's own failures (F02 of the
   leak-testing plan). `sigkill_watchdog` kills it behind systemd's back and
   requires a new process from `Restart=on-failure`; `sigstop_watchdog` freezes
