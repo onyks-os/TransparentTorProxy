@@ -148,8 +148,25 @@ vm_wait_ready() {
     done
     # As root: on Fedora `cloud-init status` cannot read its own state as an
     # ordinary user and `--wait` then waits forever. Bounded all the same.
-    local status_code=0
-    vm_ssh 'sudo timeout 900 cloud-init status --wait --long' >"$VM_WORK/cloud-init.txt" 2>&1 || status_code=$?
+    local status_code=0 attempt last="$VM_WORK/cloud-init.last"
+    vm_ssh 'sudo timeout 900 cloud-init status --wait --long' >"$last" 2>&1 || status_code=$?
+    cat "$last" >"$VM_WORK/cloud-init.txt"
+    # While cloud-init still reports itself running, `status` also asks systemd
+    # about its units and calls any reply other than enabled/static, or failed,
+    # a "systemd unit failure" (cloudinit/cmd/status.py, systemd_failed). A
+    # daemon-reload from a package installed in the final stage can produce
+    # such a reply for a moment. Ask again: once cloud-init has finished, its own
+    # result decides. A unit that really failed keeps failing.
+    for attempt in 1 2 3; do
+        if [ "$status_code" != 1 ] || ! grep -q "Failed due to systemd unit failure" "$last"; then
+            break
+        fi
+        vm_log "cloud-init reported a systemd unit failure while running; asking again ($attempt/3)"
+        sleep 5
+        status_code=0
+        vm_ssh 'sudo timeout 900 cloud-init status --wait --long' >"$last" 2>&1 || status_code=$?
+        cat "$last" >>"$VM_WORK/cloud-init.txt"
+    done
     # cloud-init uses code 2 for recoverable warnings too. Only the known
     # hostname warning is harmless; verify completion and empty fatal errors.
     if [ "$status_code" = 2 ]; then
@@ -161,7 +178,9 @@ vm_wait_ready() {
         fi
     fi
     if [ "$status_code" != 0 ]; then
-        vm_ssh 'sudo journalctl -u cloud-final --no-pager -n 100; sudo tail -100 /var/log/cloud-init-output.log' \
+        vm_ssh 'sudo systemctl --failed --no-pager; sudo systemctl show --property=Id,ActiveState,SubState,UnitFileState \
+            cloud-final cloud-config cloud-init-network cloud-init-local cloud-init-main
+            sudo journalctl -u cloud-final --no-pager -n 100; sudo tail -100 /var/log/cloud-init-output.log' \
             >>"$VM_WORK/cloud-init.txt" 2>&1 || true
         vm_log "guest provisioning failed; see cloud-init.txt"
         return 1
