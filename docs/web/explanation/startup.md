@@ -13,9 +13,15 @@ L01 of the [leak-testing plan](https://github.com/onyks-os/TransparentTorProxy/b
 measures against.
 
 **Status:** each failure and interruption outcome below has a unit test
-(`tests/test_cli_start.py`). Where the first barrier falls, and what crosses
-the wire before it, has not yet been measured from outside a VM. That is L01's
-external part, which waits for the continuous capture of slice 3.
+(`tests/test_cli_start.py`). The interruptions are also measured from outside a
+VM (`scripts/vm/lifecycle/startup.sh`, the *Startup interrupted at each phase*
+job of `.github/workflows/lifecycle.yml`). Start is interrupted with SIGTERM
+right after each phase's call returns (Tor, rules, DNS, session record,
+watchdog, verification). It must exit `1` and leave no table, overlay, Tor or
+session, and a QEMU capture must show the host back in cleartext. A separate
+run starts continuous traffic the moment the rules transaction returns, and
+no attempt may reach the wire from then until start has finished. Failures
+other than interruptions are covered only by the unit tests.
 
 ## The two halves
 

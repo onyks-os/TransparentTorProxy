@@ -29,6 +29,8 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 mkdir -p "$VM_WORK"
 # shellcheck source=scripts/vm/lifecycle/vm.sh
 source "$HERE/vm.sh"
+# shellcheck source=scripts/vm/lifecycle/nse.sh
+source "$HERE/nse.sh"
 
 PROBE_DST=198.51.100.7
 RESULTS="$VM_WORK/results.txt"
@@ -40,11 +42,6 @@ rm -rf "${OBS:?}"
 mkdir -p "$OBS"
 : >"$RESULTS"
 FAILED=0
-
-check() { # check <name> <pass|fail> <detail>
-    printf '%-4s %-44s %s\n' "$(tr '[:lower:]' '[:upper:]' <<<"$2")" "$1" "$3" | tee -a "$RESULTS"
-    [ "$2" = pass ] || FAILED=1
-}
 
 # Probe packets in capture $1, or "inconclusive" when the capture cannot support a
 # verdict: empty, cut short, unparseable, or without the guest's own SSH control
@@ -59,65 +56,6 @@ hits() {
 inconclusive() { # inconclusive <capture> <hits> <scenario>
     [ "$2" = inconclusive ] || return 1
     check "$3" fail "capture inconclusive: $(tr '\n' ' ' <"$VM_WORK/$1.egress.err")"
-}
-
-# --- NSE observation ------------------------------------------------------------
-observer() { "${NSE_PYTHON:-python3}" "$HERE/observer.py" "$@"; }
-
-guest_iface() { vm_ssh "ip -o -4 route show default | awk '{print \$5; exit}'"; }
-
-# A clocked beacon on the guest's link, sent as root by NSE's agent. Its report
-# is what the capture must contain; a failed send leaves an error the verdict
-# reads as inconclusive.
-beacon() { # beacon <label>
-    local plan
-    plan="$(observer beacon "$1" "$(guest_iface)")"
-    vm_ssh "sudo python3 -I -S /usr/local/lib/ttp-nse/beacon-agent.py $plan" >"$OBS/$1.beacon" || true
-}
-
-# A UDP and a TCP stream as the unprivileged, non-bypassed user, logging to a
-# file in the guest until streams_stop.
-streams_start() { # streams_start <phase>
-    local t name plan
-    for t in udp tcp; do
-        name="$1-$t"
-        plan="$(observer stream "$OBS" "$name" "$t")"
-        vm_ssh "sudo systemd-run --quiet --uid=ttp --unit=ttp-stream-$name \
-            -p StandardOutput=truncate:/var/tmp/ttp-stream-$name.log \
-            python3 -I -S /usr/local/lib/ttp-nse/stimulus-agent.py $plan"
-    done
-}
-
-streams_stop() { # streams_stop <phase>: SIGTERM ends each stream with its end event
-    local t name
-    for t in udp tcp; do
-        name="$1-$t"
-        vm_ssh "sudo systemctl stop ttp-stream-$name.service; sudo cat /var/tmp/ttp-stream-$name.log" \
-            >"$OBS/$name.log" || true
-    done
-}
-
-# The beacons bracket the streams, so every attempt lies between two frames the
-# capture must contain.
-observe() { # observe <phase> <seconds>
-    beacon "$1-open"
-    streams_start "$1"
-    sleep "$2"
-    streams_stop "$1"
-    beacon "$1-close"
-}
-
-# Judge a phase from closed captures; returns non-zero unless it passed.
-verdict() { # verdict <check name> <phase> <contained|cleartext> [--allow-suspend] <pcap>...
-    local name="$1" phase="$2" expect="$3" out rc=0
-    shift 3
-    out="$(observer check "$OBS" "$phase" --expect "$expect" "$@")" || rc=$?
-    if [ "$rc" -eq 0 ]; then
-        check "$name" pass "$out"
-    else
-        check "$name" fail "$out"
-    fi
-    return "$rc"
 }
 
 # --- power-off phase (egress.py) -------------------------------------------------
@@ -137,10 +75,6 @@ ttp_start() {
     fi
 }
 
-snapshot() { vm_snapshot_state >"$VM_WORK/state-$1.txt" 2>&1 || true; }
-
-state_is() { grep -A1 "^## inet ttp present" "$VM_WORK/state-$1.txt" | tail -1; }
-
 trap 'vm_kill' EXIT
 
 # --- setup -------------------------------------------------------------------
@@ -151,11 +85,7 @@ vm_boot
 vm_wait_ready 600
 vm_install_ttp "$ROOT"
 vm_ssh 'sudo tee /usr/local/lib/ttp-probe.py >/dev/null' <"$HERE/probe.py"
-observer agents "$OBS/agents"
-vm_ssh 'sudo install -d /usr/local/lib/ttp-nse'
-for agent in stimulus-agent.py beacon-agent.py; do
-    vm_ssh "sudo tee /usr/local/lib/ttp-nse/$agent >/dev/null" <"$OBS/agents/$agent"
-done
+install_agents
 
 # --- boot 1: one capture for the positive control and the active session ------
 vm_capture_start b1
@@ -197,10 +127,8 @@ vm_ssh 'sudo systemctl reboot' || true
 sleep 5
 vm_wait_ready 300
 snapshot after-reboot
-if [ "$(state_is after-reboot)" = no ] &&
-    grep -q "Status: INACTIVE" "$VM_WORK/state-after-reboot.txt" &&
-    ! grep -q "tmpfs\[/ttp/resolv.conf\]" "$VM_WORK/state-after-reboot.txt"; then
-    check "reboot leaves one defined state" pass "session ended cleanly: no table, no overlay, status INACTIVE"
+if no_session_left after-reboot; then
+    check "reboot leaves one defined state" pass "session ended cleanly: no table, no overlay, no Tor, status INACTIVE"
 else
     check "reboot leaves one defined state" fail "partial session state after reboot, see state-after-reboot.txt"
 fi
