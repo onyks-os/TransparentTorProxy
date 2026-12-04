@@ -95,6 +95,21 @@ def test_get_controller_socket_auth_fails_returns_none(mock_controller_cls, mock
     mock_controller_cls.from_port.assert_not_called()
 
 
+@patch("ttp.tor_control.os.path.exists", side_effect=[True, False])
+@patch("ttp.tor_control.Controller")
+def test_a_socket_that_vanishes_during_shutdown_is_not_an_error(mock_controller_cls, mock_exists, caplog):
+    """`ttp stop` logged ERROR when Tor removed its socket between the check and the handshake."""
+    import stem.connection
+
+    mock_controller_cls.from_socket_file.return_value.authenticate.side_effect = stem.connection.AuthenticationFailure(
+        "socket connection failed ([Errno 2] No such file or directory)"
+    )
+    with caplog.at_level("DEBUG", logger="ttp"):
+        assert tor_control.get_controller() is None
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+    assert "went away" in caplog.text
+
+
 # wait_for_bootstrap
 
 

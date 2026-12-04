@@ -208,7 +208,11 @@ def get_controller():
         logger.debug("Tor control socket not reachable: %s", e)
         return None
     except stem.connection.AuthenticationFailure as e:
-        logger.error("Tor control socket authentication failed: %s", e)
+        if not os.path.exists(_TTP_CONTROL_SOCKET):
+            # Tor removed its socket between the check above and the handshake: it is exiting.
+            logger.debug("Tor control socket went away during authentication: %s", e)
+        else:
+            logger.error("Tor control socket authentication failed: %s", e)
         return None
     except stem.ControllerError as e:
         logger.warning("Tor controller error: %s", e)

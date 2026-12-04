@@ -63,6 +63,11 @@ def record_verification(lock: dict[str, Any], verification: Verification) -> Res
     return result
 
 
+#: Why "unknown" is the usual health: only an emergency is assessed, and a
+#: passive observation cannot verify routing (ADR 0013).
+UNASSESSED_HEALTH = "only an emergency is assessed; a passive observation cannot verify routing"
+
+
 def observe_session() -> dict[str, Any]:
     """Read-only: no network request, healing, teardown or intent rewriting."""
     lock = state.read_lock(strict=True)
