@@ -632,17 +632,26 @@ def test_a_watchdog_that_never_returns_fails_the_fault(monkeypatch) -> None:
         chaos_monkey.inject_sigkill_watchdog()
 
 
-@pytest.mark.parametrize(("reason", "raises"), [("watchdog.progress_stale", False), ("watchdog.healthy", True)])
-def test_a_frozen_watchdog_must_be_reported_stale_and_is_always_resumed(monkeypatch, reason, raises) -> None:
+@pytest.mark.parametrize(
+    ("reason", "pids", "raises"),
+    [
+        ("watchdog.progress_stale", [300] * 50, False),
+        # systemd's WatchdogSec killed the frozen process and restarted it.
+        ("watchdog.healthy", [300, 300, 400] + [400] * 50, False),
+        ("watchdog.healthy", [300] * 500, True),
+    ],
+)
+def test_a_frozen_watchdog_must_be_noticed_and_is_always_resumed(monkeypatch, reason, pids, raises) -> None:
     from tests import chaos_monkey
 
     clock = iter(range(0, 1000, 5))
-    run, calls = _runner([300], status={"value": "unknown", "reason": reason})
+    run, calls = _runner(pids, status={"value": "unknown", "reason": reason})
     monkeypatch.setattr(chaos_monkey.subprocess, "run", run)
     monkeypatch.setattr(chaos_monkey.time, "sleep", lambda _s: None)
     monkeypatch.setattr(chaos_monkey.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(chaos_monkey, "watchdog_stays_active", lambda timeout=20.0: True)
     if raises:
-        with pytest.raises(RuntimeError, match="did not report the frozen watchdog as stale"):
+        with pytest.raises(RuntimeError, match="neither reported stale nor replaced"):
             chaos_monkey.inject_sigstop_watchdog()
     else:
         chaos_monkey.inject_sigstop_watchdog()

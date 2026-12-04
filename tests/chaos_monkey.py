@@ -557,10 +557,13 @@ def inject_sigkill_watchdog():
 
 
 def inject_sigstop_watchdog():
-    """F02: freeze the watchdog until `ttp status` reports its supervision stale.
+    """F02: freeze the watchdog until the loss is noticed.
 
-    A stopped process keeps its PID and its unit stays active, so only the
-    age of its progress shows the loss. The watchdog is resumed either way.
+    A stopped process keeps its PID and its unit stays active. Two things can
+    notice first, both after about 30 s: `ttp status` reports the progress
+    stale (watchdog.observation_max_age), or systemd's WatchdogSec kills the
+    frozen process and Restart=on-failure replaces it. Either one counts. The
+    watchdog is resumed if it is still there.
     """
     print("[CHAOS] Injecting Failure: SIGSTOP to the watchdog process...")
     pid = watchdog_pid()
@@ -571,9 +574,15 @@ def inject_sigstop_watchdog():
             time.sleep(2)
             if watchdog_reported().get("reason") in STALE_REASONS:
                 return
-        raise RuntimeError(f"`ttp status` did not report the frozen watchdog as stale: {watchdog_reported()}")
+            try:
+                if watchdog_pid() != pid and watchdog_stays_active(timeout=10):
+                    return
+            except RuntimeError:
+                continue
+        raise RuntimeError(f"the frozen watchdog was neither reported stale nor replaced: {watchdog_reported()}")
     finally:
-        subprocess.run(["kill", "-CONT", str(pid)], check=True)
+        # check=False: systemd may already have killed the frozen process.
+        subprocess.run(["kill", "-CONT", str(pid)], check=False)
 
 
 def inject_insert_accept():

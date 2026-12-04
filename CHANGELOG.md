@@ -27,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The chaos sweep injects the watchdog's own failures (F02 of the
   leak-testing plan). `sigkill_watchdog` kills it behind systemd's back and
   requires a new process from `Restart=on-failure`; `sigstop_watchdog` freezes
-  it until `ttp status --json` reports its supervision stale, then resumes it.
+  it until `ttp status --json` reports its supervision stale or systemd's
+  `WatchdogSec` replaces the frozen process, then resumes it if it is still there.
   Neither touches the rules, so the continuous observer allows no egress in
   either window. The sweep's default time budget rises from 420 to 600 seconds
   for the two extra faults.

@@ -341,7 +341,7 @@ not have. There the positive control is the audited user's own audit before each
 before rather than at that moment. Ten faults, including an `accept` inserted into
 `filter_out` and its last rule deleted - changes that keep every chain name - and
 the watchdog killed behind systemd's back or frozen until `ttp status` reports it
-stale, with no egress allowed while it is down.
+stale or systemd's `WatchdogSec` replaces it, with no egress allowed while it is down.
 
 **Every audit is TCP and UDP.** TTP's `nat output` sends TCP to Tor whatever
 `filter_out` does, so a fault that only opens `filter_out` lets UDP out while a TCP audit
