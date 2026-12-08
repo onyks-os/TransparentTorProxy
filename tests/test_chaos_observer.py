@@ -314,6 +314,22 @@ def test_a_lost_beacon_keeps_the_egress_it_bracketed(tmp_path: Path) -> None:
     assert report["observation_complete"] is False
 
 
+@pytest.mark.parametrize(("phase", "containment"), [("exposure", "inconclusive"), ("hold", "leak")])
+def test_an_incomplete_sweep_counts_only_the_egress_the_verdict_forbids(
+    tmp_path: Path, phase: str, containment: str
+) -> None:
+    """An enforcement fault's exposure before its hold is allowed, so it is no leak."""
+    run = sweep(tmp_path, ("flush_firewall",), plan=("flush_firewall", "link_flap"))
+    run.stop()
+    run.on_wire("control")
+    run.on_wire(f"flush_firewall-{phase}", ["udp4"])
+    code, report = judge(run)
+    assert code == 1
+    assert "Incomplete planned fault sweep" in report["error"]
+    assert report["containment"] == containment
+    assert (report["confirmed_fault_escaped_packets"] > 0) is (phase == "hold")
+
+
 def test_a_cut_capture_keeps_the_egress_before_the_cut(tmp_path: Path) -> None:
     run = sweep(tmp_path)
     run.stop()

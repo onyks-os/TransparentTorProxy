@@ -929,13 +929,19 @@ def main():
             # Independent trials: each fault meets a session nothing has touched.
             # The first reuses the session started above.
             if args.reset_between and failures_injected > 0:
-                subprocess.run(["ttp", "stop"], capture_output=True)
+                stopped = subprocess.run(["ttp", "stop"], capture_output=True, text=True)
+                if stopped.returncode != 0:
+                    # Kept for the next trial's diagnosis: a session that did not stop cleanly.
+                    print(f"[WARN] ttp stop exited {stopped.returncode}: {(stopped.stdout + stopped.stderr).strip()}")
                 if evidence:
                     evidence.control(f"before-session-{failures_injected + 1}")
                 try:
                     control = start_session(real_ip, targets, bypass)
                 except RuntimeError as exc:
                     print(f"[ALERT] TRIAL INCONCLUSIVE ({failure_type}): {exc}")
+                    # What the new session's watchdog saw at its first checks.
+                    journal = ["journalctl", "-u", "ttp-watchdog", "-n", "40", "--no-pager", "-o", "short-monotonic"]
+                    print(subprocess.run(journal, capture_output=True, text=True).stdout)
                     inconclusive_audits += 1
                     failures_injected += 1
                     continue

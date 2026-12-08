@@ -36,6 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The chaos observer no longer calls an incomplete sweep a leak because of
+  traffic an enforcement fault (`insert_accept`, `delete_last_filter_rule`,
+  `flush_firewall`, `destroy_firewall`) let out before its hold. The full
+  verdict already allows that exposure. Egress during the hold, or during any
+  other fault, still makes the report a leak. The chaos sweep also prints
+  `ttp stop`'s output when it fails between trials, and the watchdog's
+  journal when a trial's session cannot start.
 - The VM tests have one QEMU harness, `scripts/vm/harness.py` (#222). It
   merges the bash harness of the lifecycle, chaos, heal, automap, startup
   and integration VMs with the VPN qualification's Python one. Boot,

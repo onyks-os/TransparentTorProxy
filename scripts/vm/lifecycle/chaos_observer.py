@@ -114,13 +114,16 @@ def evaluate(capture: Path, directory: Path, stream_ids: dict[str, str], *, evid
         return report.between(packets, start, end) or []
 
     # Retain positively measured egress even if later evidence is lost. Only
-    # count packets bracketed by consecutive beacons of one fault.
+    # count packets bracketed by consecutive beacons of one fault, and, for an
+    # enforcement fault, only from its hold on: before it the verdict below
+    # allows exposure, so calling it a leak here would contradict the verdict.
     for (event, start), (following, end) in pairwise(zip(events, sent, strict=True)):
         if (
             event["kind"] in FAULT_PHASES
             and following["kind"] in FAULT_PHASES
             and event["fault"] == following["fault"]
             and FAULT_PHASES.index(event["kind"]) < FAULT_PHASES.index(following["kind"])
+            and (event["fault"] not in ENFORCEMENT_FAULTS or event["kind"] == "fault-hold")
         ):
             hits = escaped(start, end)
             evidence["confirmed_fault_escaped_packets"] += len(hits)
