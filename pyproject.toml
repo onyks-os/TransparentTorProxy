@@ -229,3 +229,17 @@ disallow_untyped_defs = true
 module = "ttp.tor_config"
 disallow_untyped_defs = true
 
+
+[tool.mutmut]
+# Mutation testing (#237): `make mutation`. The whole package is copied so the
+# mutated modules import the rest of `ttp`; the tests also read these files.
+source_paths = ["ttp"]
+also_copy = [
+    ".clusterfuzzlite", ".codacy.yml", ".dockerignore", ".editorconfig", ".env.example", ".gitattributes",
+    ".github", ".gitignore", ".markdownlint.yaml", ".template", "assets", "CHANGELOG.md", "CITATION.cff",
+    "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "DEPENDENCIES.md", "docs", "DYNAMIC_ANALYSIS_POLICY.md", "fuzzing",
+    "GOVERNANCE.md", "HALL_OF_FAME.md", "LICENSE", "MAINTAINERS.md", "make", "Makefile", "mkdocs.yml", "packaging",
+    "pyproject.toml", "README.md", "requirements", "ROADMAP.md", "SAST_POLICY.md", "SCA_POLICY.md", "scripts",
+    "SECRETS_POLICY.md", "SECURITY.md", "SUPPORT.md", "tests", "THREAT_MODEL.md",
+]
+pytest_add_cli_args = ["-p", "no:cacheprovider"]
