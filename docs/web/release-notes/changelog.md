@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Mutation testing of the critical modules with mutmut 3: `make mutation`,
+  configured under `[tool.mutmut]`. Mutants go to the git-ignored `mutants/`,
+  which `make clean` removes. A first run killed 62.6 % of the mutants with
+  the unit suite (#237); it is not in CI yet.
 - The chaos observer no longer calls an incomplete sweep a leak because of
   traffic an enforcement fault (`insert_accept`, `delete_last_filter_rule`,
   `flush_firewall`, `destroy_firewall`) let out before its hold. The full

@@ -52,7 +52,7 @@ lang-build:
 	@$(PYTHON) -m build --outdir $(DIST_DIR)
 
 lang-clean:
-	@rm -rf .pytest_cache .ruff_cache .mypy_cache .hypothesis *.egg-info htmlcov .coverage
+	@rm -rf .pytest_cache .ruff_cache .mypy_cache .hypothesis *.egg-info htmlcov .coverage mutants
 	@find . -type d -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
 
 ##@ Python extras
@@ -65,6 +65,16 @@ COV_FAIL_UNDER ?= 90
 coverage: ## Run the test suite with a coverage report and enforce the floor
 	@$(PYTHON) -m pytest $(TEST_DIRS) --cov=$(PROJECT_PKG) --cov-report=term-missing \
 		--cov-report=html --cov-report=xml --cov-fail-under=$(COV_FAIL_UNDER)
+
+# The critical modules of the quality plan (#236, #237). Needs mutmut 3
+# (`pip install mutmut`); mutants go to the git-ignored mutants/.
+MUTATE ?= ttp.firewall.builder* ttp.firewall.redirected* ttp.firewall.emergency* ttp.firewall.runner* \
+	ttp.firewall.verification* ttp.watchdog.integrity* ttp.watchdog.service* ttp.watchdog.supervisor* \
+	ttp.runtime_records* ttp.vpn_guard* ttp.tor_config* ttp.dns.* ttp.dns_policy* ttp.notifications*
+
+mutation: ## Mutation-test the critical modules and list the survivors (needs mutmut 3)
+	@$(PYTHON) -m mutmut run $(foreach m,$(MUTATE),"$(m)")
+	@$(PYTHON) -m mutmut results
 
 # Manual escape hatches only. Publication is normally performed by
 # .github/workflows/release.yml on a tag push, which uploads the exact wheel and

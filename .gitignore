@@ -285,3 +285,4 @@ env/
 # untracked and - until now - not ignored, which put one `git add -A` between the
 # repository and an unrecoverable mistake.
 scripts/vms/
+mutants/
