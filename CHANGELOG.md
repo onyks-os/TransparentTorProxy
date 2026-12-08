@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- `scripts/ci_health.py` prints, for each workflow, the failure rate, the
+  reruns and the median duration of its last 50 completed runs on `main`,
+  from `gh run list` (#238).
 - The chaos observer no longer calls an incomplete sweep a leak because of
   traffic an enforcement fault (`insert_accept`, `delete_last_filter_rule`,
   `flush_firewall`, `destroy_firewall`) let out before its hold. The full
