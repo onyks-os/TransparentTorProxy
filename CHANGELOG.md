@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Mutation testing of the critical modules with mutmut 3: `make mutation`,
+  configured under `[tool.mutmut]`. Mutants go to the git-ignored `mutants/`,
+  which `make clean` removes. A first run killed 62.6 % of the mutants with
+  the unit suite (#237); it is not in CI yet.
 - The VM tests have one QEMU harness, `scripts/vm/harness.py` (#222). It
   merges the bash harness of the lifecycle, chaos, heal, automap, startup
   and integration VMs with the VPN qualification's Python one. Boot,
