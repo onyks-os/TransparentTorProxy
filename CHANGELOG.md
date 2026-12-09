@@ -52,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Three session boundaries are checked in a real session, in the integration
+  container (#267, #271, #272): `nobody` can neither write, create nor replace
+  anything under `/run/ttp`, nor shut Tor down through its control socket;
+  and after start and stop no new file exists outside `/run` except Tor's
+  guard cache and `/var/lib/ttp`.
 - CTL-1, atomic nftables loading, is verified with the real kernel (#268): in a
   network namespace, a replacement table whose last rules the kernel rejects
   (a jump loop) leaves the previous table unchanged and still containing DNS,

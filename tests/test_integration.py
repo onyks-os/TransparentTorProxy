@@ -8,12 +8,17 @@ verify real Tor routing via the Tor Project's check API.
 They are designed to be run inside the Docker-based testing environment.
 """
 
+import contextlib
 import json
 import os
+import pwd
+import shutil
+import socket
 import subprocess
 import sys
 import time
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -314,3 +319,148 @@ def test_split_tunneling_flow():
         subprocess.run(["ttp", "stop"], capture_output=True)
         # Clean up user
         subprocess.run(["userdel", "-r", bypass_user], capture_output=True)
+
+
+# --- Session boundaries, checked in a real session (#267, #271, #272) ---------
+
+#: Persistent paths TTP documents (docs/security-assessment.md, ttp/state.py):
+#: Tor's guard cache and TTP's one-time UX and SELinux stamp. Everything else a
+#: session writes must live under /run.
+DOCUMENTED_PERSISTENT = ("/var/lib/tor/ttp", "/var/lib/ttp")
+
+#: Not written by TTP: the kernel's and systemd's own state, logs, temporary
+#: space, and this test run's workspace and interpreter caches.
+NOT_TTP = ("/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp", "/var/log", "/var/cache", "/var/lib/systemd")
+WORKSPACE = (str(project_root), "/venv", "/root/.cache")
+
+
+def _start_session() -> None:
+    res = subprocess.run(["ttp", "start", "--bootstrap-timeout", "300"], capture_output=True, text=True)
+    if res.returncode != 0:
+        pytest.fail(f"ttp start failed ({res.returncode})\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+
+
+def _as_nobody(code: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run *code* in an isolated interpreter as `nobody`, with no supplementary groups."""
+    nobody = pwd.getpwnam("nobody")
+    return subprocess.run(
+        [sys.executable, "-I", "-c", code, *args],
+        user=nobody.pw_uid,
+        group=nobody.pw_gid,
+        extra_groups=[],
+        cwd="/",
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+@pytest.mark.integration
+def test_a_session_leaves_nothing_outside_run_but_its_documented_caches() -> None:
+    """CTL-11: after start and stop, no file outside /run is new, except the documented caches."""
+    assert shutil.which("tor"), "the image must ship Tor, or its installation would read as residue"
+    marker = Path("/var/tmp/ttp-ctl11.marker")
+    marker.touch()
+    since = marker.stat().st_mtime
+    time.sleep(1.1)  # coarse filesystem timestamps
+
+    _start_session()
+    res = subprocess.run(["ttp", "stop"], capture_output=True, text=True)
+    assert res.returncode == 0, f"ttp stop failed: {res.stderr}\n{res.stdout}"
+
+    skip = (*NOT_TTP, *WORKSPACE, *DOCUMENTED_PERSISTENT)
+    root_device = os.stat("/").st_dev
+    new = []
+    for top, dirs, files in os.walk("/"):
+        dirs[:] = [
+            d
+            for d in dirs
+            if not os.path.join(top, d).startswith(skip) and os.lstat(os.path.join(top, d)).st_dev == root_device
+        ]
+        for name in files:
+            path = os.path.join(top, name)
+            with contextlib.suppress(OSError):
+                if os.lstat(path).st_mtime > since:
+                    new.append(path)
+    assert not new, f"a session left files outside /run and its documented caches: {sorted(new)[:50]}"
+
+
+@pytest.fixture(scope="module")
+def live_session() -> Iterator[None]:
+    """One real session for the access-boundary tests; stopped at the end of the module."""
+    _start_session()
+    yield
+    subprocess.run(["ttp", "stop"], capture_output=True)
+
+
+CONTROL_ATTACK = """
+import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(10)
+try:
+    s.connect(sys.argv[1])
+except PermissionError as exc:
+    print(f"refused: {exc}")
+    sys.exit(0)
+s.sendall(b"AUTHENTICATE\\r\\nSIGNAL SHUTDOWN\\r\\n")
+reply = b""
+try:
+    while chunk := s.recv(4096):
+        reply += chunk
+except OSError:
+    pass
+print(reply.decode(errors="replace"))
+"""
+
+
+@pytest.mark.integration
+def test_another_user_cannot_shut_tor_down_through_the_control_socket(live_session: None) -> None:
+    """CTL-12: a non-root user can neither reach nor drive the session's control socket."""
+    sock = "/run/tor/ttp/control.sock"
+    # Positive control: the socket is the live one, and it answers root.
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(10)
+        s.connect(sock)
+        s.sendall(b"PROTOCOLINFO 1\r\n")
+        assert s.recv(4096).startswith(b"250"), "the control socket did not answer root"
+
+    attack = _as_nobody(CONTROL_ATTACK, sock)
+    assert attack.returncode == 0, f"the attack could not run: {attack.stderr}"
+    assert "250 OK" not in attack.stdout, f"nobody authenticated to Tor's control socket: {attack.stdout!r}"
+    time.sleep(2)
+    active = subprocess.run([resolve("systemctl"), "is-active", "ttp-tor"], capture_output=True, text=True)
+    assert active.stdout.strip() == "active", f"Tor is not running after the attack: {attack.stdout!r}"
+
+
+RECORD_ATTACK = """
+import json, os, sys
+outcome = []
+for path, kind in json.loads(sys.argv[1]):
+    try:
+        if kind == "dir":
+            os.close(os.open(os.path.join(path, ".nobody"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        else:
+            os.close(os.open(path, os.O_WRONLY | os.O_APPEND))
+        outcome.append([path, "WRITABLE"])
+    except OSError as exc:
+        outcome.append([path, type(exc).__name__])
+print(json.dumps(outcome))
+"""
+
+
+@pytest.mark.integration
+def test_an_unprivileged_process_cannot_alter_the_session_state(live_session: None) -> None:
+    """OBJ-5: nobody can write, create or replace anything under /run/ttp during a session."""
+    targets = [["/run/ttp", "dir"]]
+    for top, dirs, files in os.walk("/run/ttp"):
+        targets += [[os.path.join(top, d), "dir"] for d in dirs]
+        targets += [[os.path.join(top, f), "file"] for f in files]
+    assert ["/run/ttp/ttp.lock", "file"] in targets, f"HARNESS FAILED: no session lock among {targets}"
+
+    attack = _as_nobody(RECORD_ATTACK, json.dumps(targets))
+    assert attack.returncode == 0, f"the attack could not run: {attack.stderr}"
+    writable = [path for path, result in json.loads(attack.stdout) if result == "WRITABLE"]
+    for path in writable:
+        with contextlib.suppress(OSError):
+            os.unlink(os.path.join(path, ".nobody"))
+    assert not writable, f"nobody could write session state: {writable}"
