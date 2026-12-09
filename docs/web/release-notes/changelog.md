@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Mutation testing runs every week (`mutation.yml`) on the 14 critical
+  modules, and `make mutation` fails when a module's score drops below its
+  floor in `scripts/mutation_floor.py` (62.7 % of mutants killed overall on
+  2026-12-09). The scores refresh one "Mutation survivors" issue. mutmut is
+  now in the `ci` lock (#246).
 - `make coverage` measures branches and fails when branch coverage drops
   below 94 % in total or 95 % in the critical modules, the baseline rounded
   down (`scripts/coverage_floor.py`, #242).
