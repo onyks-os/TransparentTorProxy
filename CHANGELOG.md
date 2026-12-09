@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `make coverage` measures branches and fails when branch coverage drops
   below 94 % in total or 95 % in the critical modules, the baseline rounded
   down (`scripts/coverage_floor.py`, #242).
+- Bug fix PRs carry the new test's output failing on the base branch, who
+  found the bug, and the test layer that should have caught it; bug reports
+  ask for the first broken version and how it was found. Labels `escaped`,
+  `found-by:*` and `flaky` track where bugs come from (#240, #241).
 - The chaos observer's tests place each simulated packet by its send time,
   the clock the capture orders frames by. A packet started just before the
   hold beacon but sent after it was counted in the hold on a slow runner.
