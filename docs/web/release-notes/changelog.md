@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Property-based tests for the nftables ruleset
+  (`tests/test_properties_ruleset.py`), over every configuration: the output
+  filter ends in a family-agnostic reject, only the uids, gids and bypass
+  slice asked for are exempt, no accept is keyed on UDP, IPv6 is dropped
+  before any accept when it is off, and systemd-resolved cannot send DNS
+  itself (#247).
 - Mutation testing runs every week (`mutation.yml`) on the 14 critical
   modules, and `make mutation` fails when a module's score drops below its
   floor in `scripts/mutation_floor.py` (62.7 % of mutants killed overall on
