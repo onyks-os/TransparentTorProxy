@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The chaos observer's tests place each simulated packet by its send time,
+  the clock the capture orders frames by. A packet started just before the
+  hold beacon but sent after it was counted in the hold on a slow runner.
 - Mutation testing of the critical modules with mutmut 3: `make mutation`,
   configured under `[tool.mutmut]`. Mutants go to the git-ignored `mutants/`,
   which `make clean` removes. A first run killed 62.6 % of the mutants with
