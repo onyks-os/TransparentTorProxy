@@ -52,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Flaky tests have a rule and a quarantine (#249): a test that fails twice
+  in 30 days without a code change gets a `flaky` issue, and
+  `@pytest.mark.quarantine(until=..., issue=...)` lets it fail without failing
+  the run until that date. CI health on `main` is summarized weekly by
+  `stats.yml`.
 - Property-based tests for the nftables ruleset
   (`tests/test_properties_ruleset.py`), over every configuration: the output
   filter ends in a family-agnostic reject, only the uids, gids and bypass

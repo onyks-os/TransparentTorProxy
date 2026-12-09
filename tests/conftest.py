@@ -56,6 +56,7 @@ test, and the integration suites, which execute actual binaries - opt out with
 
 from __future__ import annotations
 
+import datetime
 import os
 import shutil
 import signal
@@ -259,6 +260,28 @@ def fresh_counter_baseline():
 
     integrity.reset_counter_baseline()
     yield
+
+
+def quarantine(item: pytest.Item, today: datetime.date) -> None:
+    """Let a quarantined test fail without failing the run, until its expiry (#249).
+
+    ``@pytest.mark.quarantine(until="YYYY-MM-DD", issue=N)``: the test still runs
+    and reports, but as an expected failure. After *until* the marker does
+    nothing, so a test that was not fixed blocks again.
+    """
+    mark = item.get_closest_marker("quarantine")
+    if mark is None:
+        return
+    until = datetime.date.fromisoformat(mark.kwargs["until"])
+    if today <= until:
+        reason = f"quarantined until {until}, flaky issue #{mark.kwargs['issue']}"
+        item.add_marker(pytest.mark.xfail(strict=False, reason=reason))
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    today = datetime.date.today()
+    for item in items:
+        quarantine(item, today)
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
