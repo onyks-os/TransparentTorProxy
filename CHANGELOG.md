@@ -48,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The security objectives and controls carry IDs (`OBJ-1`…`6`, `CTL-1`…`20`)
+  and name the test or CI job that verifies each one, with its level; 12 of
+  26 are verified at system level or above. `scripts/traceability.py` fails
+  when such a reference points to a test or job that no longer exists (#254).
 - mypy checks all of `ttp/` strictly: every definition typed, generic types
   parameterised, unreachable code and impossible comparisons reported (#243).
 - Property-based tests for the torrc (`tests/test_properties_torrc.py`),
