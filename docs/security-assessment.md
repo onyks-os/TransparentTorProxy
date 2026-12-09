@@ -429,6 +429,7 @@ Levels (#254): **unit** uses mocks; **integration** runs the real ruleset in a n
 namespace (NSE); **system** runs TTP in a container; **acceptance** observes a VM from outside.
 A control checked only with mocks says **unit only**. `scripts/traceability.py` fails CI when a
 reference here or in an ADR no longer exists.
+
 ---
 
 ## 7. Out of Scope
