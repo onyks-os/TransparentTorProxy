@@ -458,10 +458,10 @@ release work. The agents are Claude (Anthropic, through Claude Code) and Codex
 
 The maintainer writes no code. Their role is:
 
-- deciding what TTP should do and what it must never do;
-- setting the rules under which agents merge and release, and authorizing
+* deciding what TTP should do and what it must never do;
+* setting the rules under which agents merge and release, and authorizing
   each release;
-- **finding ways to measure how reliable the result is**, rather than trusting
+* **finding ways to measure how reliable the result is**, rather than trusting
   it because it was written carefully.
 
 **Why the measuring matters.** The same model writing the code, the tests and
