@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Property-based tests for the nftables ruleset
+  (`tests/test_properties_ruleset.py`), over every configuration: the output
+  filter ends in a family-agnostic reject, only the uids, gids and bypass
+  slice asked for are exempt, no accept is keyed on UDP, IPv6 is dropped
+  before any accept when it is off, and systemd-resolved cannot send DNS
+  itself (#247).
 - A property-based test reads arbitrary bytes and malformed envelopes as a
   runtime record: the result is a well-formed record, nothing, or
   `StateError`, never another exception (#247).
