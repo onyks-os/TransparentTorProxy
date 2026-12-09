@@ -1,0 +1,82 @@
+name: Mutation testing
+
+# Mutation-tests the critical modules once a week (#246): mutmut changes the
+# code one small edit at a time and expects a test to fail. Each module's score
+# must stay at or above its floor in scripts/mutation_floor.py. Not run on pull
+# requests: `make mutation` runs it locally in about five minutes.
+#
+# The score table goes to the job summary and to one open issue titled
+# "Mutation survivors", refreshed by each run rather than one issue per week.
+# The full list of survivors is the run's `mutation-results` artifact.
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-testing
+  cancel-in-progress: false
+
+jobs:
+  mutation:
+    name: Mutation score of the critical modules
+    if: github.repository == 'onyks-os/TransparentTorProxy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write   # Refresh the "Mutation survivors" issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: bash scripts/install_locked.sh python ci
+
+      - name: Run mutmut and check the floors
+        run: |
+          set -o pipefail
+          make mutation | tee scores.md
+
+      - name: Publish the scores
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "Mutation scores from [this run]($RUN) on $(date -u +%F), commit ${GITHUB_SHA::7}."
+            echo
+            grep '^|' scores.md || echo "No scores: the run failed before mutmut reported."
+            echo
+            echo "Survivors: the \`mutation-results\` artifact of the run. Handle each one by a test on observable behaviour that kills it, \`# pragma: no mutate\` with the reason if it is equivalent, or deleting dead code (\`scripts/mutation_floor.py\`)."
+          } > body.md
+          cat body.md >> "$GITHUB_STEP_SUMMARY"
+          number=$(gh issue list -R "$REPO" --state open --search 'in:title "Mutation survivors"' --json number,title \
+            --jq '[.[] | select(.title == "Mutation survivors")][0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" -R "$REPO" --body-file body.md
+          else
+            gh issue create -R "$REPO" --title "Mutation survivors" --label quality --body-file body.md
+          fi
+
+      - name: Keep the survivors
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-results
+          path: mutants/results.txt
+          if-no-files-found: ignore
+          retention-days: 30
