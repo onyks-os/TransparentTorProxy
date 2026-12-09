@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `@pytest.mark.quarantine(until=..., issue=...)` lets it fail without failing
   the run until that date. CI health on `main` is summarized weekly by
   `stats.yml`.
+- mypy checks the critical modules strictly: every definition typed, generic
+  types parameterised, unreachable code and impossible comparisons reported
+  (#243).
 - Mutation testing runs every week (`mutation.yml`) on the 14 critical
   modules, and `make mutation` fails when a module's score drops below its
   floor in `scripts/mutation_floor.py` (62.7 % of mutants killed overall on
