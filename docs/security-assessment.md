@@ -404,7 +404,7 @@ Dependency CVE scanning, Dependabot configuration, and the remediation SLA are d
 
 | ID | Control | Type | Status | Verified by (level) |
 | :--- | :--- | :--- | :--- | :--- |
-| CTL-1 | Atomic nftables rule loading | Preventive | ✅ Implemented | **unit only**: `tests/test_firewall.py::test_apply_rules_is_a_single_atomic_transaction` |
+| CTL-1 | Atomic nftables rule loading | Preventive | ✅ Implemented | **integration**: `tests/test_nse_rules.py::test_a_transaction_the_kernel_rejects_leaves_the_previous_table_containing`, `tests/test_nse_rules.py::test_a_first_transaction_the_kernel_rejects_leaves_no_partial_table`; unit: `tests/test_firewall.py::test_apply_rules_is_a_single_atomic_transaction` |
 | CTL-2 | Kill-switch (reject all on failure) | Preventive | ✅ Implemented | **acceptance**: `.github/workflows/lifecycle.yml#startup`; unit: `tests/test_failure_paths.py::test_a_killswitch_that_fails_to_apply_is_still_announced` |
 | CTL-3 | IPv6 routing or fallback blocking | Preventive | ✅ Implemented | **acceptance**: `.github/workflows/lifecycle.yml#automap`; integration: `tests/test_nse_rules.py::test_ipv6_is_not_allowed_to_escape` |
 | CTL-4 | DoT (port 853) blocking | Preventive | ✅ Implemented | **integration**: `tests/test_nse_rules.py::test_dot_is_not_allowed_to_escape` |
