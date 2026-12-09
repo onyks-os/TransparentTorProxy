@@ -53,9 +53,11 @@ import pytest
 # The classifier needs neither nse nor root, so it lives outside this module
 # and is unit-tested on its own.
 from tests.nse_classifier import is_cleartext_leak
+from ttp.exceptions import FirewallError
 
 # Import TTP firewall dynamic rule builder
 from ttp.firewall import apply_rules, apply_teardown_lockdown, destroy_rules
+from ttp.firewall.runner import _apply_table_atomically
 
 # The `nse` extra is optional, so a plain dev install legitimately has no NSE and
 # these tests skip. But a *silent* skip is how a suite stops running without
@@ -1835,3 +1837,72 @@ def test_a_lan_connection_open_before_ttp_start_survives_it(preexisting_pair, tt
     rules.write_text(ttp_ruleset)
     outcome, _ = _preexisting(str(rules), _PRE_LAN_PEER, mode)
     assert outcome == "open", f"a LAN connection opened before `ttp start` was cut ({outcome!r})"
+
+
+# CTL-1 (#268): the table is replaced in one nft transaction. A ruleset whose
+# last part the *kernel* refuses, after nft accepted the whole text: a jump loop
+# is only detected when the kernel validates the batch, so every rule before it
+# has already been sent in the same transaction.
+_KERNEL_REJECTED_TAIL = """
+    chain seeded_fault {
+        type filter hook output priority 10; policy accept;
+        jump seeded_loop_a
+    }
+    chain seeded_loop_a {
+        jump seeded_loop_b
+    }
+    chain seeded_loop_b {
+        jump seeded_loop_a
+    }
+}
+"""
+
+
+def _with_kernel_rejected_tail(ruleset: str) -> str:
+    body = ruleset.rstrip()
+    assert body.endswith("}"), "the captured ruleset no longer ends with its table's closing brace"
+    return body[:-1] + _KERNEL_REJECTED_TAIL
+
+
+def _apply_in(ns_name: str, ruleset: str) -> None:
+    """TTP's own atomic apply, with its real nft, run inside *ns_name*."""
+
+    def in_namespace(cmd, *args, **kwargs):  # type: ignore[no-untyped-def]
+        return _original_subprocess_run(["nsenter", f"--net=/var/run/netns/{ns_name}", *cmd], *args, **kwargs)
+
+    with patch("ttp.firewall.runner.subprocess.run", in_namespace):
+        _apply_table_atomically(ruleset)
+
+
+def _ttp_table(ns_name: str) -> str:
+    """The live ``inet ttp`` table without counter values, or "" when absent."""
+    listed = _exec_in_ns(ns_name, "nft", "-s", "list", "table", "inet", "ttp")
+    return listed.stdout if listed.returncode == 0 else ""
+
+
+def test_a_transaction_the_kernel_rejects_leaves_the_previous_table_containing(ns_sandbox, ttp_ruleset) -> None:
+    ns, loop = ns_sandbox
+    _apply_in(ns.name, ttp_ruleset)
+    before = _ttp_table(ns.name)
+    assert "dnat ip to 127.0.0.1:9054" in before, (
+        f"HARNESS FAILED: TTP's own apply did not install its table: {before!r}"
+    )
+
+    with pytest.raises(FirewallError, match="Could not process rule"):
+        _apply_in(ns.name, _with_kernel_rejected_tail(ttp_ruleset))
+
+    assert _ttp_table(ns.name) == before, "a rejected transaction changed the table it was meant to replace"
+    observed = observe_with_canary(ns, loop, udp_to(WAN_V4, 53), "after a rejected replacement")
+    leaks = [p.summary() for p in observed if is_cleartext_leak(p)]
+    assert not leaks, f"DNS escaped after a rejected table replacement: {leaks}"
+
+
+def test_a_first_transaction_the_kernel_rejects_leaves_no_partial_table(ns_sandbox, ttp_ruleset) -> None:
+    ns, _ = ns_sandbox
+    _engine().flush(ns.name)
+
+    with pytest.raises(FirewallError, match="Could not process rule"):
+        _apply_in(ns.name, _with_kernel_rejected_tail(ttp_ruleset))
+
+    tables = _exec_in_ns(ns.name, "nft", "list", "tables").stdout
+    assert "inet ttp" not in tables, f"a rejected first transaction left a partial table: {tables!r}"
