@@ -86,6 +86,7 @@ When making significant architectural design choices (e.g. introducing cgroups b
 * **docs/architecture.md**: Document the component additions/changes and update the high-level diagrams to keep them aligned.
 * **docs/interfaces.md**: If the decision changes CLI commands, exit codes, or config schemas, update interfaces accordingly.
 * **docs/security-assessment.md**: Re-run the threat analysis to reflect the new component design and boundaries in the threat model.
+* **Verified by**: A new control (a `CTL-n` row in `docs/security-assessment.md` §6) or ADR names the test or CI job that verifies it and its level. `scripts/traceability.py` checks that the reference exists.
 
 ### 8. Pure Documentation Changes
 
