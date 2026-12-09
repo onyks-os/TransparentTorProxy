@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- CTL-9, the teardown that keeps redirected connections from continuing in
+  cleartext, names the VM test that already observes it from outside the
+  guest (`vpn-vm.yml`, phase `explicit_stop`), instead of unit only (#270).
 - CTL-1, atomic nftables loading, is verified with the real kernel (#268): in a
   network namespace, a replacement table whose last rules the kernel rejects
   (a jump loop) leaves the previous table unchanged and still containing DNS,
