@@ -237,6 +237,18 @@ disallow_untyped_defs = true
 module = "ttp.tor_config"
 disallow_untyped_defs = true
 
+# The critical modules of the quality plan (#236, #243), checked strictly.
+[[tool.mypy.overrides]]
+module = [
+    "ttp.firewall.*", "ttp.watchdog.integrity", "ttp.watchdog.service", "ttp.watchdog.supervisor",
+    "ttp.runtime_records", "ttp.vpn_guard", "ttp.tor_config", "ttp.dns", "ttp.dns_policy", "ttp.notifications.*",
+]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_any_generics = true
+warn_unreachable = true
+strict_equality = true
+
 
 [tool.mutmut]
 # Mutation testing (#237): `make mutation`. The whole package is copied so the
