@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and name the test or CI job that verifies each one, with its level; 12 of
   26 are verified at system level or above. `scripts/traceability.py` fails
   when such a reference points to a test or job that no longer exists (#254).
+- ruff caps the cyclomatic complexity of functions in `ttp/` at 15. The
+  eight functions already above it carry a `noqa` and may not grow (#253).
 - mypy checks the critical modules strictly: every definition typed, generic
   types parameterised, unreachable code and impossible comparisons reported
   (#243).

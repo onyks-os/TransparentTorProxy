@@ -68,7 +68,7 @@ def record_verification(lock: dict[str, Any], verification: Verification) -> Res
 UNASSESSED_HEALTH = "only an emergency is assessed; a passive observation cannot verify routing"
 
 
-def observe_session() -> dict[str, Any]:
+def observe_session() -> dict[str, Any]:  # noqa: C901 - capped by #253; may not grow
     """Read-only: no network request, healing, teardown or intent rewriting."""
     lock = state.read_lock(strict=True)
     if lock is None:
