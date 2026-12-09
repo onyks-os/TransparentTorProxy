@@ -38,7 +38,7 @@ def _new_since_last_check(name: str, current: int) -> int:
     return current - previous if current >= previous else current
 
 
-def check_system_integrity() -> tuple[Optional[str], Optional[str]]:
+def check_system_integrity() -> tuple[Optional[str], Optional[str]]:  # noqa: C901 - capped by #253; may not grow
     """Verify Tor connection, firewall rules and DNS overlay.
 
     Returns:
