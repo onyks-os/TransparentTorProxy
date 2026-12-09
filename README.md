@@ -449,6 +449,45 @@ out known mirrors, and in total from
 [pepy](https://pepy.tech/projects/transparent-tor-proxy); both count automated
 installs too.
 
+## AI policy
+
+**AI agents write all of TTP.** That covers the code, the tests and their
+oracles, the CI and VM harnesses, the packaging, the documentation and the
+release work. The agents are Claude (Anthropic, through Claude Code) and Codex
+(OpenAI). Commits they write carry a `Co-Authored-By` trailer naming the model.
+
+The maintainer writes no code. Their role is:
+
+- deciding what TTP should do and what it must never do;
+- setting the rules under which agents merge and release, and authorizing
+  each release;
+- **finding ways to measure how reliable the result is**, rather than trusting
+  it because it was written carefully.
+
+**Why the measuring matters.** The same model writing the code, the tests and
+the test oracles tends to share its blind spots across all three. A green CI
+run therefore proves little by itself. TTP's claims rest on checks whose
+verdict does not depend on who wrote the code:
+
+| Check | What it measures |
+| :--- | :--- |
+| [Leak tests that first prove they can see a leak](#verification) | Containment, in a network namespace and in VMs observed from outside the guest |
+| Mutation testing (`make mutation`) | Whether the tests notice when the code is changed. Baseline: 62.6 % of mutants killed on the critical modules ([#237](https://github.com/onyks-os/TransparentTorProxy/issues/237)) |
+| Branch coverage floors (`make coverage`) | Code the tests never run ([#242](https://github.com/onyks-os/TransparentTorProxy/issues/242)) |
+| Escaped-defect tracking (`escaped`, `found-by:*` labels) | Bugs that reached a release, and who or what found them. 21 across 0.5.0–0.5.2, 1 of them found by the always-on CI ([#239](https://github.com/onyks-os/TransparentTorProxy/issues/239)) |
+| Traceability (`scripts/traceability.py`) | Which test, at which level, verifies each security objective, control and ADR ([#254](https://github.com/onyks-os/TransparentTorProxy/issues/254)) |
+
+The plan behind these checks, and the ones still to come (seeded leaks,
+property-based tests, review by a model from another family), is tracked in
+[#251](https://github.com/onyks-os/TransparentTorProxy/issues/251). The numbers
+are published as they are measured, including the unfavourable ones.
+
+**What this means for you.** Judge TTP by the evidence above and by the
+[Known Behavior & Limitations](#known-behavior--limitations), not by how it was
+written. TTP is a best-effort privacy tool, not a guarantee of anonymity
+([security assessment](docs/security-assessment.md)). Report a vulnerability as
+described in [SECURITY.md](SECURITY.md).
+
 ## Have you tried TTP?
 
 TTP is maintained in free time, and hearing from people who try it helps
