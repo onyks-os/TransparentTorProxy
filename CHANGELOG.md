@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A bridge line ending in a backslash is refused. Tor reads such a line as
+  continuing on the next one, so with two bridges it saw one it could not
+  parse and `ttp start` failed after accepting the input. The torrc writer
+  refuses it too (#247).
 - `scripts/install.sh` could not upgrade a source install. It installs the
   wheel with `installer`, which refuses to overwrite a file, so a second run
   stopped at `/opt/ttp/venv/bin/ttp` with `FileExistsError`, possibly after
@@ -44,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Property-based tests for the torrc (`tests/test_properties_torrc.py`),
+  derived from the threat model: no input adds a directive, every accepted
+  bridge line stays one bridge as Tor reads it, and the directives a session
+  relies on are always present. Deterministic in CI (#247).
 - The two blind-capture tests in `tests/test_nse_rules.py` also accept NSE
   3.0.0's refusal (`CaptureError`, beacons missing) of the same window, and
   the NSE imports that already have a public name use it (#252).
