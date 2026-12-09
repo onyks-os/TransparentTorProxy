@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Mutation testing runs every week (`mutation.yml`) on the 14 critical
+  modules, and `make mutation` fails when a module's score drops below its
+  floor in `scripts/mutation_floor.py` (62.7 % of mutants killed overall on
+  2026-12-09). The scores refresh one "Mutation survivors" issue. mutmut is
+  now in the `ci` lock (#246).
 - The two blind-capture tests in `tests/test_nse_rules.py` also accept NSE
   3.0.0's refusal (`CaptureError`, beacons missing) of the same window, and
   the NSE imports that already have a public name use it (#252).
