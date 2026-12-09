@@ -97,3 +97,7 @@ precisely the one that benefits from being watched.
 * Issue [#23](https://github.com/onyks-os/TransparentTorProxy/issues/23)
 * [ADR 0003](0003-watchdog-emergency-killswitch.md) — fail-closed killswitch policy.
 * `ttp/commands/start.py`, `ttp/commands/stop_restart.py`, `ttp/commands/_common.py`
+
+## Verified by
+
+**acceptance**: `.github/workflows/lifecycle.yml#startup`; unit: `tests/test_cli_start.py`

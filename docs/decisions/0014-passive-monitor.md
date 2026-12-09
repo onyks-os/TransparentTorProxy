@@ -42,3 +42,7 @@ The operator can see recent transitions and stale evidence while remaining at
 the terminal. The view has no history before it was opened, no persistent event
 store, and no alert channel once closed. It cannot prove absence of leaks or
 replace the watchdog, an active Tor check, or independent packet capture.
+
+## Verified by
+
+**unit only**: `tests/test_monitor.py`

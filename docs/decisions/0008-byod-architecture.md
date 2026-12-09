@@ -42,3 +42,7 @@ We introduced the **Bring Your Own Daemon (BYOD)** mode:
 * **Cons**:
   * The user is responsible for starting and monitoring the external Tor process.
   * No watchdog auto-healing is available in BYOD mode.
+
+## Verified by
+
+**unit only**: `tests/test_cli_start.py::test_start_external_daemon_watchdog_conflict`, `tests/test_cli_stop.py::test_stop_external_daemon`

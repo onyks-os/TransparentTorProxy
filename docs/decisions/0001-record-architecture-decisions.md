@@ -50,3 +50,7 @@ reading the code without context. The requirement is codified in
 ## References
 
 * [Documenting Architecture Decisions](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions)
+
+## Verified by
+
+none (a process decision)

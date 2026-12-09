@@ -81,3 +81,7 @@ demonstrate it can detect a presence.**
   * TTP's strongest claim now depends on a second project being correct. That is
     a real coupling and the reason for the hard version floor: the oracle is a
     dependency of the evidence, not just of the tooling.
+
+## Verified by
+
+**integration**: `.github/workflows/ci.yml#zero-leak`

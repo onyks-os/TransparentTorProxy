@@ -32,3 +32,7 @@ However, we established strict **Trigger Conditions** under which we will evalua
 * **Cons**:
   * Minor overhead of fork/exec system calls.
   * Relies on the host system having standard `iproute2` and `nftables` binaries installed and available in `$PATH`.
+
+## Verified by
+
+none (a decision to keep the current design)

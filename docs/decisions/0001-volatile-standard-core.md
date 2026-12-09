@@ -37,3 +37,7 @@ Since `/run` is mounted on a `tmpfs` RAM disk, all files automatically evaporate
 * **Cons**:
   * System logs and state files are lost on reboot. Persistent logs must be retrieved through system journals (e.g. `journalctl`) if necessary.
   * TTP must perform a pre-flight check to verify that `/run` has sufficient free space (at least 5MB) before launching to prevent out-of-space runtime crashes.
+
+## Verified by
+
+**unit only**: `tests/test_cli_start.py::test_start_tmpfs_check_fails`

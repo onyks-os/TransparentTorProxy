@@ -38,3 +38,7 @@ what stays the same.
 ## References
 
 * Related ADRs, issues, pull requests, or external documents.
+
+## Verified by
+
+<!-- The test or CI job that verifies this decision, and its level: unit, integration, system or acceptance (#254). -->
