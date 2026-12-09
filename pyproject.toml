@@ -185,6 +185,7 @@ select = [
     "PIE",   # misc lints
     "RUF",   # ruff-specific rules
     "PERF",  # performance anti-patterns
+    "C90",   # mccabe complexity, for ttp/ only (#253)
 ]
 ignore = [
     "E501",    # line-too-long (handled by formatter)
@@ -200,6 +201,13 @@ ignore = [
     "PERF401", # list-extend-in-loop (readability in string builders)
     "G004",    # logging f-strings (readability preference)
 ]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["C901"]
+"scripts/**" = ["C901"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["ttp"]
