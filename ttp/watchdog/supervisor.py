@@ -35,7 +35,7 @@ def _cause(component: str, reason: str) -> Diagnostic:
     )
 
 
-def run_supervisor() -> None:
+def run_supervisor() -> None:  # noqa: C901 - capped by #253; may not grow
     lock = state.read_lock(strict=True)
     if not lock or lock.get("phase") == "stopping":
         return
