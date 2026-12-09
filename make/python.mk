@@ -60,11 +60,19 @@ lang-clean:
 # A floor, not a target: measured coverage is reported by the same run and is
 # higher. Kept well under it so a branch that is hard to reach in a test does
 # not block a fix.
+# Floors from the baseline in #236 and #242, rounded down; see scripts/coverage_floor.py
+# for the ratchet rule. COV_FAIL_UNDER counts lines and branches together.
 COV_FAIL_UNDER ?= 90
+BRANCH_FLOOR ?= 94
+CRITICAL_BRANCH_FLOOR ?= 95
+COV_CRITICAL ?= firewall/builder.py firewall/redirected.py firewall/emergency.py firewall/runner.py \
+	firewall/verification.py watchdog/integrity.py watchdog/service.py watchdog/supervisor.py \
+	runtime_records.py vpn_guard.py tor_config.py dns.py dns_policy.py notifications/
 
-coverage: ## Run the test suite with a coverage report and enforce the floor
-	@$(PYTHON) -m pytest $(TEST_DIRS) --cov=$(PROJECT_PKG) --cov-report=term-missing \
+coverage: ## Run the test suite with a coverage report and enforce the floors
+	@$(PYTHON) -m pytest $(TEST_DIRS) --cov=$(PROJECT_PKG) --cov-branch --cov-report=term-missing \
 		--cov-report=html --cov-report=xml --cov-fail-under=$(COV_FAIL_UNDER)
+	@$(PYTHON) scripts/coverage_floor.py coverage.xml $(BRANCH_FLOOR) $(CRITICAL_BRANCH_FLOOR) $(COV_CRITICAL)
 
 # The critical modules of the quality plan (#236, #237). Needs mutmut 3
 # (`pip install mutmut`); mutants go to the git-ignored mutants/.
