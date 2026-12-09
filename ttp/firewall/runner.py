@@ -8,6 +8,7 @@ import json
 import logging
 import pwd
 import subprocess
+from typing import Any
 
 from ttp.exceptions import FirewallError
 from ttp.firewall.builder import _build_ruleset, _has_cgroup_bypass_support
@@ -173,7 +174,7 @@ def apply_rules(
     bypass_uids: list[int] | None = None,
     bypass_gids: list[int] | None = None,
     disable_ipv6: bool = False,
-    vpn: dict | None = None,
+    vpn: dict[str, Any] | None = None,
 ) -> int:
     """Create the dedicated 'inet ttp' table and inject redirection rules.
 

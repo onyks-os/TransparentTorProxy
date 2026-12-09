@@ -198,7 +198,7 @@ def apply_dns(disable_ipv6: bool = False, dns_port: int = 9054) -> dict[str, Any
         raise DNSError(f"Failed to apply DNS configuration: {e}") from e
 
 
-def restore_dns(backup: dict[str, Any] | None) -> bool:
+def restore_dns(backup: object) -> bool:
     """Restore original system DNS settings by unmounting the overlay.
 
     If systemd-resolved was active on startup, also removes the volatile
