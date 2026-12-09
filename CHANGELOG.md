@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The README states the AI policy: AI agents write all of TTP, the
+  maintainer writes no code and works on measuring the result's reliability,
+  and the checks behind TTP's claims are listed with their current numbers.
 - Three messages from a real session read as problems when nothing was wrong:
   - `ttp check-leak` called an empty DNS TXT answer "inconclusive (exit 0)".
     Tor's DNSPort answers only A, AAAA and PTR, so no TXT answer is what Tor
