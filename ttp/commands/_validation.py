@@ -67,6 +67,11 @@ def validate_bridge_line(line: str) -> None:
             "or pass them with --bridge-file."
         )
 
+    if line.endswith("\\"):
+        # Tor joins a line ending in a backslash with the next one, so two
+        # bridges would reach it as one line it cannot parse.
+        raise ValueError("A bridge line cannot end with a backslash.")
+
     parts = line.split()
     if not parts:
         raise ValueError("Empty bridge line")

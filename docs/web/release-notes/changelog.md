@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A bridge line ending in a backslash is refused. Tor reads such a line as
+  continuing on the next one, so with two bridges it saw one it could not
+  parse and `ttp start` failed after accepting the input. The torrc writer
+  refuses it too (#247).
 - `scripts/install.sh` could not upgrade a source install. It installs the
   wheel with `installer`, which refuses to overwrite a file, so a second run
   stopped at `/opt/ttp/venv/bin/ttp` with `FileExistsError`, possibly after
@@ -41,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - mypy checks all of `ttp/` strictly: every definition typed, generic types
   parameterised, unreachable code and impossible comparisons reported (#243).
+- Property-based tests for the torrc (`tests/test_properties_torrc.py`),
+  derived from the threat model: no input adds a directive, every accepted
+  bridge line stays one bridge as Tor reads it, and the directives a session
+  relies on are always present. Deterministic in CI (#247).
 - ruff caps the cyclomatic complexity of functions in `ttp/` at 15. The
   eight functions already above it carry a `noqa` and may not grow (#253).
 - mypy checks the critical modules strictly: every definition typed, generic
