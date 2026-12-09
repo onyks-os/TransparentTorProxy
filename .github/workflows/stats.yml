@@ -16,6 +16,9 @@ name: Download statistics
 # workflow's own token cannot be given. It is read only when a `STATS_TOKEN`
 # secret exists (a fine-grained token for this repository with read access to
 # Administration); without one, the downloads are still recorded.
+#
+# A second job writes CI health on `main` to its summary (#249): failure rate,
+# reruns and median duration of each workflow (scripts/ci_health.py).
 
 on:
   schedule:
@@ -67,3 +70,21 @@ jobs:
           fi
           git commit -q -m "Snapshot $(date -u +%F)"
           git push -q origin HEAD:stats
+
+  ci-health:
+    name: CI health on main
+    if: github.repository == 'onyks-os/TransparentTorProxy'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # List the workflows and their runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Summarize the last 50 runs of each workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I scripts/ci_health.py >> "$GITHUB_STEP_SUMMARY"

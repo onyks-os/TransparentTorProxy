@@ -15,6 +15,7 @@ First off, thank you for considering contributing to TTP! It's people like you w
   - [Testing](#testing)
     - [When Tests Run](#when-tests-run)
     - [Interpreting Results](#interpreting-results)
+    - [Flaky Tests](#flaky-tests)
     - [Test Policy for Major Changes](#test-policy-for-major-changes)
   - [Developer Certificate of Origin (DCO)](#developer-certificate-of-origin-dco)
   - [Pull Request Process](#pull-request-process)
@@ -141,6 +142,12 @@ module, and again after, to check the tests you expected to go red actually did.
 
 - **All tests pass (green)**: The code is ready for review and potential merge.
 - **Any test fails (red)**: Blocks the merge. Review the logs, correct the issue, and push the updates.
+
+### Flaky Tests
+
+- **No generic retries.** A retry is allowed only for a diagnosed cause, logged where it happens (as #235 did for cloud-init readiness).
+- **A test that fails twice in 30 days without a code change is flaky:** open an issue labelled `flaky`. Fix it within the milestone, or quarantine it with `@pytest.mark.quarantine(until="YYYY-MM-DD", issue=N)`. A quarantined test still runs and reports, but cannot fail the run until that date; after it, it blocks again.
+- CI health on `main` (failure rate, reruns) is in the weekly summary of `.github/workflows/stats.yml`, or `scripts/ci_health.py` locally.
 
 ### Test Policy for Major Changes
 

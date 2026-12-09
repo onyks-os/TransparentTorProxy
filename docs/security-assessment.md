@@ -83,14 +83,14 @@ not instantaneous. See [VPN limits and release qualification](web/how-to/vpn.md)
 
 TTP is designed to achieve the following security properties, in order of priority:
 
-| #    | Objective                          | Description                                                                                                                                 |
-| :--- | :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1    | **Traffic Confidentiality**        | All TCP traffic from the host must be routed through Tor. No cleartext traffic must reach the ISP.                                          |
-| 2    | **DNS Leak Prevention**            | All DNS queries must be resolved by Tor's internal resolver. System, application, or browser-level DNS must not bypass the Tor network.     |
-| 3    | **IPv6 Routing & Leak Prevention** | Native transparent IPv6 support through Tor when supported; dropped to prevent leaks if IPv6 loopback is unavailable.                       |
-| 4    | **Crash-Safety / Fail-Closed**     | If TTP crashes, the network must be restored to a known state. The system must never be left in a half-configured state that leaks traffic. |
-| 5    | **Integrity of Session State**     | The session lock and runtime configuration must not be tampered with by unprivileged processes.                                             |
-| 6    | **Supply Chain Integrity**         | TTP release artifacts must be signed. Dependencies must be audited for known CVEs.                                                          |
+| ID | Objective | Description | Verified by (level) |
+| :--- | :--- | :--- | :--- |
+| OBJ-1 | **Traffic Confidentiality** | All TCP traffic from the host must be routed through Tor. No cleartext traffic must reach the ISP. | **acceptance**: `.github/workflows/lifecycle.yml#chaos` (TCP egress observed from outside the VM); system: `tests/test_integration.py::test_full_ttp_flow` |
+| OBJ-2 | **DNS Leak Prevention** | All DNS queries must be resolved by Tor's internal resolver. System, application, or browser-level DNS must not bypass the Tor network. | **acceptance**: `.github/workflows/lifecycle.yml#chaos` (continuous DNS streams); integration: `tests/test_nse_rules.py::test_dns_is_not_allowed_to_escape` |
+| OBJ-3 | **IPv6 Routing & Leak Prevention** | Native transparent IPv6 support through Tor when supported; dropped to prevent leaks if IPv6 loopback is unavailable. | **acceptance**: `.github/workflows/lifecycle.yml#automap` (dual-stack), `.github/workflows/vpn-vm.yml#required-vpn`; integration: `tests/test_nse_rules.py::test_ipv6_is_not_allowed_to_escape` |
+| OBJ-4 | **Crash-Safety / Fail-Closed** | If TTP crashes, the network must be restored to a known state. The system must never be left in a half-configured state that leaks traffic. | **acceptance**: `.github/workflows/lifecycle.yml#startup` (start interrupted at each phase), `.github/workflows/lifecycle.yml#chaos` |
+| OBJ-5 | **Integrity of Session State** | The session lock and runtime configuration must not be tampered with by unprivileged processes. | **unit only**: `tests/test_runtime_records.py::test_untrusted_record_types_and_permissions_are_rejected` |
+| OBJ-6 | **Supply Chain Integrity** | TTP release artifacts must be signed. Dependencies must be audited for known CVEs. | **acceptance**: `.github/workflows/verify-release.yml#verify` (Sigstore bundle and SHA256SUMS of the published release); system: `.github/workflows/ci.yml#reproducible-build` |
 
 > **Critical Disclaimer:** TTP is a best-effort privacy tool. It is **not** a guarantee of anonymity. See [Section 4](#4-known-limitations--residual-risks) for explicit residual risks.
 
@@ -402,28 +402,33 @@ Dependency CVE scanning, Dependabot configuration, and the remediation SLA are d
 
 ## 6. Security Controls Summary
 
-| Control                                           | Type                   | Status                      |
-| :------------------------------------------------ | :--------------------- | :-------------------------- |
-| Atomic nftables rule loading                      | Preventive             | ✅ Implemented               |
-| Kill-switch (reject all on failure)               | Preventive             | ✅ Implemented               |
-| IPv6 routing or fallback blocking                 | Preventive             | ✅ Implemented               |
-| DoT (port 853) blocking                           | Preventive             | ✅ Implemented               |
-| DoH canary domain mitigation (`torrc` MapAddress)  | Preventive             | ✅ Implemented (best-effort) |
-| DoH TCP+QUIC IP blocking (nftables, port 443)      | Preventive             | ✅ Implemented (v0.4.7)     |
-| Teardown outbound traffic lockdown                | Preventive             | ✅ Implemented               |
-| Redirected TCP socket closure before teardown (`SOCK_DESTROY`, verified) | Preventive | ✅ Implemented (0.5.0) |
-| Conntrack table flush during teardown             | Preventive             | ✅ Implemented               |
-| DNS bind-mount overlay (no disk writes)           | Preventive             | ✅ Implemented               |
-| Volatile runtime (tmpfs, zero persistent configuration residue) | Preventive             | ✅ Implemented               |
-| Cookie-authenticated Tor control socket           | Preventive             | ✅ Implemented               |
-| Session watchdog with auto-healing                | Detective + Corrective | ✅ Implemented (optional)    |
-| Emergency killswitch (two-strike policy)          | Corrective             | ✅ Implemented               |
-| Crash recovery (`ttp stop`, `--restore-only`)     | Corrective             | ✅ Implemented               |
-| Sigstore artifact signing                         | Preventive             | ✅ Implemented               |
-| Dependabot CVE monitoring                         | Detective              | ✅ Enabled                   |
-| `pip-audit` scoped to project                     | Detective              | ✅ Documented                |
-| DCO commit sign-off                               | Preventive             | ✅ Required                  |
-| PR review for security-critical files             | Preventive             | ✅ Policy (MAINTAINERS.md)   |
+| ID | Control | Type | Status | Verified by (level) |
+| :--- | :--- | :--- | :--- | :--- |
+| CTL-1 | Atomic nftables rule loading | Preventive | ✅ Implemented | **unit only**: `tests/test_firewall.py::test_apply_rules_is_a_single_atomic_transaction` |
+| CTL-2 | Kill-switch (reject all on failure) | Preventive | ✅ Implemented | **acceptance**: `.github/workflows/lifecycle.yml#startup`; unit: `tests/test_failure_paths.py::test_a_killswitch_that_fails_to_apply_is_still_announced` |
+| CTL-3 | IPv6 routing or fallback blocking | Preventive | ✅ Implemented | **acceptance**: `.github/workflows/lifecycle.yml#automap`; integration: `tests/test_nse_rules.py::test_ipv6_is_not_allowed_to_escape` |
+| CTL-4 | DoT (port 853) blocking | Preventive | ✅ Implemented | **integration**: `tests/test_nse_rules.py::test_dot_is_not_allowed_to_escape` |
+| CTL-5 | DoH canary domain mitigation (`torrc` MapAddress) | Preventive | ✅ Implemented (best-effort) | **unit only**: `tests/test_tor_install.py::test_generate_torrc_doh_mitigation` |
+| CTL-6 | DoH TCP+QUIC IP blocking (nftables, port 443) | Preventive | ✅ Implemented (v0.4.7) | **integration**: `tests/test_nse_rules.py::test_quic_doh_is_not_allowed_to_escape` (QUIC; DoH over TCP is redirected like any TCP) |
+| CTL-7 | Teardown outbound traffic lockdown | Preventive | ✅ Implemented | **integration**: `tests/test_nse_rules.py::test_the_teardown_lockdown_closes_the_bypass_and_spares_tor` |
+| CTL-8 | Redirected TCP socket closure before teardown (`SOCK_DESTROY`, verified) | Preventive | ✅ Implemented (0.5.0) | **acceptance**: `.github/workflows/vpn-vm.yml#required-vpn` (orphans after `ttp stop`); unit: `tests/test_redirected_sockets.py::test_every_redirected_socket_is_destroyed_and_verified_gone` |
+| CTL-9 | Conntrack table flush during teardown | Preventive | ✅ Implemented | **unit only**: `tests/test_cli_stop.py::test_stop_graceful_teardown_sequence` |
+| CTL-10 | DNS bind-mount overlay (no disk writes) | Preventive | ✅ Implemented | **system**: `.github/workflows/ci.yml#integration`, `.github/workflows/ci.yml#dnssec-policy` |
+| CTL-11 | Volatile runtime (tmpfs, zero persistent configuration residue) | Preventive | ✅ Implemented | **unit only**: `tests/test_cli_start.py::test_start_tmpfs_check_fails` |
+| CTL-12 | Cookie-authenticated Tor control socket | Preventive | ✅ Implemented | **unit only** (a real session uses the socket in `.github/workflows/ci.yml#integration`; access by another user is not tested) |
+| CTL-13 | Session watchdog with auto-healing | Detective + Corrective | ✅ Implemented (optional) | **acceptance**: `.github/workflows/lifecycle.yml#heal`, `.github/workflows/lifecycle.yml#chaos` |
+| CTL-14 | Emergency killswitch (two-strike policy) | Corrective | ✅ Implemented | **acceptance**: `.github/workflows/lifecycle.yml#chaos` (enforcement faults) |
+| CTL-15 | Crash recovery (`ttp stop`, `--restore-only`) | Corrective | ✅ Implemented | **unit only**: `tests/test_cli_stop.py::test_partial_vpn_start_requires_explicit_restore` |
+| CTL-16 | Sigstore artifact signing | Preventive | ✅ Implemented | **acceptance**: `.github/workflows/verify-release.yml#verify` |
+| CTL-17 | Dependabot CVE monitoring | Detective | ✅ Enabled | none (repository setting) |
+| CTL-18 | `pip-audit` scoped to project | Detective | ✅ Documented | CI check: `.github/workflows/security-scan.yml#vulnerability-scan` |
+| CTL-19 | DCO commit sign-off | Preventive | ✅ Required | CI check: `.github/workflows/dco.yml#dco-check` |
+| CTL-20 | PR review for security-critical files | Preventive | ✅ Policy (MAINTAINERS.md) | none (policy) |
+
+Levels (#254): **unit** uses mocks; **integration** runs the real ruleset in a network
+namespace (NSE); **system** runs TTP in a container; **acceptance** observes a VM from outside.
+A control checked only with mocks says **unit only**. `scripts/traceability.py` fails CI when a
+reference here or in an ADR no longer exists.
 
 ---
 

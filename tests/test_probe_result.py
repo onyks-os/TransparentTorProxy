@@ -247,6 +247,7 @@ def test_worker_reports_distinct_transport_failures(opener, error, reason):
         (b"[]", "response_shape"),
         (b"\xff", "response_encoding"),
         (b"bad", "response_json"),
+        (b"[" * 20000, "response_json"),  # deeper than the parser's stack: RecursionError before #247
     ],
 )
 def test_worker_reports_distinct_response_failures(opener, body, reason):

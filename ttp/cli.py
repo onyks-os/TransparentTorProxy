@@ -59,7 +59,7 @@ def main(
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show debug output."),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress all output except errors."),
     log_format: str = typer.Option("text", "--log-format", help="Log format: 'text' or 'json'."),
-):
+) -> None:
     cli_state.verbose = verbose
     cli_state.quiet = quiet
     cli_state.log_format = log_format.lower()
