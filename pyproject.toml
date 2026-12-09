@@ -218,36 +218,17 @@ quote-style = "double"
 python_version = "3.12"
 warn_return_any = true
 warn_unused_configs = true
-disallow_untyped_defs = false
-
-# stem ships no py.typed marker, so its imports are untyped for mypy.
-[[tool.mypy.overrides]]
-module = ["stem", "stem.*"]
-ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
-module = "ttp.firewall.*"
-disallow_untyped_defs = true
-
-[[tool.mypy.overrides]]
-module = "ttp.state"
-disallow_untyped_defs = true
-
-[[tool.mypy.overrides]]
-module = "ttp.tor_config"
-disallow_untyped_defs = true
-
-# The critical modules of the quality plan (#236, #243), checked strictly.
-[[tool.mypy.overrides]]
-module = [
-    "ttp.firewall.*", "ttp.watchdog.integrity", "ttp.watchdog.service", "ttp.watchdog.supervisor",
-    "ttp.runtime_records", "ttp.vpn_guard", "ttp.tor_config", "ttp.dns", "ttp.dns_policy", "ttp.notifications.*",
-]
+# Strict on all of ttp/ (#243).
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 disallow_any_generics = true
 warn_unreachable = true
 strict_equality = true
+
+# stem ships no py.typed marker, so its imports are untyped for mypy.
+[[tool.mypy.overrides]]
+module = ["stem", "stem.*"]
+ignore_missing_imports = true
 
 
 [tool.mutmut]

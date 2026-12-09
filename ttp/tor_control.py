@@ -29,7 +29,7 @@ import sys
 import time
 import urllib.request  # noqa: F401
 from collections.abc import Callable
-from typing import Optional
+from typing import Any, Optional
 
 from ttp.exceptions import TorError
 from ttp.netprobe import ENDPOINTS
@@ -50,7 +50,7 @@ except ImportError:
 _TTP_CONTROL_SOCKET = "/run/tor/ttp/control.sock"
 
 
-def _fetch_in_process(url: str) -> dict | None:
+def _fetch_in_process(url: str) -> dict[str, Any] | None:
     """Fetch and parse *url* in this process. See :func:`_fetch_endpoint`."""
     import urllib.error
 
@@ -73,7 +73,7 @@ def _fetch_in_process(url: str) -> dict | None:
 _MAX_PROBE_OUTPUT = 4096
 
 
-def _fetch_as_nobody(url: str) -> dict | None:
+def _fetch_as_nobody(url: str) -> dict[str, Any] | None:
     """Run :mod:`ttp.netprobe` as ``nobody`` and validate what it hands back.
 
     Raises ``OSError`` if the child could not run at all, so the caller can
@@ -107,7 +107,7 @@ def _fetch_as_nobody(url: str) -> dict | None:
         return None
     if not isinstance(data, dict):
         return None
-    checked: dict = {}
+    checked: dict[str, Any] = {}
     for key in ("IP", "ip", "ip_addr"):
         value = data.get(key)
         if isinstance(value, str) and len(value) <= 64:
@@ -117,7 +117,7 @@ def _fetch_as_nobody(url: str) -> dict | None:
     return checked
 
 
-def _fetch_endpoint(url: str) -> dict | None:
+def _fetch_endpoint(url: str) -> dict[str, Any] | None:
     """Fetch a JSON payload from *url*, returning the parsed dict or ``None``.
 
     Uses stdlib ``urllib.request`` to avoid adding a ``requests`` dependency.
@@ -183,7 +183,7 @@ def get_exit_ip() -> str:
     return MALFORMED_ANSWER if saw_reply else NO_ANSWER
 
 
-def get_controller():
+def get_controller() -> Any:  # stem is untyped: a Controller or None
     """Connect to the dedicated ``ttp-tor`` control interface only.
 
     Uses exclusively ``ControlSocket /run/tor/ttp/control.sock`` so

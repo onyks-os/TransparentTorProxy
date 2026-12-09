@@ -24,6 +24,8 @@ import ssl
 import sys
 import urllib.error
 import urllib.request
+from email.message import Message as HTTPMessage
+from typing import IO
 
 #: The only URLs this probe fetches, by priority: the Tor Project's API is
 #: authoritative (it returns IsTor); the others are IP reflectors that can
@@ -67,7 +69,15 @@ def reduce(payload: object) -> dict[str, object] | None:
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> None:
         return None
 
 
