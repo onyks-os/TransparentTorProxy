@@ -100,3 +100,7 @@ should be building.
 
 **Removing the rules entirely.** Rejected: the failed-NAT case is real, and the
 rules are cheap. They are kept with an honest label instead.
+
+## Verified by
+
+**acceptance**: `.github/workflows/lifecycle.yml#chaos`; integration: `tests/test_nse_rules.py::test_dns_is_not_allowed_to_escape`, `tests/test_nse_rules.py::test_tcp_is_not_allowed_to_escape`

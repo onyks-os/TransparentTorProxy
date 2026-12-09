@@ -61,3 +61,7 @@ IPv4/IPv6, lease renewal, network changes, watchdog failure, emergency retention
 stop/recovery and suspend/reboot in disposable VMs, including ParrotOS. The
 [operator guide](../web/how-to/vpn.md) is the discoverable source for supported
 configurations, limitations, commands, recovery and validation status.
+
+## Verified by
+
+**acceptance**: `.github/workflows/vpn-vm.yml#required-vpn`

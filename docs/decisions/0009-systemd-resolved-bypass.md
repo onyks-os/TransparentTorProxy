@@ -69,3 +69,7 @@ Even if a configuration manager attempts to push ISP DNS servers via D-Bus, or s
   * High-assurance security model: kernel-level drop rules enforce a secure fail-closed posture.
 * **Cons**:
   * Restarting systemd-resolved introduces a brief delay during startup and shutdown.
+
+## Verified by
+
+**system**: `.github/workflows/ci.yml#dnssec-policy`; integration: `tests/test_nse_rules.py::test_resolved_ipv4_uid_drop`

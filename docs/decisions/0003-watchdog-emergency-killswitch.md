@@ -57,3 +57,7 @@ session cannot be trusted - but three of its details no longer describe the code
 
 The state machine that implements this is described in
 [ADR 0010](0010-watchdog-finite-state-machine.md).
+
+## Verified by
+
+**acceptance**: `.github/workflows/lifecycle.yml#heal`, `.github/workflows/lifecycle.yml#chaos`

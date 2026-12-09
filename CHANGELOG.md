@@ -72,7 +72,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The security objectives and controls carry IDs (`OBJ-1`…`6`, `CTL-1`…`20`)
   and name the test or CI job that verifies each one, with its level; 12 of
   26 are verified at system level or above. `scripts/traceability.py` fails
-  when such a reference points to a test or job that no longer exists (#254).
+  when such a reference points to a test or job that no longer exists. The
+  STRIDE threats carry IDs (`THR-FW-1`…) and every ADR ends with the test
+  that verifies it (#254).
 - mypy checks all of `ttp/` strictly: every definition typed, generic types
   parameterised, unreachable code and impossible comparisons reported (#243).
 - Property-based tests for the torrc (`tests/test_properties_torrc.py`),
@@ -81,9 +83,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   relies on are always present. Deterministic in CI (#247).
 - ruff caps the cyclomatic complexity of functions in `ttp/` at 15. The
   eight functions already above it carry a `noqa` and may not grow (#253).
-- mypy checks the critical modules strictly: every definition typed, generic
-  types parameterised, unreachable code and impossible comparisons reported
-  (#243).
 - Mutation testing runs every week (`mutation.yml`) on the 14 critical
   modules, and `make mutation` fails when a module's score drops below its
   floor in `scripts/mutation_floor.py` (62.7 % of mutants killed overall on

@@ -35,3 +35,7 @@ Instead of modifying the `/etc/resolv.conf` file directly, we use a stateless ke
 * **Cons**:
   * Unmounting requires root privileges.
   * If TTP is killed abruptly without running its cleanup phase, the overlay remains active until a manual `umount` or system reboot.
+
+## Verified by
+
+**system**: `.github/workflows/ci.yml#integration`; unit: `tests/test_dns.py::test_apply_dns_overlay`

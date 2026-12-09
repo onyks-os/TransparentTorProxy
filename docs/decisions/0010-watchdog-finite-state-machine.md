@@ -69,3 +69,7 @@ stateDiagram-v2
   * **Improved Observability**: State changes are cleanly logged, making the system's runtime behavior transparent to system administrators.
 * **Cons**:
   * Adds `transitions` as a runtime library dependency in `pyproject.toml`.
+
+## Verified by
+
+none: superseded, and the state machine was removed in #197

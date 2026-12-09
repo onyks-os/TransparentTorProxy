@@ -31,3 +31,7 @@ We implemented a split-tunneling architecture based on system UID/GID mapping an
 * **Cons**:
   * Care must be taken since any application run under the bypassed UID/GID will bypass the proxy and expose the host's real IP address.
   * Bypassed users/groups must exist on the system prior to starting TTP.
+
+## Verified by
+
+**system**: `tests/test_integration.py::test_split_tunneling_flow`; integration: `tests/test_nse_rules.py::test_bypassed_user_traffic_still_reaches_the_lan`

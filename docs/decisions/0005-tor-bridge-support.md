@@ -35,3 +35,7 @@ We integrated native support for Tor bridges and pluggable transports:
 * **Cons**:
   * Users must manually install pluggable transport helper binaries before running TTP with bridges.
   * Dynamic `torrc` generation is more complex and depends on paths of external binaries.
+
+## Verified by
+
+**acceptance**: `.github/workflows/vpn-vm.yml#required-vpn` (obfs4 bridge topology); unit: `tests/test_bridge_file.py`

@@ -139,3 +139,7 @@ changing the developer host's firewall, resolver or desktop session.
 - [systemd heartbeat protocol](https://www.freedesktop.org/software/systemd/man/latest/sd_watchdog_enabled.html)
 - [Desktop Notifications protocol](https://specifications.freedesktop.org/notification/latest/protocol.html)
 - [Suspend-aware Linux clocks](https://man7.org/linux/man-pages/man2/clock_gettime.2.html)
+
+## Verified by
+
+**system**: `.github/workflows/ci.yml#session-services`; unit: `tests/test_session_report.py`
