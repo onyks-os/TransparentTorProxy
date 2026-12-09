@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- CTL-1, atomic nftables loading, is verified with the real kernel (#268): in a
+  network namespace, a replacement table whose last rules the kernel rejects
+  (a jump loop) leaves the previous table unchanged and still containing DNS,
+  and a rejected first load leaves no partial `inet ttp` table.
 - `.github/cross-model-review.md` holds the prompt and checklist for a
   security review by a model of another family than the author's, for PRs
   that touch a critical module, packaging or a privilege boundary (#248).
