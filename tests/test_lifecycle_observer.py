@@ -23,9 +23,9 @@ import pytest
 
 pytest.importorskip("nse", minversion="2.6.0")
 
+from nse import StreamLog
 from nse.formats import pcap
 from nse.formats.beacon import clocked_frame
-from nse.models.stream import StreamLog
 from scapy.layers.inet import IP, TCP, UDP
 from scapy.layers.l2 import Ether
 from scapy.packet import Raw
