@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.github/cross-model-review.md` holds the prompt and checklist for a
   security review by a model of another family than the author's, for PRs
   that touch a critical module, packaging or a privilege boundary (#248).
+- mypy checks the critical modules strictly: every definition typed, generic
+  types parameterised, unreachable code and impossible comparisons reported
+  (#243).
 - Mutation testing runs every week (`mutation.yml`) on the 14 critical
   modules, and `make mutation` fails when a module's score drops below its
   floor in `scripts/mutation_floor.py` (62.7 % of mutants killed overall on
