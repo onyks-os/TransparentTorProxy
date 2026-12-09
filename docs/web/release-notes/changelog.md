@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and name the test or CI job that verifies each one, with its level; 12 of
   26 are verified at system level or above. `scripts/traceability.py` fails
   when such a reference points to a test or job that no longer exists (#254).
+- `make coverage` measures branches and fails when branch coverage drops
+  below 94 % in total or 95 % in the critical modules, the baseline rounded
+  down (`scripts/coverage_floor.py`, #242).
 - Bug fix PRs carry the new test's output failing on the base branch, who
   found the bug, and the test layer that should have caught it; bug reports
   ask for the first broken version and how it was found. Labels `escaped`,
