@@ -360,7 +360,7 @@ def start_command(
 
     # --- Step 4: Write lock file ---
     try:
-        kwargs_lock: dict = {}
+        kwargs_lock: dict[str, Any] = {}
         if users:
             kwargs_lock["bypass_users"] = users
         if groups:
