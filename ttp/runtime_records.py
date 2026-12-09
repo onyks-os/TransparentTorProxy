@@ -162,7 +162,9 @@ class RecordStore:
             return payload
         except FileNotFoundError:
             return None
-        except (OSError, ValueError) as exc:
+        # RecursionError: a record nested deeper than the parser's stack is
+        # corrupt evidence too, not a crash of the reader.
+        except (OSError, ValueError, RecursionError) as exc:
             raise StateError(f"Cannot inspect {name} observation: {exc}") from exc
 
     @contextmanager

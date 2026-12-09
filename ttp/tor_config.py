@@ -168,8 +168,11 @@ def _build_torrc_content(
             # must not depend on an upstream validator. A value spanning lines
             # would become extra directives in the config of the Tor daemon
             # that carries every connection on the host.
-            if any(ch in b for ch in "\n\r\v\f\x00"):
-                raise ValueError("Bridge value contains a line separator; refusing to write torrc")
+            # A trailing backslash continues the line in Tor's parser.
+            if any(ch in b for ch in "\n\r\v\f\x00") or b.endswith("\\"):
+                raise ValueError(
+                    "Bridge value contains a line separator or ends in a backslash; refusing to write torrc"
+                )
             lines.append(f"Bridge {b}")
 
     # No `User` directive: ttp-tor.service starts Tor as its account directly
