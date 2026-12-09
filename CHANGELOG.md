@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Bug fix PRs carry the new test's output failing on the base branch, who
+  found the bug, and the test layer that should have caught it; bug reports
+  ask for the first broken version and how it was found. Labels `escaped`,
+  `found-by:*` and `flaky` track where bugs come from (#240, #241).
 - Mutation testing of the critical modules with mutmut 3: `make mutation`,
   configured under `[tool.mutmut]`. Mutants go to the git-ignored `mutants/`,
   which `make clean` removes. A first run killed 62.6 % of the mutants with
