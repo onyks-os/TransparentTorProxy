@@ -33,7 +33,7 @@ def _loopback_expression(direction: str) -> list[dict[str, Any]]:
     return [{"match": {"op": "==", "left": {"meta": {"key": direction}}, "right": "lo"}}, {"accept": None}]
 
 
-def matches_emergency_contract(payload: object) -> bool:
+def matches_emergency_contract(payload: object) -> bool:  # noqa: C901 - capped by #253; may not grow
     """Accept only the expected inet hooks, drop policies and loopback rules.
 
     nft flush table retains the original output/prerouting NAT chains and named
