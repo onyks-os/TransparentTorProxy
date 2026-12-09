@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and name the test or CI job that verifies each one, with its level; 12 of
   26 are verified at system level or above. `scripts/traceability.py` fails
   when such a reference points to a test or job that no longer exists (#254).
+- The two blind-capture tests in `tests/test_nse_rules.py` also accept NSE
+  3.0.0's refusal (`CaptureError`, beacons missing) of the same window, and
+  the NSE imports that already have a public name use it (#252).
 - `make coverage` measures branches and fails when branch coverage drops
   below 94 % in total or 95 % in the critical modules, the baseline rounded
   down (`scripts/coverage_floor.py`, #242).
