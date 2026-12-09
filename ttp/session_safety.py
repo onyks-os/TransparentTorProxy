@@ -39,7 +39,7 @@ def emergency_latched(lock: dict[str, Any], *, store: RecordStore | None = None)
     return True
 
 
-def request_emergency(
+def request_emergency(  # noqa: C901 - capped by #253; may not grow
     lock: dict[str, Any],
     cause: Diagnostic,
     *,
