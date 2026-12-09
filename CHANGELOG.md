@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - mypy checks the critical modules strictly: every definition typed, generic
   types parameterised, unreachable code and impossible comparisons reported
   (#243).
+- The chaos observer's tests place each simulated packet by its send time,
+  the clock the capture orders frames by. A packet started just before the
+  hold beacon but sent after it was counted in the hold on a slow runner.
 - `scripts/ci_health.py` prints, for each workflow, the failure rate, the
   reruns and the median duration of its last 50 completed runs on `main`,
   from `gh run list` (#238).
