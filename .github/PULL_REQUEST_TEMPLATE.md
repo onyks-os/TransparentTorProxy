@@ -36,6 +36,7 @@
 - [ ] Documentation required by [`docs/documentation-policy.md`](../docs/documentation-policy.md) is updated.
 - [ ] An [ADR](../docs/decisions/) is added if this change is architectural.
 - [ ] All commits are signed off (`git commit -s`) per the [DCO](../CONTRIBUTING.md#developer-certificate-of-origin-dco).
+- [ ] A change to a critical module, `packaging/` or a privilege boundary has a [cross-model review](cross-model-review.md), each finding marked confirmed or false positive.
 
 ## Security considerations
 

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The README states the AI policy: AI agents write all of TTP, the
+  maintainer writes no code and works on measuring the result's reliability,
+  and the checks behind TTP's claims are listed with their current numbers.
 - Three messages from a real session read as problems when nothing was wrong:
   - `ttp check-leak` called an empty DNS TXT answer "inconclusive (exit 0)".
     Tor's DNSPort answers only A, AAAA and PTR, so no TXT answer is what Tor
@@ -26,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- JSON nested deeper than Python's parser can follow (about 10,000 levels)
+  no longer escapes as `RecursionError`. A runtime record holding it is
+  corrupt evidence (`StateError`), so `ttp start` and `ttp restart` report it
+  instead of crashing; an IP-check reply holding it is `response_json` (#247).
+- A bridge line ending in a backslash is refused. Tor reads such a line as
+  continuing on the next one, so with two bridges it saw one it could not
+  parse and `ttp start` failed after accepting the input. The torrc writer
+  refuses it too (#247).
 - `scripts/install.sh` could not upgrade a source install. It installs the
   wheel with `installer`, which refuses to overwrite a file, so a second run
   stopped at `/opt/ttp/venv/bin/ttp` with `FileExistsError`, possibly after
@@ -36,12 +47,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- `.github/cross-model-review.md` holds the prompt and checklist for a
+  security review by a model of another family than the author's, for PRs
+  that touch a critical module, packaging or a privilege boundary (#248).
+- Flaky tests have a rule and a quarantine (#249): a test that fails twice
+  in 30 days without a code change gets a `flaky` issue, and
+  `@pytest.mark.quarantine(until=..., issue=...)` lets it fail without failing
+  the run until that date. CI health on `main` is summarized weekly by
+  `stats.yml`.
+- Property-based tests for the nftables ruleset
+  (`tests/test_properties_ruleset.py`), over every configuration: the output
+  filter ends in a family-agnostic reject, only the uids, gids and bypass
+  slice asked for are exempt, no accept is keyed on UDP, IPv6 is dropped
+  before any accept when it is off, and systemd-resolved cannot send DNS
+  itself (#247).
+- A property-based test reads arbitrary bytes and malformed envelopes as a
+  runtime record: the result is a well-formed record, nothing, or
+  `StateError`, never another exception (#247).
 - The security objectives and controls carry IDs (`OBJ-1`…`6`, `CTL-1`…`20`)
   and name the test or CI job that verifies each one, with its level; 12 of
   26 are verified at system level or above. `scripts/traceability.py` fails
   when such a reference points to a test or job that no longer exists. The
   STRIDE threats carry IDs (`THR-FW-1`…) and every ADR ends with the test
   that verifies it (#254).
+- mypy checks all of `ttp/` strictly: every definition typed, generic types
+  parameterised, unreachable code and impossible comparisons reported (#243).
+- Property-based tests for the torrc (`tests/test_properties_torrc.py`),
+  derived from the threat model: no input adds a directive, every accepted
+  bridge line stays one bridge as Tor reads it, and the directives a session
+  relies on are always present. Deterministic in CI (#247).
+- ruff caps the cyclomatic complexity of functions in `ttp/` at 15. The
+  eight functions already above it carry a `noqa` and may not grow (#253).
+- Mutation testing runs every week (`mutation.yml`) on the 14 critical
+  modules, and `make mutation` fails when a module's score drops below its
+  floor in `scripts/mutation_floor.py` (62.7 % of mutants killed overall on
+  2026-12-09). The scores refresh one "Mutation survivors" issue. mutmut is
+  now in the `ci` lock (#246).
+- The two blind-capture tests in `tests/test_nse_rules.py` also accept NSE
+  3.0.0's refusal (`CaptureError`, beacons missing) of the same window, and
+  the NSE imports that already have a public name use it (#252).
+- `make coverage` measures branches and fails when branch coverage drops
+  below 94 % in total or 95 % in the critical modules, the baseline rounded
+  down (`scripts/coverage_floor.py`, #242).
 - Bug fix PRs carry the new test's output failing on the base branch, who
   found the bug, and the test layer that should have caught it; bug reports
   ask for the first broken version and how it was found. Labels `escaped`,

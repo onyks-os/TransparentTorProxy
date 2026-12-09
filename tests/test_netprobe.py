@@ -148,6 +148,14 @@ def test_the_child_turns_any_failure_into_no_answer(error):
         assert netprobe.fetch(URL) is None
 
 
+def test_a_body_nested_deeper_than_the_parser_is_no_answer():
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.read.return_value = b"[" * 20000
+    with patch.object(netprobe.urllib.request, "urlopen", return_value=response):
+        assert netprobe.fetch(URL) is None
+
+
 def test_without_a_nobody_account_the_conventional_ids_are_used():
     done = subprocess.CompletedProcess([], 0, stdout="null", stderr="")
     with (

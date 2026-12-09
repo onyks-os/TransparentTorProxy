@@ -71,7 +71,7 @@ __all__ = [
 
 
 @interruptible_start
-def start_command(
+def start_command(  # noqa: C901 - capped by #253; may not grow
     interface: Optional[str] = typer.Option(
         None,
         "--interface",
@@ -360,7 +360,7 @@ def start_command(
 
     # --- Step 4: Write lock file ---
     try:
-        kwargs_lock: dict = {}
+        kwargs_lock: dict[str, Any] = {}
         if users:
             kwargs_lock["bypass_users"] = users
         if groups:
