@@ -52,7 +52,7 @@ def close_redirected_or_retain(lock: dict | None) -> None:
         logger.info("Closed %d redirected TCP connection(s) before teardown.", closed)
 
 
-def do_stop() -> None:
+def do_stop() -> None:  # noqa: C901 - capped by #253; may not grow
     """Internal stop logic - shared by ``stop`` command and signal handler."""
     lock = state.read_lock()
     if lock is None:

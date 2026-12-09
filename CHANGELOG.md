@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- ruff caps the cyclomatic complexity of functions in `ttp/` at 15. The
+  eight functions already above it carry a `noqa` and may not grow (#253).
 - The chaos observer's tests place each simulated packet by its send time,
   the clock the capture orders frames by. A packet started just before the
   hold beacon but sent after it was counted in the hold on a slow runner.
