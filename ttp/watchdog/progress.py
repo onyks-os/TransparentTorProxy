@@ -9,7 +9,8 @@ import os
 import signal
 import socket
 from collections.abc import Callable
-from typing import TypeVar
+from types import FrameType
+from typing import NoReturn, TypeVar
 
 from ttp.exceptions import StateError
 
@@ -28,7 +29,7 @@ def bounded_check(operation: Callable[[], T], timeout: float) -> T:
     systemd's independent timeout is the backstop for uninterruptible work.
     """
 
-    def expire(signum, frame):
+    def expire(signum: int, frame: FrameType | None) -> NoReturn:
         raise CheckDeadline()
 
     previous = signal.signal(signal.SIGALRM, expire)
