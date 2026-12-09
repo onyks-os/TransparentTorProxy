@@ -10,6 +10,7 @@ import signal
 import subprocess
 import time
 from collections.abc import Callable
+from types import FrameType
 from typing import Any
 
 from ttp import dns, firewall, state, tor_install
@@ -24,7 +25,7 @@ from ttp.paths import resolve_optional
 from ttp.tor_detect import TOR_ACCOUNTS
 
 
-def close_redirected_or_retain(lock: dict | None) -> None:
+def close_redirected_or_retain(lock: dict[str, Any] | None) -> None:
     """Close redirected TCP sockets while the rules still hold them; else keep the rules.
 
     A socket of a connection redirected to the TransPort can outlive Tor and
@@ -198,7 +199,7 @@ def do_stop() -> None:  # noqa: C901 - capped by #253; may not grow
         raise typer.Exit(code=1 if not dns_restored else int(result.exit_code))
 
 
-def restore_without_session() -> dict | None:
+def restore_without_session() -> dict[str, Any] | None:
     """Restore the network without trusting a session record: ``stop --restore-only``.
 
     Everything is derived from the host, not from the lock: the managed Tor is
@@ -282,7 +283,7 @@ class StartInterrupted(BaseException):
         self.signum = signum
 
 
-def signal_handler(signum: int, frame) -> None:
+def signal_handler(signum: int, frame: FrameType | None) -> None:
     """SIGINT/SIGTERM during ``ttp start``: unwind it, see :class:`StartInterrupted`."""
     raise StartInterrupted(signum)
 

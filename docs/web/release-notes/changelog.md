@@ -29,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- JSON nested deeper than Python's parser can follow (about 10,000 levels)
+  no longer escapes as `RecursionError`. A runtime record holding it is
+  corrupt evidence (`StateError`), so `ttp start` and `ttp restart` report it
+  instead of crashing; an IP-check reply holding it is `response_json` (#247).
+- A bridge line ending in a backslash is refused. Tor reads such a line as
+  continuing on the next one, so with two bridges it saw one it could not
+  parse and `ttp start` failed after accepting the input. The torrc writer
+  refuses it too (#247).
 - `scripts/install.sh` could not upgrade a source install. It installs the
   wheel with `installer`, which refuses to overwrite a file, so a second run
   stopped at `/opt/ttp/venv/bin/ttp` with `FileExistsError`, possibly after
@@ -44,6 +52,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `@pytest.mark.quarantine(until=..., issue=...)` lets it fail without failing
   the run until that date. CI health on `main` is summarized weekly by
   `stats.yml`.
+- Property-based tests for the nftables ruleset
+  (`tests/test_properties_ruleset.py`), over every configuration: the output
+  filter ends in a family-agnostic reject, only the uids, gids and bypass
+  slice asked for are exempt, no accept is keyed on UDP, IPv6 is dropped
+  before any accept when it is off, and systemd-resolved cannot send DNS
+  itself (#247).
+- A property-based test reads arbitrary bytes and malformed envelopes as a
+  runtime record: the result is a well-formed record, nothing, or
+  `StateError`, never another exception (#247).
+- The security objectives and controls carry IDs (`OBJ-1`…`6`, `CTL-1`…`20`)
+  and name the test or CI job that verifies each one, with its level; 12 of
+  26 are verified at system level or above. `scripts/traceability.py` fails
+  when such a reference points to a test or job that no longer exists (#254).
+- mypy checks all of `ttp/` strictly: every definition typed, generic types
+  parameterised, unreachable code and impossible comparisons reported (#243).
+- Property-based tests for the torrc (`tests/test_properties_torrc.py`),
+  derived from the threat model: no input adds a directive, every accepted
+  bridge line stays one bridge as Tor reads it, and the directives a session
+  relies on are always present. Deterministic in CI (#247).
 - ruff caps the cyclomatic complexity of functions in `ttp/` at 15. The
   eight functions already above it carry a `noqa` and may not grow (#253).
 - mypy checks the critical modules strictly: every definition typed, generic
