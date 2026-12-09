@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- `make coverage` measures branches and fails when branch coverage drops
+  below 94 % in total or 95 % in the critical modules, the baseline rounded
+  down (`scripts/coverage_floor.py`, #242).
 - `scripts/ci_health.py` prints, for each workflow, the failure rate, the
   reruns and the median duration of its last 50 completed runs on `main`,
   from `gh run list` (#238).
