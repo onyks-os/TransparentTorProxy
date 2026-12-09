@@ -143,7 +143,7 @@ def _route(address: str, *, mark: int = 0, uid: int = 0) -> dict[str, Any]:
         raise VPNError("VPN effective route unavailable") from exc
 
 
-def inspect_profile(profile_uuid: str, *, no_ipv6: bool, tor_uid: int = 0) -> VPNPolicy:
+def inspect_profile(profile_uuid: str, *, no_ipv6: bool, tor_uid: int = 0) -> VPNPolicy:  # noqa: C901 - capped by #253; may not grow
     """Observe actual kernel settings as well as NetworkManager's public profile."""
     try:
         if not Path("/sys/fs/cgroup/cgroup.controllers").is_file():

@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A property-based test reads arbitrary bytes and malformed envelopes as a
   runtime record: the result is a well-formed record, nothing, or
   `StateError`, never another exception (#247).
+- ruff caps the cyclomatic complexity of functions in `ttp/` at 15. The
+  eight functions already above it carry a `noqa` and may not grow (#253).
 - mypy checks the critical modules strictly: every definition typed, generic
   types parameterised, unreachable code and impossible comparisons reported
   (#243).
