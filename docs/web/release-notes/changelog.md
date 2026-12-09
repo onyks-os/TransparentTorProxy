@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- JSON nested deeper than Python's parser can follow (about 10,000 levels)
+  no longer escapes as `RecursionError`. A runtime record holding it is
+  corrupt evidence (`StateError`), so `ttp start` and `ttp restart` report it
+  instead of crashing; an IP-check reply holding it is `response_json` (#247).
 - A bridge line ending in a backslash is refused. Tor reads such a line as
   continuing on the next one, so with two bridges it saw one it could not
   parse and `ttp start` failed after accepting the input. The torrc writer
@@ -43,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- A property-based test reads arbitrary bytes and malformed envelopes as a
+  runtime record: the result is a well-formed record, nothing, or
+  `StateError`, never another exception (#247).
 - The security objectives and controls carry IDs (`OBJ-1`…`6`, `CTL-1`…`20`)
   and name the test or CI job that verifies each one, with its level; 12 of
   26 are verified at system level or above. `scripts/traceability.py` fails
