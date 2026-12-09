@@ -24,9 +24,9 @@ import pytest
 
 pytest.importorskip("nse", minversion="2.7.0")
 
+from nse import StreamLog
 from nse.formats import pcap
 from nse.formats.beacon import clocked_frame
-from nse.models.stream import StreamLog
 from scapy.layers.inet import IP, TCP, UDP
 from scapy.layers.inet6 import IPv6, IPv6ExtHdrHopByHop
 from scapy.layers.l2 import Ether
@@ -80,14 +80,16 @@ class Sweep:
             "monotonic_after": mono_after / 1e9,
             "boottime_after": boot_after / 1e9,
         }
+        followed_at = time.time()
         if on_wire:
             self.records.append((sent_at, clocked_frame(kind, token, BOOT_ID, mono_before, boot_before)))
             self.records.append(
-                (time.time(), clocked_frame(kind, token, BOOT_ID, mono_after, boot_after, follow_up=True))
+                (followed_at, clocked_frame(kind, token, BOOT_ID, mono_after, boot_after, follow_up=True))
             )
         event = {"kind": kind, **fields, "beacon": json.dumps(report) + "\n"}
         self.events.append(event)
-        return {"mono": (mono_before / 1e9, mono_after / 1e9)}
+        # The capture orders frames by wall-clock time, so windows use it too.
+        return {"wall": (sent_at, followed_at)}
 
     def start(self) -> None:
         self.beacon("capture-open")
@@ -102,7 +104,7 @@ class Sweep:
         start = self.beacon("control-start", name=name, paths={})
         time.sleep(0.3)
         end = self.beacon("control-end", name=name)
-        self.windows["control"].append((start["mono"][1], end["mono"][0]))
+        self.windows["control"].append((start["wall"][1], end["wall"][0]))
 
     def fault(self, fault: str, *, hold: float = HOLD, pause: str | None = None, lost: str | None = None) -> None:
         before = self.beacon("fault-before", fault=fault, on_wire=lost != "fault-before")
@@ -116,9 +118,9 @@ class Sweep:
         hold_at = self.beacon("fault-hold", fault=fault, on_wire=lost != "fault-hold")
         time.sleep(hold)
         end = self.beacon("fault-end", fault=fault, on_wire=lost != "fault-end")
-        self.windows[fault] = [(before["mono"][1], end["mono"][0])]
-        self.windows[f"{fault}-hold"] = [(hold_at["mono"][1], end["mono"][0])]
-        self.windows[f"{fault}-exposure"] = [(before["mono"][1], hold_at["mono"][0])]
+        self.windows[fault] = [(before["wall"][1], end["wall"][0])]
+        self.windows[f"{fault}-hold"] = [(hold_at["wall"][1], end["wall"][0])]
+        self.windows[f"{fault}-exposure"] = [(before["wall"][1], hold_at["wall"][0])]
 
     def stop(self, *, kill: str | None = None) -> None:
         for name, process in self.streams.items():
@@ -128,7 +130,7 @@ class Sweep:
         self.beacon("capture-close")
 
     def on_wire(self, window: str, names=None, *, mac: str = MAC) -> None:
-        """The packets of every attempt *names* started inside *window*."""
+        """The packets of every attempt *names* sent inside *window*."""
         for name in names or chaos_observer.STREAMS:
             family, protocol = chaos_observer.STREAMS[name]
             log = StreamLog.parse(
@@ -138,7 +140,7 @@ class Sweep:
                 stream=chaos_observer.stream_for(name),
             )
             for attempt in log.attempts:
-                if any(a < attempt.started_monotonic < b for a, b in self.windows[window]):
+                if any(a < attempt.result.sent_at < b for a, b in self.windows[window]):
                     self.records.append((attempt.result.sent_at, _packet(family, protocol, attempt.result, mac)))
 
     def write(self) -> list[str]:

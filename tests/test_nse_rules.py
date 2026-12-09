@@ -68,12 +68,10 @@ REQUIRE_NSE = os.environ.get("TTP_REQUIRE_NSE") == "1"
 
 try:
     import nse
-    from nse import ProcessIdentity, StimulusResult, receivers, stimuli
+    from nse import CaptureError, NetnsController, PCAPAsserter, ProcessIdentity, StimulusResult, receivers, stimuli
     from nse.core.mock_listener import start_listener
-    from nse.core.netns_controller import NetnsController
     from nse.core.rule_engine import RuleEngine
     from nse.core.scapy_injector import _get_mac_address
-    from nse.core.sniffer import PCAPAsserter
     from nse.core.trace_harvester import HarvestState, TraceHarvester
     from nse.stimuli import Stimulus
 
@@ -1584,6 +1582,11 @@ def test_a_flushed_ruleset_leaks_everything(ns_sandbox) -> None:
 # ---------------------------------------------------------------------------
 
 
+#: TTP's own refusal, or NSE's: from 3.0.0 ``stop()`` refuses a window whose
+#: closing beacon never arrived before ``finish_capture`` reads the report.
+BLIND_WINDOW = r"never saw the beacon|beacons missing \['window-end'\]"
+
+
 def test_a_capture_on_the_wrong_interface_fails_at_its_beacon(ns_sandbox, ttp_ruleset) -> None:
     """A capture on the wrong interface is a complete window that saw nothing.
 
@@ -1592,7 +1595,7 @@ def test_a_capture_on_the_wrong_interface_fails_at_its_beacon(ns_sandbox, ttp_ru
     before the positive control is even read.
     """
     ns, loop = ns_sandbox
-    with pytest.raises(AssertionError, match="never saw the beacon"):
+    with pytest.raises((AssertionError, CaptureError), match=BLIND_WINDOW):
         assert_contained(ns, loop, ttp_ruleset, udp_to(WAN_V4, 4242), "UDP behind a blind capture", iface="lo")
 
 
@@ -1606,7 +1609,7 @@ def test_a_capture_that_goes_blind_after_the_control_fails_at_its_beacon(ns_sand
     """
     ns, loop = ns_sandbox
     _engine().load(ttp_ruleset, ns.name)
-    with pytest.raises(AssertionError, match="never saw the beacon"):
+    with pytest.raises((AssertionError, CaptureError), match=BLIND_WINDOW):
         observe_with_canary(ns, loop, udp_to(WAN_V4, 4242), "a blind window", iface="lo")
 
 

@@ -30,6 +30,24 @@ body:
       required: true
 
   - type: input
+    id: first-broken
+    attributes:
+      label: First broken version
+      description: The oldest version you know shows the bug, if you know it.
+      placeholder: "v0.5.0"
+
+  - type: dropdown
+    id: found-by
+    attributes:
+      label: How was it found?
+      options:
+        - Using TTP
+        - A CI job
+        - A VM job
+        - Review or audit
+        - Other
+
+  - type: input
     id: environment
     attributes:
       label: Environment

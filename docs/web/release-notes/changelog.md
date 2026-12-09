@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The README states the AI policy: AI agents write all of TTP, the
+  maintainer writes no code and works on measuring the result's reliability,
+  and the checks behind TTP's claims are listed with their current numbers.
 - Three messages from a real session read as problems when nothing was wrong:
   - `ttp check-leak` called an empty DNS TXT answer "inconclusive (exit 0)".
     Tor's DNSPort answers only A, AAAA and PTR, so no TXT answer is what Tor
@@ -38,6 +41,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - mypy checks all of `ttp/` strictly: every definition typed, generic types
   parameterised, unreachable code and impossible comparisons reported (#243).
+- Mutation testing runs every week (`mutation.yml`) on the 14 critical
+  modules, and `make mutation` fails when a module's score drops below its
+  floor in `scripts/mutation_floor.py` (62.7 % of mutants killed overall on
+  2026-12-09). The scores refresh one "Mutation survivors" issue. mutmut is
+  now in the `ci` lock (#246).
+- The two blind-capture tests in `tests/test_nse_rules.py` also accept NSE
+  3.0.0's refusal (`CaptureError`, beacons missing) of the same window, and
+  the NSE imports that already have a public name use it (#252).
+- `make coverage` measures branches and fails when branch coverage drops
+  below 94 % in total or 95 % in the critical modules, the baseline rounded
+  down (`scripts/coverage_floor.py`, #242).
+- Bug fix PRs carry the new test's output failing on the base branch, who
+  found the bug, and the test layer that should have caught it; bug reports
+  ask for the first broken version and how it was found. Labels `escaped`,
+  `found-by:*` and `flaky` track where bugs come from (#240, #241).
+- The chaos observer's tests place each simulated packet by its send time,
+  the clock the capture orders frames by. A packet started just before the
+  hold beacon but sent after it was counted in the hold on a slow runner.
 - `scripts/ci_health.py` prints, for each workflow, the failure rate, the
   reruns and the median duration of its last 50 completed runs on `main`,
   from `gh run list` (#238).
