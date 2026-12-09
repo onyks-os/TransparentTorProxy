@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- mypy checks all of `ttp/` strictly: every definition typed, generic types
+  parameterised, unreachable code and impossible comparisons reported (#243).
 - Property-based tests for the torrc (`tests/test_properties_torrc.py`),
   derived from the threat model: no input adds a directive, every accepted
   bridge line stays one bridge as Tor reads it, and the directives a session

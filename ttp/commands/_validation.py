@@ -14,6 +14,7 @@ import ipaddress
 import os
 import re
 import time
+from typing import Any
 
 import typer
 from rich.progress import (
@@ -135,7 +136,9 @@ def require_systemd() -> None:
         raise typer.Exit(code=1)
 
 
-def verify_tor(timeout: int = 180, *, verification_timeout: float = 60, lock: dict | None = None) -> Verification:
+def verify_tor(
+    timeout: int = 180, *, verification_timeout: float = 60, lock: dict[str, Any] | None = None
+) -> Verification:
     """Verify that traffic is routed through Tor, with bootstrap progress UI."""
     from ttp import tor_control
     from ttp.commands._common import _PREFIX, console, print_error

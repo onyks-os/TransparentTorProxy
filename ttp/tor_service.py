@@ -9,7 +9,7 @@ import logging
 import pwd
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from ttp import apparmor
 from ttp.exceptions import TorError
@@ -165,7 +165,7 @@ def start_tor_service(
     use_bridges: bool = False,
     bridges: Optional[list[str]] = None,
     disable_ipv6: bool = False,
-) -> dict | None:
+) -> dict[str, Any] | None:
     """Generate the runtime torrc and start a dedicated TTP Tor systemd service.
 
     Sequence:
