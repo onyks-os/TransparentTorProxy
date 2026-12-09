@@ -52,11 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- Three session boundaries are checked in a real session, in the integration
-  container (#267, #271, #272): `nobody` can neither write, create nor replace
-  anything under `/run/ttp`, nor shut Tor down through its control socket;
-  and after start and stop no new file exists outside `/run` except Tor's
-  guard cache and `/var/lib/ttp`.
+- Four session controls are checked in a real session, in the integration
+  container (#267, #269, #271, #272): `nobody` can neither write, create nor
+  replace anything under `/run/ttp`, nor shut Tor down through its control
+  socket; the DoH canary and resolvers resolve to `0.0.0.0` through the
+  session; and after start and stop no new file exists outside `/run` except
+  Tor's guard cache and `/var/lib/ttp`.
 - CTL-9, the teardown that keeps redirected connections from continuing in
   cleartext, names the VM test that already observes it from outside the
   guest (`vpn-vm.yml`, phase `explicit_stop`), instead of unit only (#270).

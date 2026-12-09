@@ -464,3 +464,17 @@ def test_an_unprivileged_process_cannot_alter_the_session_state(live_session: No
         with contextlib.suppress(OSError):
             os.unlink(os.path.join(path, ".nobody"))
     assert not writable, f"nobody could write session state: {writable}"
+
+
+@pytest.mark.integration
+def test_doh_canary_domains_resolve_to_nowhere_through_the_session(live_session: None) -> None:
+    """CTL-5: through the system resolver, Tor answers the DoH canary and resolvers with 0.0.0.0."""
+
+    def resolve_v4(name: str) -> set[str]:
+        return {str(info[4][0]) for info in socket.getaddrinfo(name, 443, socket.AF_INET, socket.SOCK_STREAM)}
+
+    # Positive control: resolution through the session works for an ordinary name.
+    ordinary = resolve_v4("check.torproject.org")
+    assert ordinary and "0.0.0.0" not in ordinary, f"ordinary resolution through Tor failed: {ordinary}"
+    for domain in ("use-application-dns.net", "cloudflare-dns.com", "dns.google"):
+        assert resolve_v4(domain) == {"0.0.0.0"}, f"{domain} resolved to {resolve_v4(domain)}, not 0.0.0.0"
