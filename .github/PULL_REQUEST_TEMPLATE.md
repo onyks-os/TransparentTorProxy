@@ -14,6 +14,20 @@
 
 <!-- Describe the tests you ran and how a reviewer can reproduce them. -->
 
+## For a bug fix
+
+<!-- Delete this section if the change is not a bug fix. -->
+
+- **Failing test:** the output of the new test failing on the base branch, before the fix
+  (squash merges lose the commit order, so it goes here):
+
+  ```text
+
+  ```
+
+- **Found by:** CI / VM job / user / review / maintainer by hand
+- **Why did it escape, and which test layer should have caught it?** (unit / NSE / VM / none)
+
 ## Checklist
 
 - [ ] `make verify` passes locally.

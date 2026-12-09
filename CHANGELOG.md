@@ -43,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - ruff caps the cyclomatic complexity of functions in `ttp/` at 15. The
   eight functions already above it carry a `noqa` and may not grow (#253).
+- Bug fix PRs carry the new test's output failing on the base branch, who
+  found the bug, and the test layer that should have caught it; bug reports
+  ask for the first broken version and how it was found. Labels `escaped`,
+  `found-by:*` and `flaky` track where bugs come from (#240, #241).
 - The chaos observer's tests place each simulated packet by its send time,
   the clock the capture orders frames by. A packet started just before the
   hold beacon but sent after it was counted in the hold on a slow runner.
