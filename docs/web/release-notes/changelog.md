@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- JSON nested deeper than Python's parser can follow (about 10,000 levels)
+  no longer escapes as `RecursionError`. A runtime record holding it is
+  corrupt evidence (`StateError`), so `ttp start` and `ttp restart` report it
+  instead of crashing; an IP-check reply holding it is `response_json` (#247).
 - `scripts/install.sh` could not upgrade a source install. It installs the
   wheel with `installer`, which refuses to overwrite a file, so a second run
   stopped at `/opt/ttp/venv/bin/ttp` with `FileExistsError`, possibly after
@@ -39,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- A property-based test reads arbitrary bytes and malformed envelopes as a
+  runtime record: the result is a well-formed record, nothing, or
+  `StateError`, never another exception (#247).
 - Mutation testing runs every week (`mutation.yml`) on the 14 critical
   modules, and `make mutation` fails when a module's score drops below its
   floor in `scripts/mutation_floor.py` (62.7 % of mutants killed overall on

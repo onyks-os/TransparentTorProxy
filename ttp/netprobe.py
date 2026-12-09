@@ -47,7 +47,8 @@ def fetch(url: str) -> object | None:
         with urllib.request.urlopen(request, timeout=15) as response:
             payload: object = json.loads(response.read(_MAX_BODY).decode())
         return payload
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+    # RecursionError: JSON nested deeper than the parser's stack.
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, RecursionError):
         return None
 
 
@@ -104,7 +105,7 @@ def fetch_report(url: str, timeout: float) -> dict[str, object]:
         return {"error": "connection_error"}
     except UnicodeError:
         return {"error": "response_encoding"}
-    except ValueError:
+    except (ValueError, RecursionError):
         return {"error": "response_json"}
 
 
