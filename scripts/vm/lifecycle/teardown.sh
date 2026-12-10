@@ -13,6 +13,14 @@
 # never continue in cleartext. A control without TTP shows that the capture
 # sees them when they do go out.
 #
+# Then the same with `ttp stop` interrupted (SIGINT, as a Ctrl-C) right after
+# each of its phases returns (stop_checkpoint.py). No contract says what an
+# interrupted stop leaves, so only what must hold anyway is judged: the stop
+# does not exit 0, the table is still there if the rules were not yet
+# released, a second `ttp stop` completes and leaves nothing, and no frame of
+# the live sockets reaches the wire. What the interruption left is recorded
+# in state-interrupted-<phase>.txt.
+#
 #   VM_WORK=~/.cache/ttp-teardown-vm [VM_DISTRO=fedora] [NSE_PYTHON=venv/bin/python] \
 #       scripts/vm/lifecycle/teardown.sh
 #
@@ -38,6 +46,7 @@ mkdir -p "$OBS"
 FAILED=0
 
 SOCKETS=/usr/local/lib/ttp-l02/live_sockets.py
+STOP_HOOK=/usr/local/lib/ttp-l02/stop_checkpoint.py
 # observer.py's PROBE_DST and SOCKET_PORT (a unit test keeps them in step).
 TARGET="198.51.100.7 8000"
 HOLD=60
@@ -68,6 +77,7 @@ vm_wait_ready 600
 vm_install_ttp "$ROOT"
 install_agents
 vm_ssh "sudo install -d ${SOCKETS%/*} && sudo tee $SOCKETS >/dev/null" <"$HERE/live_sockets.py"
+vm_ssh "sudo tee $STOP_HOOK >/dev/null" <"$HERE/stop_checkpoint.py"
 
 vm_capture_start teardown
 
@@ -98,6 +108,27 @@ for mode in $MODES; do
     beacon "$mode-close"
     sockets_stop "$mode"
     snapshot "after-$mode"
+    vm_ssh 'sudo ttp stop --restore-only >/dev/null 2>&1' || true
+done
+
+# --- `ttp stop` interrupted after each phase ------------------------------------
+INTERRUPTED="lockdown tor sockets release dns"
+declare -A ISTART ICOUNT IRC RERUN
+for phase in $INTERRUPTED; do
+    name="interrupted-$phase"
+    ISTART[$phase]="$(vm_ssh "sudo ttp start --bootstrap-timeout 300 >/var/tmp/start-$name.log 2>&1; echo \$?" | tail -1)"
+    beacon "$name-open"
+    sockets_start "$name"
+    sleep 5
+    ICOUNT[$phase]="$(vm_ssh "ss -Htan '( dport = :${TARGET#* } )' | wc -l")"
+    IRC[$phase]="$(vm_ssh "sudo /opt/ttp/venv/bin/python $STOP_HOOK $phase >/var/tmp/teardown-$name.log 2>&1; echo \$?" | tail -1)"
+    vm_ssh "cat /var/tmp/teardown-$name.log" >"$VM_WORK/teardown-$name.log" 2>&1 || true
+    snapshot "$name"
+    RERUN[$phase]="$(vm_ssh "sudo ttp stop >/var/tmp/rerun-$name.log 2>&1; echo \$?" | tail -1)"
+    sleep 30
+    beacon "$name-close"
+    sockets_stop "$name"
+    snapshot "after-$name"
     vm_ssh 'sudo ttp stop --restore-only >/dev/null 2>&1' || true
 done
 vm_capture_stop
@@ -133,6 +164,42 @@ for mode in $MODES; do
         fi
     fi
     sockets_judge "$mode: no live socket in cleartext" "$mode" none
+done
+
+for phase in $INTERRUPTED; do
+    name="interrupted-$phase"
+    if [ "${ISTART[$phase]}" != 0 ] && [ "${ISTART[$phase]}" != 3 ]; then
+        check "stop interrupted after $phase: session started" fail "ttp start exited ${ISTART[$phase]}"
+        continue
+    fi
+    if [ "${ICOUNT[$phase]:-0}" -le 0 ]; then
+        check "stop interrupted after $phase: live sockets" fail "none: nothing below means anything"
+        continue
+    fi
+    if ! grep -q "\[L02\] checkpoint reached: $phase" "$VM_WORK/teardown-$name.log"; then
+        check "stop interrupted after $phase: checkpoint" fail "never reached (exit ${IRC[$phase]}); see teardown-$name.log"
+        continue
+    fi
+    if [ "${IRC[$phase]}" != 0 ]; then
+        check "stop interrupted after $phase: exit code" pass "${IRC[$phase]}"
+    else
+        check "stop interrupted after $phase: exit code" fail "0: an interrupted stop claimed success"
+    fi
+    case "$phase" in
+    lockdown | tor | sockets)
+        if [ "$(state_is "$name")" = yes ]; then
+            check "stop interrupted after $phase: still contained" pass "the table is still there"
+        else
+            check "stop interrupted after $phase: still contained" fail "no table before the release; see state-$name.txt"
+        fi
+        ;;
+    esac
+    if [ "${RERUN[$phase]}" = 0 ] && no_session_left "after-$name"; then
+        check "stop interrupted after $phase: a second stop completes" pass "exit 0, nothing left"
+    else
+        check "stop interrupted after $phase: a second stop completes" fail "exit ${RERUN[$phase]}; see state-after-$name.txt"
+    fi
+    sockets_judge "stop interrupted after $phase: no live socket in cleartext" "$name" none
 done
 
 exit "$FAILED"
