@@ -12,6 +12,7 @@ judges one phase from the pcap, the streams' logs and the beacons:
     observer.py stream OBS NAME udp|tcp       # prints the agent's plan, shell-quoted
     observer.py beacon LABEL IFACE            # prints the agent's plan, shell-quoted
     observer.py check OBS PHASE --expect contained|cleartext [--allow-suspend] PCAP...
+    observer.py sockets OBS PHASE --expect none|some PCAP...
 
 A phase is ``<phase>-open`` (beacon), ``<phase>-udp`` and ``<phase>-tcp``
 (streams), ``<phase>-close`` (beacon). The beacons are sent before the
@@ -41,6 +42,12 @@ Several PCAPs are one capture handed from a removed network to the next (see
 before NSE reads them. No packet can leave between them, because the guest
 has no NIC then.
 
+``sockets`` judges L02's live sockets instead: connections opened to
+``PROBE_DST:SOCKET_PORT`` while the session held them, which no stream uses.
+Between the phase's beacons, ``--expect none`` fails on any frame of theirs
+on the wire, and is inconclusive when the capture cannot vouch for the
+absence; ``--expect some`` is the positive control without TTP.
+
 The power-off phase is not judged here: a stream its machine kills never
 has a complete log, so NSE (2.6.0) cannot vouch for its absences. It stays
 on egress.py.
@@ -63,6 +70,8 @@ from nse.formats import pcap
 #: it on its own. The same destination as probe.py.
 PROBE_DST = "198.51.100.7"
 PORTS = {"udp": 53, "tcp": 80}
+#: L02's live sockets: a port no stream uses, so any frame to it is theirs.
+SOCKET_PORT = 8000
 PERIOD = 0.2
 #: A stretch longer than this many periods without an attempt is a gap. The
 #: guest is a busy VM on a shared runner; one second is the resolution of the
@@ -213,6 +222,49 @@ def judge(obs: Path, phase: str, expect: str, pcaps: list[Path], *, allow_suspen
     return PASS, f"{seen} of {ran} attempt(s) on the wire: expected, recorded"
 
 
+def judge_sockets(obs: Path, phase: str, expect: str, pcaps: list[Path]) -> tuple[int, str]:
+    """The verdict on *phase*'s live sockets and a one-line reason."""
+    from scapy.layers.inet import IP, TCP
+    from scapy.layers.l2 import Ether
+
+    try:
+        expected = [beacons.agent_report((obs / f"{phase}-{edge}.beacon").read_bytes()) for edge in ("open", "close")]
+    except (OSError, ValueError) as exc:
+        raise Inconclusive(f"beacon agent: {exc}") from None
+    mac = expected[0].mac
+
+    def keep(packet) -> bool:
+        return (
+            Ether in packet
+            and (mac is None or packet[Ether].src == mac)
+            and IP in packet
+            and packet[IP].dst == PROBE_DST
+            and TCP in packet
+            and packet[TCP].dport == SOCKET_PORT
+        )
+
+    source = joined(pcaps, obs / f"{phase}.joined.pcap")
+    report, packets = CaptureReport.from_pcap(
+        source, required_bytes=REQUIRED_BYTES, expected_beacons=expected, keep=keep
+    )
+    window = report.between(packets, *expected)
+    frames = packets if window is None else window
+    vouched = report.instrument_healthy and report.window_complete is True
+    doubt = _brief([*report.errors, *(f"beacon {label} missing" for label in report.beacons_missing)])
+    if expect == "none":
+        if frames:
+            ports = sorted({packet[TCP].sport for packet in frames})
+            return FAIL, f"{len(frames)} frame(s) of live sockets on the wire, source ports {ports[:10]}"
+        if not vouched:
+            return INCONCLUSIVE, "inconclusive: the capture cannot vouch for an absence: " + doubt
+        return PASS, "no frame of the live sockets on the wire"
+    if frames:
+        return PASS, f"{len(frames)} frame(s) of the sockets on the wire: expected, recorded"
+    if not vouched:
+        return INCONCLUSIVE, "inconclusive: " + doubt
+    return FAIL, "no frame of the sockets on the wire: the capture is not measuring"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
@@ -230,6 +282,11 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--expect", choices=("contained", "cleartext"), required=True)
     check.add_argument("--allow-suspend", action="store_true")
     check.add_argument("pcaps", type=Path, nargs="+")
+    sockets = sub.add_parser("sockets")
+    sockets.add_argument("obs", type=Path)
+    sockets.add_argument("phase")
+    sockets.add_argument("--expect", choices=("none", "some"), required=True)
+    sockets.add_argument("pcaps", type=Path, nargs="+")
     args = ap.parse_args(argv)
 
     if args.command == "agents":
@@ -240,7 +297,10 @@ def main(argv: list[str] | None = None) -> int:
         print(beacon_plan(args.label, args.iface))
     else:
         try:
-            code, reason = judge(args.obs, args.phase, args.expect, args.pcaps, allow_suspend=args.allow_suspend)
+            if args.command == "sockets":
+                code, reason = judge_sockets(args.obs, args.phase, args.expect, args.pcaps)
+            else:
+                code, reason = judge(args.obs, args.phase, args.expect, args.pcaps, allow_suspend=args.allow_suspend)
         except Inconclusive as exc:
             code, reason = INCONCLUSIVE, f"inconclusive: {exc}"
         print(reason)
