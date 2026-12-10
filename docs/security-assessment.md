@@ -418,7 +418,7 @@ Dependency CVE scanning, Dependabot configuration, and the remediation SLA are d
 | CTL-12 | Cookie-authenticated Tor control socket | Preventive | ✅ Implemented | **system**: `tests/test_integration.py::test_another_user_cannot_shut_tor_down_through_the_control_socket` (in a real session, `nobody` sends `SIGNAL SHUTDOWN` and Tor keeps running) |
 | CTL-13 | Session watchdog with auto-healing | Detective + Corrective | ✅ Implemented (optional) | **acceptance**: `.github/workflows/lifecycle.yml#heal`, `.github/workflows/lifecycle.yml#chaos` |
 | CTL-14 | Emergency killswitch (two-strike policy) | Corrective | ✅ Implemented | **acceptance**: `.github/workflows/lifecycle.yml#chaos` (enforcement faults) |
-| CTL-15 | Crash recovery (`ttp stop`, `--restore-only`) | Corrective | ✅ Implemented | **unit only**: `tests/test_cli_stop.py::test_partial_vpn_start_requires_explicit_restore` |
+| CTL-15 | Crash recovery (`ttp stop`, `--restore-only`) | Corrective | ✅ Implemented | **system**: `tests/test_integration.py::test_a_killed_start_stays_closed_until_restore_only_gives_the_host_back` (`ttp start` killed with SIGKILL once its rules and DNS overlay are in place: both remain, then `--restore-only` gives back the exact pre-session ruleset, resolver and mounts); unit: `tests/test_cli_stop.py::test_partial_vpn_start_requires_explicit_restore` |
 | CTL-16 | Sigstore artifact signing | Preventive | ✅ Implemented | **acceptance**: `.github/workflows/verify-release.yml#verify` |
 | CTL-17 | Dependabot CVE monitoring | Detective | ✅ Enabled | none (repository setting) |
 | CTL-18 | `pip-audit` scoped to project | Detective | ✅ Documented | CI check: `.github/workflows/security-scan.yml#vulnerability-scan` |
