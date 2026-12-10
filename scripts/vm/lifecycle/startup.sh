@@ -54,7 +54,8 @@ start_at() {
     vm_ssh "cat /var/tmp/start-$log.log" >"$VM_WORK/start-$log.log" 2>&1 || true
 }
 
-reached() { grep -q "^\[L01\] checkpoint reached: ${2:-$1}" "$VM_WORK/start-$1.log"; }
+# Not anchored: start may have printed part of a line ("Detecting Tor... ") first.
+reached() { grep -q "\[L01\] checkpoint reached: ${2:-$1}" "$VM_WORK/start-$1.log"; }
 
 trap 'vm_kill' EXIT
 
