@@ -234,8 +234,9 @@ vm_install_ttp() {
 }
 
 # Everything that says which state the guest is in, as one text report.
-vm_snapshot_state() {
-    vm_ssh 'sudo bash -s' <<'EOF'
+# The snapshot as a script, for a guest that SSH cannot reach (vm_harness execute).
+vm_snapshot_script() {
+    cat <<'EOF'
 echo "## nft tables";            nft list tables 2>&1
 echo "## inet ttp present";      nft list table inet ttp >/dev/null 2>&1 && echo yes || echo no
 echo "## /run/ttp";              ls -la /run/ttp 2>&1
@@ -247,3 +248,5 @@ echo "## ttp status";            ttp status 2>&1 | tail -20
 echo "## default route";         ip route show default 2>&1
 EOF
 }
+
+vm_snapshot_state() { vm_snapshot_script | vm_ssh 'sudo bash -s'; }

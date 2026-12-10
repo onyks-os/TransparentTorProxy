@@ -43,6 +43,7 @@ on:
       - "tests/test_automap_capture.py"
       - "tests/test_lifecycle_observer.py"
       - "tests/test_start_checkpoint.py"
+      - "tests/test_stop_checkpoint.py"
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:

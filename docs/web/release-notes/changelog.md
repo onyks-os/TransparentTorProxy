@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The teardown VM job also interrupts `ttp stop` with SIGINT after each of
+  its phases (#220): the interrupted stop must not exit 0, the table must
+  still be there before the rules are released, a second `ttp stop` must
+  complete and leave nothing, and no live socket may reach the wire.
 - A new VM job tears a session down with live application sockets (#220):
   for `ttp stop`, `ttp stop --restore-only` and `ttp restart`, connections
   opened through the session (orphans and connections that keep sending)
