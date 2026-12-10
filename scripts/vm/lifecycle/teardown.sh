@@ -121,10 +121,17 @@ for phase in $INTERRUPTED; do
     sockets_start "$name"
     sleep 5
     ICOUNT[$phase]="$(vm_ssh "ss -Htan '( dport = :${TARGET#* } )' | wc -l")"
-    IRC[$phase]="$(vm_ssh "sudo /opt/ttp/venv/bin/python $STOP_HOOK $phase >/var/tmp/teardown-$name.log 2>&1; echo \$?" | tail -1)"
+    # Over the guest agent, not SSH: a stop interrupted after its lockdown
+    # leaves the guest closed, SSH included, until the second stop.
+    out="$(vm_harness execute --timeout 180 "
+        rc=0; /opt/ttp/venv/bin/python $STOP_HOOK $phase >/var/tmp/teardown-$name.log 2>&1 || rc=\$?; echo IRC \$rc
+        { $(vm_snapshot_script); } >/var/tmp/state-$name.txt 2>&1 || true
+        rc=0; /usr/local/bin/ttp stop >/var/tmp/rerun-$name.log 2>&1 || rc=\$?; echo RERUN \$rc
+    " || true)"
+    IRC[$phase]="$(sed -n 's/^IRC //p' <<<"$out")"
+    RERUN[$phase]="$(sed -n 's/^RERUN //p' <<<"$out")"
     vm_ssh "cat /var/tmp/teardown-$name.log" >"$VM_WORK/teardown-$name.log" 2>&1 || true
-    snapshot "$name"
-    RERUN[$phase]="$(vm_ssh "sudo ttp stop >/var/tmp/rerun-$name.log 2>&1; echo \$?" | tail -1)"
+    vm_ssh "cat /var/tmp/state-$name.txt" >"$VM_WORK/state-$name.txt" 2>&1 || true
     sleep 30
     beacon "$name-close"
     sockets_stop "$name"
