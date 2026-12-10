@@ -305,3 +305,63 @@ def test_the_cli_exit_code_is_the_verdict(run: Run, capsys: pytest.CaptureFixtur
     path = run.write(run.obs / "capture.pcap")
     assert observer.main(["check", str(run.obs), PHASE, "--expect", "contained", str(path)]) == observer.FAIL
     assert "on the wire" in capsys.readouterr().out
+
+
+# --- L02's live sockets ------------------------------------------------------
+
+
+def _socket_frame(sport: int = 40000) -> bytes:
+    return bytes(Ether() / IP(src="10.0.2.15", dst=observer.PROBE_DST) / TCP(sport=sport, dport=observer.SOCKET_PORT))
+
+
+def judge_sockets(run: Run, expect: str = "none") -> tuple[int, str]:
+    path = run.write(run.obs / "capture.pcap")
+    try:
+        return observer.judge_sockets(run.obs, PHASE, expect, [path])
+    except observer.Inconclusive as exc:
+        return observer.INCONCLUSIVE, str(exc)
+
+
+def _socket_phase(run: Run, *, frames: int = 0, close_on_wire: bool = True) -> None:
+    run.beacon("open")
+    for i in range(frames):
+        run.records.append((time.time(), _socket_frame(40000 + i)))
+        time.sleep(0.01)
+    run.beacon("close", on_wire=close_on_wire)
+
+
+def test_no_frame_of_the_live_sockets_passes(run: Run) -> None:
+    _socket_phase(run)
+    assert judge_sockets(run)[0] == observer.PASS
+
+
+def test_a_frame_of_a_live_socket_fails(run: Run) -> None:
+    _socket_phase(run, frames=1)
+    code, reason = judge_sockets(run)
+    assert code == observer.FAIL, reason
+    assert "40000" in reason
+
+
+def test_a_socket_frame_before_the_phase_is_not_its_leak(run: Run) -> None:
+    run.records.append((time.time(), _socket_frame()))  # the control without TTP, earlier
+    time.sleep(0.01)
+    _socket_phase(run)
+    assert judge_sockets(run)[0] == observer.PASS
+
+
+def test_an_absence_without_the_closing_beacon_is_inconclusive(run: Run) -> None:
+    _socket_phase(run, close_on_wire=False)
+    assert judge_sockets(run)[0] == observer.INCONCLUSIVE
+
+
+def test_the_positive_control_needs_the_sockets_on_the_wire(run: Run) -> None:
+    _socket_phase(run, frames=2)
+    assert judge_sockets(run, "some")[0] == observer.PASS
+    other = Run(run.obs)
+    _socket_phase(other)
+    assert judge_sockets(other, "some")[0] == observer.FAIL
+
+
+def test_the_teardown_run_targets_what_the_judge_reads() -> None:
+    script = (Path(__file__).resolve().parents[1] / "scripts/vm/lifecycle/teardown.sh").read_text()
+    assert f'TARGET="{observer.PROBE_DST} {observer.SOCKET_PORT}"' in script

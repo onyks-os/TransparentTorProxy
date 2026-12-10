@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- A new VM job tears a session down with live application sockets (#220):
+  for `ttp stop`, `ttp stop --restore-only` and `ttp restart`, connections
+  opened through the session (orphans and connections that keep sending)
+  must not reach the wire in cleartext, from before the teardown to a minute
+  after it, judged from the capture outside the VM against a control without
+  TTP.
 - The startup VM job also makes each phase before the session record fail
   (Tor, rules, DNS, session record) with the error it raises in production
   (#219): start must exit 1, leave no session behind, and the capture outside
