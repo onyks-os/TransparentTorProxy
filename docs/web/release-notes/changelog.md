@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Crash recovery is checked in a real session (#273): `ttp start` killed
+  with SIGKILL leaves its rules and DNS overlay in place, and
+  `ttp stop --restore-only` then gives back the exact pre-session ruleset,
+  resolver and mounts.
 - Four session controls are checked in a real session, in the integration
   container (#267, #269, #271, #272): `nobody` can neither write, create nor
   replace anything under `/run/ttp`, nor shut Tor down through its control
