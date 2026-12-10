@@ -32,3 +32,28 @@ def test_the_action_runs_once_after_the_call_returns(monkeypatch) -> None:
     assert dns.apply_dns() == {"backup": True}
     dns.apply_dns()
     assert order == ["apply", signal.SIGTERM, "apply"]
+
+
+@pytest.mark.parametrize("phase", list(start_checkpoint.FAILURES))
+def test_every_failure_is_a_call_start_makes_and_handles(phase) -> None:
+    from ttp.commands import _tor_setup
+
+    module_name, name, error = start_checkpoint.FAILURES[phase]
+    assert callable(getattr(importlib.import_module(module_name), name))
+    source = inspect.getsource(start.start_command) + inspect.getsource(_tor_setup.setup_managed_tor)
+    assert f"{name}(" in source
+    # The injected error must be the one start's handler for this phase catches.
+    assert f"except {error}" in source
+
+
+def test_the_failure_is_raised_once_instead_of_the_call(monkeypatch) -> None:
+    from ttp import dns
+    from ttp.exceptions import DNSError
+
+    calls = []
+    monkeypatch.setattr(dns, "apply_dns", lambda **_k: calls.append("apply") or {"backup": True})
+    start_checkpoint.install_failure("dns")
+    with pytest.raises(DNSError, match="injected"):
+        dns.apply_dns()
+    assert calls == []
+    assert dns.apply_dns() == {"backup": True}

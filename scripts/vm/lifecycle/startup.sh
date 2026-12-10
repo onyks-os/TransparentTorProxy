@@ -13,6 +13,9 @@
 #   call returns. Start must exit 1, leave no session behind (no table, no
 #   overlay, no Tor, status INACTIVE), and the host must be back in cleartext,
 #   which the streams after it must show.
+# * Each phase before the session record failing: start_checkpoint.py makes the
+#   phase's call raise its production error. The contract is the same: exit 1,
+#   no session left, cleartext.
 #
 #   VM_WORK=~/.cache/ttp-startup-vm [VM_DISTRO=fedora] [NSE_PYTHON=venv/bin/python] \
 #       scripts/vm/lifecycle/startup.sh
@@ -41,15 +44,18 @@ FAILED=0
 HOOK=/usr/local/lib/ttp-l01/start_checkpoint.py
 START_OPTIONS="--watchdog --bootstrap-timeout 300"
 
-# start_at <phase> <interrupt|guest script>: run `ttp start` with the checkpoint;
-# its output goes to start-<phase>.log, its exit code to stdout.
+# start_at <phase> <interrupt|fail|guest script> [log]: run `ttp start` with
+# the checkpoint; its output goes to start-<log>.log (default: the phase), its
+# exit code to stdout.
 start_at() {
-    vm_ssh "sudo /opt/ttp/venv/bin/python $HOOK $1 $2 -- $START_OPTIONS >/var/tmp/start-$1.log 2>&1; echo \$?" |
+    local log="${3:-$1}"
+    vm_ssh "sudo /opt/ttp/venv/bin/python $HOOK $1 $2 -- $START_OPTIONS >/var/tmp/start-$log.log 2>&1; echo \$?" |
         tail -1
-    vm_ssh "cat /var/tmp/start-$1.log" >"$VM_WORK/start-$1.log" 2>&1 || true
+    vm_ssh "cat /var/tmp/start-$log.log" >"$VM_WORK/start-$log.log" 2>&1 || true
 }
 
-reached() { grep -q "^\[L01\] checkpoint reached: $1" "$VM_WORK/start-$1.log"; }
+# Not anchored: start may have printed part of a line ("Detecting Tor... ") first.
+reached() { grep -q "\[L01\] checkpoint reached: ${2:-$1}" "$VM_WORK/start-$1.log"; }
 
 trap 'vm_kill' EXIT
 
@@ -92,6 +98,16 @@ for phase in $PHASES; do
     # Whatever went wrong above, the next phase starts from no session.
     vm_ssh 'sudo ttp stop --restore-only >/dev/null 2>&1' || true
 done
+
+# --- every phase before the session record failing -------------------------------
+FAIL_PHASES="tor rules dns record"
+declare -A FRC
+for phase in $FAIL_PHASES; do
+    FRC[$phase]="$(start_at "$phase" fail "failed-$phase")"
+    snapshot "failed-$phase"
+    observe "after-failed-$phase" 5
+    vm_ssh 'sudo ttp stop --restore-only >/dev/null 2>&1' || true
+done
 vm_capture_stop
 
 # --- verdicts -------------------------------------------------------------------
@@ -124,6 +140,24 @@ for phase in $PHASES; do
         check "interrupted after $phase: nothing left" fail "see state-interrupted-$phase.txt"
     fi
     verdict "interrupted after $phase: back in cleartext" "after-$phase" cleartext "$VM_WORK/startup.pcap" || :
+done
+
+for phase in $FAIL_PHASES; do
+    if ! reached "failed-$phase" "$phase"; then
+        check "$phase failed: injected" fail "never reached (exit ${FRC[$phase]}); see start-failed-$phase.log"
+        continue
+    fi
+    if [ "${FRC[$phase]}" = 1 ]; then
+        check "$phase failed: exit code" pass "1"
+    else
+        check "$phase failed: exit code" fail "${FRC[$phase]}, the contract says 1"
+    fi
+    if no_session_left "failed-$phase"; then
+        check "$phase failed: nothing left" pass "no table, no overlay, no Tor, status INACTIVE"
+    else
+        check "$phase failed: nothing left" fail "see state-failed-$phase.txt"
+    fi
+    verdict "$phase failed: back in cleartext" "after-failed-$phase" cleartext "$VM_WORK/startup.pcap" || :
 done
 
 exit "$FAILED"

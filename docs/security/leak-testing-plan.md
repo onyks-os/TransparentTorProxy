@@ -311,7 +311,7 @@ missing when only part of a scenario is covered.
 | F01 | measured | #149, #195: three chaos variants with six continuous NSE streams, judged per fault window from outside the guest | — |
 | F02 | measured | #216: watchdog SIGKILL and SIGSTOP in the three chaos variants, zero egress required | A timed-out check, a lost event subscription, a restart over an existing emergency latch |
 | F03 | implemented | `unmount_dns` fault in the chaos sweep | Resolver restart, overlay replacement, unreadable evidence |
-| L01 | implemented | #185: an interrupted `ttp start` undoes itself (unit tests) | External observation of each interrupted phase in a VM |
+| L01 | measured | #185 (unit tests), #232: each phase interrupted, and each phase before the session record failing, observed from outside a VM | Failures after the session record (notifications, watchdog, verification): unit tests only |
 | L02 | implemented | 0.5.0: redirected sockets closed before teardown (`SOCK_DESTROY`), VPN guard tests | Stop/restore-only/partial-cleanup matrix under continuous observation |
 | L03 | measured | #189: shutdown, reboot and suspend/resume (Debian, Fedora) judged by NSE | Power-off, see O02 |
 | N01–N03 | planned | Competing-ruleset shapes in the NSE suite (N03, without live reloads) | Every row |
