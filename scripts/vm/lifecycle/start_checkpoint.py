@@ -5,14 +5,18 @@
 Runs in the guest, as root, with TTP's own Python:
 
     start_checkpoint.py PHASE interrupt -- [ttp start options]
+    start_checkpoint.py PHASE fail -- [ttp start options]
     start_checkpoint.py PHASE SCRIPT -- [ttp start options]
 
 PHASE names the call that ends a phase of ``ttp start`` (see
 docs/web/explanation/startup.md). When that call returns, ``interrupt`` sends
 SIGTERM to this process, so start's own handler unwinds from exactly that
-point. A SCRIPT is run with bash instead, before start goes on: startup.sh uses
-it to send a beacon and start the streams the moment the first barrier is
-committed.
+point. ``fail`` makes the call of a phase before the session record fail
+instead, with the error it raises in production, so start's own handler for
+that phase runs; the call fails without effect, as each of them undoes its own
+partial change. A SCRIPT is run with bash instead, before start goes on:
+startup.sh uses it to send a beacon and start the streams the moment the first
+barrier is committed.
 
 Nothing in TTP is changed for the test: the phase's function is wrapped in
 its module, where start.py looks it up at call time.
@@ -35,6 +39,34 @@ CHECKPOINTS = {
     "watchdog": ("ttp.watchdog", "start_watchdog"),
     "verification": ("ttp.commands.start", "_verify_tor"),
 }
+
+#: Phase -> (module, function, error) that ``fail`` makes raise. Tor's is the
+#: call inside setup_managed_tor, so that its handler runs.
+FAILURES = {
+    "tor": ("ttp.tor_install", "ensure_tor_ready", "TorError"),
+    "rules": ("ttp.firewall", "apply_rules", "FirewallError"),
+    "dns": ("ttp.dns", "apply_dns", "DNSError"),
+    "record": ("ttp.state", "write_lock", "StateError"),
+}
+
+
+def install_failure(phase: str) -> None:
+    """Make PHASE's call raise its production error, once, without running it."""
+    module_name, name, error = FAILURES[phase]
+    module = importlib.import_module(module_name)
+    original = getattr(module, name)
+    exc_type = getattr(importlib.import_module("ttp.exceptions"), error)
+    fired = False
+
+    def failing(*args, **kwargs):
+        nonlocal fired
+        if fired:
+            return original(*args, **kwargs)
+        fired = True
+        print(f"[L01] checkpoint reached: {phase}", file=sys.stderr, flush=True)
+        raise exc_type(f"failure injected by L01 at {name}")
+
+    setattr(module, name, failing)
 
 
 def install(phase: str, action: str) -> None:
@@ -61,8 +93,13 @@ def install(phase: str, action: str) -> None:
 
 def main(argv: list[str]) -> None:
     if len(argv) < 3 or argv[0] not in CHECKPOINTS or argv[2] != "--":
-        sys.exit(f"usage: start_checkpoint.py {{{','.join(CHECKPOINTS)}}} interrupt|SCRIPT -- [start options]")
-    install(argv[0], argv[1])
+        sys.exit(f"usage: start_checkpoint.py {{{','.join(CHECKPOINTS)}}} interrupt|fail|SCRIPT -- [start options]")
+    if argv[1] == "fail":
+        if argv[0] not in FAILURES:
+            sys.exit(f"fail: only {','.join(FAILURES)}")
+        install_failure(argv[0])
+    else:
+        install(argv[0], argv[1])
     from ttp.cli import app
 
     sys.argv = ["ttp", "start", *argv[3:]]

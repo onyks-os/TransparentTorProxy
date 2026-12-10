@@ -20,8 +20,11 @@ right after each phase's call returns (Tor, rules, DNS, session record,
 watchdog, verification). It must exit `1` and leave no table, overlay, Tor or
 session, and a QEMU capture must show the host back in cleartext. A separate
 run starts continuous traffic the moment the rules transaction returns, and
-no attempt may reach the wire from then until start has finished. Failures
-other than interruptions are covered only by the unit tests.
+no attempt may reach the wire from then until start has finished. The same
+job makes each phase before the session record fail (Tor, rules, DNS, session
+record) with the error its call raises in production, and holds start to the
+same outcome. Failures after the session record (notifications, watchdog,
+verification) are covered only by the unit tests.
 
 ## The two halves
 

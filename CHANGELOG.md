@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The startup VM job also makes each phase before the session record fail
+  (Tor, rules, DNS, session record) with the error it raises in production
+  (#219): start must exit 1, leave no session behind, and the capture outside
+  the VM must show the host back in cleartext.
 - Crash recovery is checked in a real session (#273): `ttp start` killed
   with SIGKILL leaves its rules and DNS overlay in place, and
   `ttp stop --restore-only` then gives back the exact pre-session ruleset,
