@@ -364,6 +364,12 @@ def test_a_session_leaves_nothing_outside_run_but_its_documented_caches() -> Non
     since = marker.stat().st_mtime
     time.sleep(1.1)  # coarse filesystem timestamps
 
+    # Debian's tor package enables its own instance (tor.service, DataDirectory
+    # /var/lib/tor), which saves its state on its own schedule. TTP never
+    # touches it (it drives ttp-tor only), so its top-level files are not TTP's.
+    distro_tor = subprocess.run([resolve("systemctl"), "is-active", "tor"], capture_output=True, text=True)
+    not_ours = "/var/lib/tor" if distro_tor.stdout.strip() == "active" else None
+
     _start_session()
     res = subprocess.run(["ttp", "stop"], capture_output=True, text=True)
     assert res.returncode == 0, f"ttp stop failed: {res.stderr}\n{res.stdout}"
@@ -377,6 +383,8 @@ def test_a_session_leaves_nothing_outside_run_but_its_documented_caches() -> Non
             for d in dirs
             if not os.path.join(top, d).startswith(skip) and os.lstat(os.path.join(top, d)).st_dev == root_device
         ]
+        if top == not_ours:
+            continue
         for name in files:
             path = os.path.join(top, name)
             with contextlib.suppress(OSError):
