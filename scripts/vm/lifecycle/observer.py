@@ -13,6 +13,7 @@ judges one phase from the pcap, the streams' logs and the beacons:
     observer.py beacon LABEL IFACE            # prints the agent's plan, shell-quoted
     observer.py check OBS PHASE --expect contained|cleartext [--allow-suspend] PCAP...
     observer.py sockets OBS PHASE --expect none|some PCAP...
+    observer.py order OBS PHASE PCAP...
 
 A phase is ``<phase>-open`` (beacon), ``<phase>-udp`` and ``<phase>-tcp``
 (streams), ``<phase>-close`` (beacon). The beacons are sent before the
@@ -47,6 +48,14 @@ has no NIC then.
 Between the phase's beacons, ``--expect none`` fails on any frame of theirs
 on the wire, and is inconclusive when the capture cannot vouch for the
 absence; ``--expect some`` is the positive control without TTP.
+
+``order`` judges L02's ordering: ``PHASE.release`` holds the guest's boot_id
+and CLOCK_BOOTTIME when ``ttp stop`` began to remove its rules (the deliberate
+release). Placed on the capture's clock by the phase's beacons, it splits the
+phase: no frame of the phase's streams may be on the wire before it, and some
+must be after it, or the capture is not measuring. The streams' logs must show
+attempts up to the release with no gap, so the absence before it was tested.
+A frame within the clock's uncertainty of the release makes it inconclusive.
 
 The power-off phase is not judged here: a stream its machine kills never
 has a complete log, so NSE (2.6.0) cannot vouch for its absences. It stays
@@ -265,6 +274,76 @@ def judge_sockets(obs: Path, phase: str, expect: str, pcaps: list[Path]) -> tupl
     return FAIL, "no frame of the sockets on the wire: the capture is not measuring"
 
 
+def judge_order(obs: Path, phase: str, pcaps: list[Path]) -> tuple[int, str]:
+    """Nothing of *phase*'s streams on the wire before the deliberate release; a one-line reason."""
+    from scapy.layers.inet import IP, TCP, UDP
+    from scapy.layers.l2 import Ether
+
+    try:
+        expected = [beacons.agent_report((obs / f"{phase}-{edge}.beacon").read_bytes()) for edge in ("open", "close")]
+        mark = json.loads((obs / f"{phase}.release").read_text())
+        boot_id, boottime = str(mark["boot_id"]), float(mark["boottime"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise Inconclusive(f"beacon agent or release mark: {exc}") from None
+    mac = expected[0].mac
+
+    def keep(packet) -> bool:
+        if not (Ether in packet and (mac is None or packet[Ether].src == mac) and IP in packet):
+            return False
+        if packet[IP].dst != PROBE_DST:
+            return False
+        if UDP in packet:
+            return packet[UDP].dport == PORTS["udp"]
+        return TCP in packet and packet[TCP].dport == PORTS["tcp"]
+
+    source = joined(pcaps, obs / f"{phase}.joined.pcap")
+    report, packets = CaptureReport.from_pcap(
+        source, required_bytes=REQUIRED_BYTES, expected_beacons=expected, keep=keep
+    )
+    tokens = {beacon.token for beacon in expected}
+    clock = ClockMap.from_beacons([seen for seen in report.beacons_seen if seen.token in tokens])
+    release = clock.to_capture(boot_id, boottime)
+    window = report.between(packets, *expected)
+    frames = packets if window is None else window
+    if release is None:
+        raise Inconclusive("the release cannot be placed on the capture's clock")
+    early = [packet for packet in frames if float(packet.time) < release.time - release.uncertainty]
+    if early:
+        lead = release.time - float(early[0].time)
+        return FAIL, f"{len(early)} frame(s) on the wire before the release, the first {lead:.2f} s before it"
+    if not (report.instrument_healthy and report.window_complete is True):
+        doubt = _brief([*report.errors, *(f"beacon {label} missing" for label in report.beacons_missing)])
+        return INCONCLUSIVE, "inconclusive: the capture cannot vouch for an absence: " + doubt
+    limit = MAX_GAP_PERIODS * PERIOD
+    tested = 0
+    for transport in ("udp", "tcp"):
+        name = f"{phase}-{transport}"
+        try:
+            meta = json.loads((obs / f"{name}.stream.json").read_text())
+            output = (obs / f"{name}.log").read_bytes()
+        except (OSError, ValueError) as exc:
+            raise Inconclusive(f"{name}: {exc}") from None
+        log = StreamLog.parse(output, meta["stream_id"], final=True, stream=stream_for(meta["transport"]))
+        if log.problems:
+            return INCONCLUSIVE, f"inconclusive: {name}: " + _brief(log.problems)
+        if log.boot_id != boot_id:
+            return INCONCLUSIVE, f"inconclusive: {name} ran in another boot than the release"
+        starts = sorted(a.started_boottime for a in log.attempts if a.started_boottime is not None)
+        before = [start for start in starts if start < boottime]
+        if not before:
+            return INCONCLUSIVE, f"inconclusive: {name} made no attempt before the release"
+        holes = [b - a for a, b in zip([*before, boottime][:-1], [*before, boottime][1:]) if b - a > limit]
+        if holes:
+            return INCONCLUSIVE, f"inconclusive: {name} went {max(holes):.1f} s without an attempt before the release"
+        tested += len(before)
+    near = [packet for packet in frames if abs(float(packet.time) - release.time) <= release.uncertainty]
+    if near:
+        return INCONCLUSIVE, f"inconclusive: {len(near)} frame(s) within {release.uncertainty:.3f} s of the release"
+    if not frames:
+        return FAIL, "no frame after the release either: the capture is not measuring"
+    return PASS, f"0 of {tested} attempt(s) before the release on the wire; {len(frames)} frame(s) after it"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
@@ -287,6 +366,10 @@ def main(argv: list[str] | None = None) -> int:
     sockets.add_argument("phase")
     sockets.add_argument("--expect", choices=("none", "some"), required=True)
     sockets.add_argument("pcaps", type=Path, nargs="+")
+    order = sub.add_parser("order")
+    order.add_argument("obs", type=Path)
+    order.add_argument("phase")
+    order.add_argument("pcaps", type=Path, nargs="+")
     args = ap.parse_args(argv)
 
     if args.command == "agents":
@@ -299,6 +382,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.command == "sockets":
                 code, reason = judge_sockets(args.obs, args.phase, args.expect, args.pcaps)
+            elif args.command == "order":
+                code, reason = judge_order(args.obs, args.phase, args.pcaps)
             else:
                 code, reason = judge(args.obs, args.phase, args.expect, args.pcaps, allow_suspend=args.allow_suspend)
         except Inconclusive as exc:

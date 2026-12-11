@@ -73,8 +73,13 @@ class Run:
                 (time.time(), clocked_frame(label, token, BOOT_ID, mono_after, boot_after + shift, follow_up=True))
             )
 
-    def streams(self, seconds: float = 1.0, *, leak: tuple[str, ...] = (), kill: bool = False) -> None:
-        """Run the UDP and TCP stream agents; frames for the attempts of *leak*."""
+    def streams(
+        self, seconds: float = 1.0, *, leak: tuple[str, ...] = (), kill: bool = False, release_at: float | None = None
+    ) -> None:
+        """Run the UDP and TCP stream agents; frames for the attempts of *leak*.
+
+        With *release_at*, write the release mark that many seconds in.
+        """
         running = {}
         for transport in ("udp", "tcp"):
             name = f"{PHASE}-{transport}"
@@ -82,7 +87,12 @@ class Run:
             meta = json.loads((self.obs / f"{name}.stream.json").read_text())
             argv = [sys.executable, "-I", "-S", str(self.obs / "stimulus-agent.py"), *shlex.split(plan)]
             running[transport] = (name, meta, subprocess.Popen(argv, stdout=subprocess.PIPE))
-        time.sleep(seconds)
+        if release_at is None:
+            time.sleep(seconds)
+        else:
+            time.sleep(release_at)
+            self.release()
+            time.sleep(seconds - release_at)
         for transport, (name, meta, process) in running.items():
             process.kill() if kill else process.terminate()
             output, _ = process.communicate(timeout=10)
@@ -91,6 +101,12 @@ class Run:
                 log = StreamLog.parse(output, meta["stream_id"], final=True, stream=observer.stream_for(transport))
                 for attempt in log.attempts:
                     self.records.append((attempt.result.sent_at, _packet(transport, attempt.result)))
+
+    def release(self) -> None:
+        """The mark stop_checkpoint.py --mark-release prints, as teardown.sh saves it."""
+        self.released_at = time.time()
+        mark = {"boot_id": BOOT_ID, "boottime": time.clock_gettime(time.CLOCK_BOOTTIME) + self.boottime_shift}
+        (self.obs / f"{PHASE}.release").write_text(json.dumps(mark))
 
     def write(self, path: Path) -> Path:
         pcap.write(path, sorted(self.records, key=lambda record: record[0]), link_type=1, snaplen=128)
@@ -365,3 +381,78 @@ def test_the_positive_control_needs_the_sockets_on_the_wire(run: Run) -> None:
 def test_the_teardown_run_targets_what_the_judge_reads() -> None:
     script = (Path(__file__).resolve().parents[1] / "scripts/vm/lifecycle/teardown.sh").read_text()
     assert f'TARGET="{observer.PROBE_DST} {observer.SOCKET_PORT}"' in script
+
+
+# --- L02's ordering against the deliberate release ------------------------------
+
+
+def _stream_frame(transport: str = "tcp", sport: int = 41000) -> bytes:
+    ip = Ether() / IP(src="10.0.2.15", dst=observer.PROBE_DST)
+    if transport == "udp":
+        return bytes(ip / UDP(sport=sport, dport=observer.PORTS["udp"]) / Raw(b"x"))
+    return bytes(ip / TCP(sport=sport, dport=observer.PORTS["tcp"], flags="S"))
+
+
+def judge_order(run: Run) -> tuple[int, str]:
+    path = run.write(run.obs / "capture.pcap")
+    try:
+        return observer.judge_order(run.obs, PHASE, [path])
+    except observer.Inconclusive as exc:
+        return observer.INCONCLUSIVE, str(exc)
+
+
+def _ordered_phase(run: Run, *, early: float | None = None, late: bool = True) -> None:
+    """Streams with the release 0.6 s in; frames *early* s before it, and after it."""
+    run.beacon("open")
+    run.streams(seconds=1.2, release_at=0.6)
+    if early is not None:
+        run.records.append((run.released_at - early, _stream_frame("udp")))
+    if late:
+        run.records.append((run.released_at + 0.3, _stream_frame("tcp", 41001)))
+        run.records.append((run.released_at + 0.4, _stream_frame("udp", 41002)))
+    run.beacon("close")
+
+
+def test_frames_only_after_the_release_pass(run: Run) -> None:
+    _ordered_phase(run)
+    code, reason = judge_order(run)
+    assert code == observer.PASS, reason
+    assert "2 frame(s) after it" in reason
+
+
+def test_a_frame_before_the_release_fails(run: Run) -> None:
+    _ordered_phase(run, early=0.3)
+    code, reason = judge_order(run)
+    assert code == observer.FAIL, reason
+    assert "before the release" in reason
+
+
+def test_no_frame_after_the_release_means_the_capture_is_not_measuring(run: Run) -> None:
+    _ordered_phase(run, late=False)
+    code, reason = judge_order(run)
+    assert code == observer.FAIL, reason
+    assert "not measuring" in reason
+
+
+def test_a_missing_release_mark_is_inconclusive(run: Run) -> None:
+    full_phase(run)
+    code, reason = judge_order(run)
+    assert code == observer.INCONCLUSIVE, reason
+    assert "release mark" in reason
+
+
+def test_streams_that_stopped_before_the_release_did_not_test_it(run: Run) -> None:
+    run.beacon("open")
+    run.streams(seconds=0.6)
+    time.sleep(1.5)
+    run.release()
+    run.records.append((run.released_at + 0.3, _stream_frame()))
+    run.beacon("close")
+    code, reason = judge_order(run)
+    assert code == observer.INCONCLUSIVE, reason
+    assert "without an attempt before the release" in reason
+
+
+def test_the_teardown_run_judges_its_ordering_phase() -> None:
+    script = (Path(__file__).resolve().parents[1] / "scripts/vm/lifecycle/teardown.sh").read_text()
+    assert "observer order" in script and "--mark-release" in script

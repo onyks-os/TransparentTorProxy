@@ -13,6 +13,13 @@
 # never continue in cleartext. A control without TTP shows that the capture
 # sees them when they do go out.
 #
+# Ordering: a plain `ttp stop` with NSE's UDP and TCP streams running as the
+# non-bypassed user, and the moment it begins to remove its rules (the
+# deliberate release) marked on the guest's clock (stop_checkpoint.py
+# --mark-release). Placed on the capture's clock by the beacons, no frame of
+# the streams may be on the wire before that moment, and some must be after
+# it, or the capture is not measuring.
+#
 # Then the same with `ttp stop` interrupted (SIGINT, as a Ctrl-C) right after
 # each of its phases returns (stop_checkpoint.py). No contract says what an
 # interrupted stop leaves, so only what must hold anyway is judged: the stop
@@ -111,6 +118,20 @@ for mode in $MODES; do
     vm_ssh 'sudo ttp stop --restore-only >/dev/null 2>&1' || true
 done
 
+# --- ordering: nothing direct before the deliberate release --------------------
+ORDER_START="$(vm_ssh "sudo ttp start --bootstrap-timeout 300 >/var/tmp/start-ordered.log 2>&1; echo \$?" | tail -1)"
+beacon ordered-open
+streams_start ordered
+sleep 5
+ORDER_RC="$(vm_ssh "sudo /opt/ttp/venv/bin/python $STOP_HOOK --mark-release >/var/tmp/teardown-ordered.log 2>&1; echo \$?" | tail -1)"
+vm_ssh "cat /var/tmp/teardown-ordered.log" >"$VM_WORK/teardown-ordered.log" 2>&1 || true
+# The streams keep going in cleartext after the release: the positive control.
+sleep 10
+streams_stop ordered
+beacon ordered-close
+sed -n 's/^\[L02\] release starts //p' "$VM_WORK/teardown-ordered.log" >"$OBS/ordered.release"
+vm_ssh 'sudo ttp stop --restore-only >/dev/null 2>&1' || true
+
 # --- `ttp stop` interrupted after each phase ------------------------------------
 INTERRUPTED="lockdown tor sockets release dns"
 declare -A ISTART ICOUNT IRC RERUN
@@ -172,6 +193,20 @@ for mode in $MODES; do
     fi
     sockets_judge "$mode: no live socket in cleartext" "$mode" none
 done
+
+if [ "$ORDER_START" != 0 ] && [ "$ORDER_START" != 3 ]; then
+    check "ordering: session started" fail "ttp start exited $ORDER_START"
+elif [ "$ORDER_RC" != 0 ]; then
+    check "ordering: ttp stop" fail "exited $ORDER_RC; see teardown-ordered.log"
+else
+    rc=0
+    out="$(observer order "$OBS" ordered "$VM_WORK/teardown.pcap")" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        check "ordering: nothing direct before the release" pass "$out"
+    else
+        check "ordering: nothing direct before the release" fail "$out"
+    fi
+fi
 
 for phase in $INTERRUPTED; do
     name="interrupted-$phase"

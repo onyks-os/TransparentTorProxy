@@ -77,6 +77,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The teardown VM job also measures the order of a `ttp stop` (#220): with
+  NSE's UDP and TCP streams running as the non-bypassed user, the moment the
+  stop begins to remove its rules is marked on the guest's clock and placed on
+  the capture's by the beacons. No frame of the streams may be on the wire
+  before it, and some must be after it, or the capture is not measuring.
 - The teardown VM job also interrupts `ttp stop` with SIGINT after each of
   its phases (#220): the interrupted stop must not exit 0, the table must
   still be there before the rules are released, a second `ttp stop` must
