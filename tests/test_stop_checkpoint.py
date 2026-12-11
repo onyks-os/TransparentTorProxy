@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+from pathlib import Path
 
 import pytest
 
@@ -31,3 +32,21 @@ def test_the_interrupt_arrives_once_after_the_call_returns(monkeypatch) -> None:
     assert dns.restore_dns(None) is True
     dns.restore_dns(None)
     assert order == ["restore", stop_checkpoint.signal.SIGINT, "restore"]
+
+
+def test_the_release_mark_is_printed_before_the_rules_go(monkeypatch, capsys) -> None:
+    import json
+    import time
+
+    from ttp import firewall
+
+    seen = []
+    monkeypatch.setattr(firewall, "destroy_rules", lambda: seen.append(capsys.readouterr().err))
+    stop_checkpoint.mark_release()
+    before = time.clock_gettime(time.CLOCK_BOOTTIME)
+    firewall.destroy_rules()
+    prefix = "[L02] release starts "
+    assert seen[0].startswith(prefix)
+    mark = json.loads(seen[0][len(prefix) :])
+    assert mark["boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    assert before <= mark["boottime"] <= time.clock_gettime(time.CLOCK_BOOTTIME)
