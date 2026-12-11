@@ -839,6 +839,7 @@ dns-search=~.;
                 raise RuntimeError(f"Session-redirected connections left in cleartext after stop: {escaped}")
             evidence = phase("stop_control", routes + direct, protected=False)
             require_direct_paths("stop_control", evidence)
+            guard_outlives_rules(phase, record, topology=topology, start=start, guest_python=guest_python)
             if args.require_apparmor:
                 phase("apparmor_start", guarded(start), timeout=400, marker=PROTECTION_MARKER)
                 phase(
@@ -1043,6 +1044,80 @@ def orphan_families(t: Topology) -> list[int]:
     for v6-v4, where the regression is not applicable.
     """
     return [f for f in t.tunnel_families if f in t.families]
+
+
+def tor_outlives_stop(guest_python: str) -> str:
+    """`ttp stop` whose managed Tor survives: no graceful shutdown, no unit stop.
+
+    Both calls are replaced in the guest's TTP modules, where do_stop looks
+    them up; nothing else of the stop changes. It must exit 8 (VPN Protection
+    Retained) and keep the guard, the intent and Tor itself.
+    """
+    return (
+        f"set +e\n{guest_python} - <<'PY'\n"
+        "import sys\n"
+        "from ttp import tor_control, tor_install\n"
+        "tor_control.graceful_shutdown = lambda *args, **kwargs: None\n"
+        "tor_install.stop_tor_service = lambda *args, **kwargs: None\n"
+        "from ttp.cli import app\n"
+        'sys.argv = ["ttp", "stop"]\n'
+        "app()\n"
+        "PY\n"
+        'code=$?\nset -e\necho "STOP_EXIT $code"\n'
+        'test "$code" = 8\n'
+        "nft list table inet ttp_vpn >/dev/null\n"
+        "test -e /run/ttp/vpn-intent.json\n"
+        'test "$(systemctl show ttp-tor -p MainPID --value)" != 0\n'
+    )
+
+
+# After a stop that left the guard behind, `ttp status` reports the retained
+# guard, not a session, and claims no health.
+NO_PROTECTED_CLAIM = """ttp status --json >/tmp/status.json
+cat /tmp/status.json
+python3 -c 'import json; r = json.load(open("/tmp/status.json")); assert r["phase"] == "protection_retained", r; assert r["health"] == "unknown", r'
+"""
+
+
+def guard_outlives_rules(phase, record, *, topology, start, guest_python):
+    """L02: the required-VPN guard stays while managed Tor is still live.
+
+    A new session is stopped while its Tor survives. The stop releases TTP's
+    own rules and must keep the guard: Tor's UID must still not reach the
+    underlay, and status must not report a session. `ttp stop --restore-only`
+    then stops Tor and must release the guard, after which the same Tor-UID
+    request reaches the canary: the capture sees that path when it is open.
+    """
+    tor_direct = "".join(canary(f, user="debian-tor") + "\n" for f in topology.families)
+
+    def tor_leaks(evidence):
+        return {key: n for key, n in evidence["violations"].items() if key in set(CANARY_KEY.values())}
+
+    phase("guard_start", guarded(start), timeout=400, marker=PROTECTION_MARKER)
+    # The rest of the host is in cleartext once the rules go, so the phase is
+    # judged on Tor's UID only: it alone makes requests to the canaries.
+    evidence = phase(
+        "tor_outlives_stop",
+        tor_outlives_stop(guest_python)
+        + "".join(denied(canary(f, user="debian-tor")) for f in topology.families)
+        + NO_PROTECTED_CLAIM,
+        protected=False,
+        timeout=90,
+    )
+    leaked = tor_leaks(evidence)
+    record("tor_outlives_stop_direct", leaked)
+    if leaked:
+        raise RuntimeError(f"Tor's UID reached the underlay while the guard was retained: {leaked}")
+    released = (
+        "ttp stop --restore-only\n"
+        "if nft list table inet ttp_vpn; then exit 1; fi\n"
+        "test ! -e /run/ttp/vpn-intent.json\n"
+        'test "$(systemctl show ttp-tor -p MainPID --value)" = 0\n'
+    )
+    evidence = phase("guard_released", released + tor_direct, protected=False, timeout=90)
+    missing = [CANARY_KEY[f] for f in topology.families if not tor_leaks(evidence).get(CANARY_KEY[f])]
+    if missing:
+        raise RuntimeError(f"guard_released: the capture did not see Tor's UID reach {missing}: inconclusive")
 
 
 def orphan_script(t: Topology) -> str:
