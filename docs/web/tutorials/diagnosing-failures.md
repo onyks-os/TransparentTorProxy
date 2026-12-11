@@ -79,8 +79,10 @@ If a session crashed, or a lock file outlived its session, force a teardown:
 sudo ttp stop --restore-only
 ```
 
-If `ttp` itself cannot run, the repository ships a standalone script that does the
-same with plain `nft` and `umount`:
+If `ttp` itself cannot run, the repository ships a standalone script that does
+part of it with plain `nft`: it deletes TTP's table and the lock and reverts
+systemd-resolved's per-link settings, but leaves the DNS overlay and `ttp-tor` in
+place until a reboot. Its header lists exactly what it changes:
 
 ```bash
 sudo ./scripts/restore-network.sh

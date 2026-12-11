@@ -12,9 +12,9 @@ ARCHITECTURE NOTE:
 - It handles UI (Rich/Typer) and high-level logic flow.
 - It should NOT contain low-level system interaction code (that goes into modules).
 
-Exposes commands: ``start``, ``stop``, ``refresh``, ``status``, ``uninstall``, ``logs``, ``diagnose``.
-All commands require root privileges, except for ttp --help. Signal handlers guarantee that the
-network state is restored even on SIGINT/SIGTERM.
+The commands, and which of them need root, are listed in docs/web/reference/cli.md.
+SIGINT/SIGTERM during ``ttp start`` undo what the start did (see
+``ttp.commands.lifecycle``); an interrupted ``ttp stop`` is completed by running it again.
 """
 
 from __future__ import annotations

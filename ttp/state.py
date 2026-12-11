@@ -8,13 +8,11 @@ using a JSON-formatted lock file stored in ``/run/ttp/`` (a ``tmpfs``
 mount).  Because the lock lives on a volatile filesystem, it vanishes
 on reboot, eliminating stale-lock issues after power loss.
 
-The only persistent path used by TTP is ``/var/lib/ttp/`` which is
-managed by ``ttp.ux`` (one-time UX engagement features).
+TTP's persistent paths are ``/var/lib/ttp/`` (markers written by ``ttp.ux``
+and ``ttp.selinux``) and Tor's cache in ``/var/lib/tor/ttp/``; neither holds
+session state.
 
-CORE CONCEPTS:
-- Lock File: Located at /run/ttp/ttp.lock (volatile - tmpfs).
-- Orphans: A lock exists but the recorded PID is dead.
-- Recovery: The process of reading an orphan lock and calling rollback logic.
+Lock File: /run/ttp/ttp.lock (volatile - tmpfs).
 """
 
 from __future__ import annotations

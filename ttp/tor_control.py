@@ -10,7 +10,7 @@ API verification to confirm that traffic is actually being routed
 through Tor.
 
 KEY RESPONSIBILITIES:
-1. Connect to Tor via Unix Socket or TCP ControlPort.
+1. Connect to TTP's own Tor through its control socket (never a TCP ControlPort).
 2. Monitor bootstrap progress until 100%.
 3. Request new exit IPs (circuits).
 4. Verify the current exit IP via multiple endpoints for resilience.
@@ -220,7 +220,7 @@ def get_controller() -> Any:  # stem is untyped: a Controller or None
 
 
 def wait_for_bootstrap(progress_callback: Optional[Callable[[int], None]] = None, timeout: int = 180) -> bool:
-    """Wait for Tor to reach 100% bootstrap status via ControlPort.
+    """Wait for Tor to reach 100% bootstrap status via the control socket.
 
     Parameters
     ----------

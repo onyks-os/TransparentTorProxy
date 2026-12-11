@@ -9,14 +9,17 @@
 # deleted, or the system is in a deeply corrupted state).
 #
 # What it does:
-#   1. Flushes the ENTIRE nftables ruleset (not just the TTP table).
+#   1. Deletes the `inet ttp` nftables table (other tables are left alone),
+#      and the SELinux port labels recorded in the lock.
 #   2. Reverts all DNS interfaces via resolvectl.
-#   3. Resets /etc/resolv.conf to a sane default (Cloudflare 1.1.1.1).
+#   3. If /etc/resolv.conf is a regular file, overwrites it with
+#      `nameserver 1.1.1.1` (Cloudflare): your own resolver settings are lost.
 #   4. Deletes the TTP lock file so the next `ttp start` works cleanly.
 #
-# WARNING: Step 1 is destructive - it removes ALL firewall rules,
-# not just TTP's. If you have custom nftables rules from other
-# software, they will be lost. In most desktop setups this is fine.
+# What it does NOT do: unmount TTP's DNS overlay on /etc/resolv.conf, remove
+# its systemd-resolved drop-in in /run/systemd/resolved.conf.d, or stop
+# ttp-tor and the watchdog. `sudo ttp stop --restore-only` does all of that;
+# otherwise a reboot clears them, since they live in /run.
 #
 # Usage:
 #   sudo ./scripts/restore-network.sh
@@ -66,8 +69,8 @@ if command -v resolvectl >/dev/null 2>&1; then
 fi
 
 # 3. DNS Recovery (resolv.conf)
-# If resolv.conf is a real file (not a symlink), we reset it to a sane 
-# default (Cloudflare) to guarantee connectivity.
+# If resolv.conf is a real file (not a symlink), overwrite it with a public
+# resolver (Cloudflare), so names resolve again; the previous content is lost.
 if [ -f /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ]; then
     echo "nameserver 1.1.1.1" > /etc/resolv.conf
     echo "[TTP-Emergency] /etc/resolv.conf reset to 1.1.1.1."

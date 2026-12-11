@@ -276,6 +276,9 @@ To remove TTP completely from the system:
 sudo ./scripts/uninstall.sh
 ```
 
+Installed from a package: run `sudo ttp uninstall` first, then remove the
+package. Removing the package does not stop a running session.
+
 ## How It Works
 
 TTP transparently routes all network traffic by orchestrating standard Linux kernel subsystems, system utilities, and Tor's control interfaces:
@@ -311,7 +314,7 @@ TTP releases traffic only when asked to. Until then, a failure leaves it routed 
 | `ttp stop`               | **Zero-leak cleanup**: stops the watchdog, applies the teardown lockdown, shuts Tor down gracefully, closes every redirected connection's socket and verifies it is gone (otherwise exits 8 and keeps protection), flushes connection tracking, removes the `inet ttp` table, restores DNS, and deletes the lock file - the lock last, even if a step before it fails |
 | Ctrl+C / `kill`          | During `ttp start`, `SIGINT`/`SIGTERM` undo what the start did and it exits 1. During `ttp stop`, the stop ends where it was, with protection in place until the rules are released; running `sudo ttp stop` again completes it |
 | `kill -9` / Power Outage | A power cut clears the session with `tmpfs`. After a `kill -9`, the session (rules and DNS overlay) stays fail-closed until `sudo ttp stop` |
-| Manual emergency         | Run `sudo ./scripts/restore-network.sh` to flush all nftables rules, reset DNS, and delete the lock file                                                                                                                                  |
+| Manual emergency         | Run `sudo ttp stop --restore-only`. If `ttp` itself cannot run, `sudo ./scripts/restore-network.sh` deletes the `inet ttp` table and the lock and reverts systemd-resolved's per-link settings, but leaves the DNS overlay and `ttp-tor` until a reboot: see the header of the script                                                                                                                                  |
 
 ## Known Behavior & Limitations
 
