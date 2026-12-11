@@ -457,8 +457,8 @@ A key architectural feature is the **dynamic SELinux policy**. Because Tor is re
 
 Because TTP modifies core network settings (Firewall and DNS), uninstallation requires care.
 
-* **Native packages** do not stop a session when they are removed: the `.deb` and the PKGBUILD have no removal hook, and the RPM's `preun` stops only `ttp.service`. Run `sudo ttp uninstall` (or `sudo ttp stop`) first; a session left behind stays fail-closed until a reboot, with no `ttp` left to stop it.
-* **Source uninstaller** (`scripts/uninstall.sh`) calls `ttp stop` before removing the files.
+* **Native packages** stop a session before they are removed (`prerm` in the `.deb`, `%preun` in the RPM, `pre_remove` in the PKGBUILD's install script), with `ttp stop --restore-only`. If it fails, the `.deb` and the RPM refuse the removal, so `ttp` stays to retry; pacman removes the package anyway.
+* **Source uninstaller** (`scripts/uninstall.sh`) stops a session with `ttp stop --restore-only` and removes nothing if that fails.
 * **pipx/pip** users must manually run `ttp stop` before removing the package, as the Python package manager has no hook to restore system state.
 
 ---

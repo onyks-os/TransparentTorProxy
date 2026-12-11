@@ -436,6 +436,25 @@ def test_a_killed_start_stays_closed_until_restore_only_gives_the_host_back() ->
     assert not Path("/run/ttp/ttp.lock").exists(), "the session lock survived restoration"
 
 
+@pytest.mark.integration
+def test_the_emergency_script_gives_the_host_back_without_ttp() -> None:
+    """scripts/restore-network.sh undoes a live session with shell tools, as --restore-only does."""
+    before = _host_network_state()
+    _start_session()
+    during = _host_network_state()
+    assert "table inet ttp" in str(during["ruleset"]), "HARNESS FAILED: no session to restore"
+    assert during["mounts"] != before["mounts"], "HARNESS FAILED: the session has no DNS overlay"
+
+    script = project_root / "scripts" / "restore-network.sh"
+    res = subprocess.run(["bash", str(script)], capture_output=True, text=True)
+    assert res.returncode == 0, f"restore-network.sh failed ({res.returncode}):\n{res.stdout}{res.stderr}"
+    assert _host_network_state() == before, f"the script did not give the host back:\n{res.stdout}"
+    for unit in ("ttp-tor", "ttp-watchdog"):
+        active = subprocess.run([resolve("systemctl"), "is-active", unit], capture_output=True, text=True)
+        assert active.stdout.strip() != "active", f"{unit} is still running after the script"
+    assert not Path("/run/ttp/ttp.lock").exists(), "the session lock survived the script"
+
+
 @pytest.fixture(scope="module")
 def live_session() -> Iterator[None]:
     """One real session for the access-boundary tests; stopped at the end of the module."""

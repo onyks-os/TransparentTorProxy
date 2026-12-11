@@ -13,7 +13,7 @@ Operational shell scripts. Everything here is linted by `make lint-shell` (Shell
 | `install.sh` | System-wide install. Detects SELinux in Enforcing mode on Red Hat systems and compiles the custom policy module that lets Tor bind TTP's non-standard ports (9041, 9054) - a step `pip` cannot perform. |
 | `uninstall.sh` | Removes the installed files, the `ttp-watchdog` system user and group, and the Polkit rule. |
 | `release_stats.py` | Estimated human downloads of each release (package counts minus the release's automated floor) and repository traffic. Run with `GH_TOKEN=$(gh auth token)` for traffic; `.github/workflows/stats.yml` records it weekly on the `stats` branch. Python, standard library only. |
-| `restore-network.sh` | Emergency recovery when `ttp` itself cannot run: deletes the `inet ttp` nftables table and the lock, reverts systemd-resolved's per-link settings. It does not unmount the DNS overlay or stop `ttp-tor` (see its header). |
+| `restore-network.sh` | Emergency recovery when `ttp` itself cannot run: stops `ttp-tor` and the watchdog, deletes TTP's nftables tables, unmounts the DNS overlay and deletes the lock. It does not close redirected connections (see its header). |
 | `vm/`, `vms/` | QEMU helpers for the manual multi-distro test matrix (not run by `make`). |
 
 Both `install.sh` and `uninstall.sh` modify the host system and require root.

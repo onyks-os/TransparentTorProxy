@@ -122,6 +122,16 @@ fi
 %systemd_preun ttp.service
 # $1 == 0 means package is being completely removed
 if [ "$1" -eq 0 ]; then
+    # Removing the package removes `ttp` itself: stop a session first, or it would
+    # stay fail-closed with nothing left to stop it. A session that cannot be
+    # stopped keeps the package, so that `ttp` is still there to retry.
+    if [ -e /run/ttp/ttp.lock ] || [ -e /run/ttp/vpn-intent.json ] || nft list table inet ttp >/dev/null 2>&1; then
+        echo "TTP: stopping the session before removal"
+        if ! /usr/bin/ttp stop --restore-only; then
+            echo "TTP: the session could not be stopped, so the package is not removed. Run 'sudo ttp stop --restore-only' and retry." >&2
+            exit 1
+        fi
+    fi
     echo "[TTP] Removing SELinux policy module..."
     semodule -r ttp_tor_policy || :
     rm -f /var/lib/ttp/selinux-policy-version

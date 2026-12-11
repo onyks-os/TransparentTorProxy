@@ -175,6 +175,28 @@ EOF
 # Make the post-installation script executable.
 chmod +x "$BUILD_DIR/DEBIAN/postinst"
 
+# A 'prerm' runs before the files are removed: with "upgrade" on an upgrade
+# (nothing to do then) and with "remove" when the package goes.
+cat << 'EOF' > "$BUILD_DIR/DEBIAN/prerm"
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ]; then
+    # Its ExecStop is `ttp stop`.
+    systemctl stop ttp.service 2>/dev/null || true
+    # Removing the package removes `ttp` itself: stop a session first, or it would
+    # stay fail-closed with nothing left to stop it. A session that cannot be
+    # stopped keeps the package, so that `ttp` is still there to retry.
+    if [ -e /run/ttp/ttp.lock ] || [ -e /run/ttp/vpn-intent.json ] || nft list table inet ttp >/dev/null 2>&1; then
+        echo "TTP: stopping the session before removal"
+        if ! /usr/bin/ttp stop --restore-only; then
+            echo "TTP: the session could not be stopped, so the package is not removed. Run 'sudo ttp stop --restore-only' and retry." >&2
+            exit 1
+        fi
+    fi
+fi
+EOF
+chmod +x "$BUILD_DIR/DEBIAN/prerm"
+
 # Finally, use the dpkg-deb tool to compress the BUILD_DIR structure into a final .deb file.
 # --root-owner-group ensures files inside the package are owned by root, which is required for system files.
 # Every file in the package gets the commit's timestamp: the wheel's files carry

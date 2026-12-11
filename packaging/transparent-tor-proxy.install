@@ -1,0 +1,20 @@
+# Copyright (c) 2026 onyks-os
+# SPDX-License-Identifier: MIT
+# pacman scriptlets for the PKGBUILD (install=). pre_remove runs on removal,
+# not on upgrade.
+
+pre_remove() {
+    # Its ExecStop is `ttp stop`.
+    systemctl stop ttp.service 2>/dev/null || true
+    # Removing the package removes `ttp` itself: stop a session first, or it would
+    # stay fail-closed with nothing left to stop it. A session that cannot be
+    # stopped keeps the package, so that `ttp` is still there to retry - except
+    # that pacman goes on removing it after a failed pre_remove: the message says so.
+    if [ -e /run/ttp/ttp.lock ] || [ -e /run/ttp/vpn-intent.json ] || nft list table inet ttp >/dev/null 2>&1; then
+        echo "TTP: stopping the session before removal"
+        if ! /usr/bin/ttp stop --restore-only; then
+            echo "TTP: the session could not be stopped, and pacman removes the package anyway. Reinstall it and run 'sudo ttp stop --restore-only', or run scripts/restore-network.sh from TTP's source." >&2
+            exit 1
+        fi
+    fi
+}
