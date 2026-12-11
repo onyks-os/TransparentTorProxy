@@ -77,6 +77,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The VPN VM job stops a session whose managed Tor survives (#220): the
+  stop must exit 8 and keep the VPN guard, Tor's UID must still not reach the
+  underlay, and `ttp status` must not report a session. `ttp stop
+  --restore-only` then must release the guard.
 - The teardown VM job also interrupts `ttp stop` with SIGINT after each of
   its phases (#220): the interrupted stop must not exit 0, the table must
   still be there before the rules are released, a second `ttp stop` must

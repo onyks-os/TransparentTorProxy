@@ -277,6 +277,15 @@ or to a loopback destination on the physical link fails the run, because it
 belongs to a connection redirected during the session. Without the teardown's
 socket closure, `v6-dual` reproduced this leak in every run.
 
+Then a new session is stopped while its managed Tor survives: the harness
+replaces Tor's graceful shutdown and unit stop in the guest's TTP, so the stop
+removes TTP's own rules but Tor keeps running. The stop must exit 8 and keep
+the VPN guard, the intent and Tor; Tor's UID must still not reach the direct
+canary, and `ttp status --json` must report `protection_retained`, not a
+session. `ttp stop --restore-only` then stops Tor and must release the guard,
+after which the same request from Tor's UID must reach the canary, which
+shows the capture would have seen it.
+
 `--bridge` starts a private, unpublished obfs4 bridge on the peer and starts TTP
 with `--use-bridges` and that bridge line. Tor must verify `IsTor=true` while the
 peer counts bridge connections through the tunnel and **no** forwarded TCP
