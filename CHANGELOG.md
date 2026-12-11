@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The README's comparison with other tools described AnonSurf as failing
+  open. AnonSurf 6 fails closed; the section now says how each tool differs,
+  as read from their current source. The README also no longer claims that
+  TTP keeps nothing on disk or that Ctrl-C always runs a full cleanup.
 - JSON nested deeper than Python's parser can follow (about 10,000 levels)
   no longer escapes as `RecursionError`. A runtime record holding it is
   corrupt evidence (`StateError`), so `ttp start` and `ttp restart` report it
