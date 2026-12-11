@@ -96,19 +96,20 @@ esac
 
 # Removal with a session recorded must try to stop it before `ttp` goes. In
 # this container the stop itself may fail (no systemd, no nftables): then the
-# package must say so, and dpkg and rpm must keep it.
+# package must say so, and dpkg and rpm must keep it. (A path, not `command -v`:
+# dash keeps reporting a hashed command after its file is gone.)
 removal="
 mkdir -p /run/ttp && echo '{}' > /run/ttp/ttp.lock
 out=\$( ( $remove ) 2>&1 ) || true
 echo \"\$out\" | grep -q 'TTP: stopping the session before removal' || { echo \"\$out\"; echo 'FAIL: removal did not stop the recorded session first'; exit 1; }
 echo 'ok: removal stops a recorded session first'
-if command -v ttp > /dev/null; then
+if [ -e /usr/bin/ttp ]; then
     echo \"\$out\" | grep -q 'the session could not be stopped' || { echo \"\$out\"; echo 'FAIL: the package stayed without saying why'; exit 1; }
     echo 'ok: a session that could not be stopped kept the package'
     rm -rf /run/ttp
     ( $remove ) > /tmp/remove.log 2>&1 || { tail -40 /tmp/remove.log; exit 1; }
 fi
-! command -v ttp > /dev/null || { echo 'FAIL: ttp is still installed'; exit 1; }
+[ ! -e /usr/bin/ttp ] || { echo 'FAIL: ttp is still installed'; exit 1; }
 echo 'ok: removed'
 "
 
