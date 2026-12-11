@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scripts/restore-network.sh` also closes the connections the session
+  redirected to Tor, with `ss -K`, before it deletes the rules, as `ttp stop`
+  does. One left open would have retransmitted outside Tor once the table was
+  gone. If a connection cannot be closed, the script keeps the rules and exits 1.
 - `scripts/restore-network.sh` now undoes a session as `ttp stop --restore-only`
   does (#291): it stops `ttp-tor` and the watchdog, deletes `inet ttp` and
   `inet ttp_vpn`, unmounts the DNS overlay and removes the systemd-resolved
