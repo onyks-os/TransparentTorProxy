@@ -436,6 +436,13 @@ def test_a_killed_start_stays_closed_until_restore_only_gives_the_host_back() ->
     assert not Path("/run/ttp/ttp.lock").exists(), "the session lock survived restoration"
 
 
+TCP_ESTABLISHED, TCP_CLOSE = 1, 7
+
+
+def _tcp_state(sock: socket.socket) -> int:
+    return sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, 1)[0]
+
+
 @pytest.mark.integration
 def test_the_emergency_script_gives_the_host_back_without_ttp() -> None:
     """scripts/restore-network.sh undoes a live session with shell tools, as --restore-only does."""
@@ -444,9 +451,14 @@ def test_the_emergency_script_gives_the_host_back_without_ttp() -> None:
     during = _host_network_state()
     assert "table inet ttp" in str(during["ruleset"]), "HARNESS FAILED: no session to restore"
     assert during["mounts"] != before["mounts"], "HARNESS FAILED: the session has no DNS overlay"
+    # A connection redirected to Tor's TransPort, held open across the restore.
+    held = socket.create_connection(("192.0.2.1", 443), timeout=15)
+    assert _tcp_state(held) == TCP_ESTABLISHED, "HARNESS FAILED: the redirected connection is not open"
 
     script = project_root / "scripts" / "restore-network.sh"
     res = subprocess.run(["bash", str(script)], capture_output=True, text=True)
+    assert _tcp_state(held) == TCP_CLOSE, f"the redirected connection outlived the rules:\n{res.stdout}"
+    held.close()
     assert res.returncode == 0, f"restore-network.sh failed ({res.returncode}):\n{res.stdout}{res.stderr}"
     assert _host_network_state() == before, f"the script did not give the host back:\n{res.stdout}"
     for unit in ("ttp-tor", "ttp-watchdog"):
