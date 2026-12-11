@@ -292,10 +292,19 @@ ORPHAN = textwrap.dedent(
     print("before", before)
     assert sum(line.startswith("FIN-WAIT-1") for line in before) == 2, before
     assert sum(line.startswith("ESTAB") for line in before) == 2, before
-    if FORGET_CONNTRACK:
-        # Conntrack forgets closing connections within seconds; sockets do not.
-        redirected._dump_flows = lambda ports: []
-    closed = redirected.close_redirected_sockets(9041)
+    if SCRIPT:
+        # The same job in scripts/restore-network.sh, with ss -K instead of Python.
+        text = open(SCRIPT).read()
+        step = text[text.index("# 1b. Redirected connections"):text.index("# 2. Firewall")]
+        run = subprocess.run(["bash", "-c", step], capture_output=True, text=True)
+        print(run.stdout, run.stderr)
+        assert run.returncode == 0
+        closed = 4 if "closed: 4 socket end(s)" in run.stdout else run.stdout
+    else:
+        if FORGET_CONNTRACK:
+            # Conntrack forgets closing connections within seconds; sockets do not.
+            redirected._dump_flows = lambda ports: []
+        closed = redirected.close_redirected_sockets(9041)
     print("closed", closed, "remaining", orphans())
     assert closed == 4 and orphans() == []
     """
@@ -303,12 +312,17 @@ ORPHAN = textwrap.dedent(
 
 
 @pytest.mark.skipif(not _user_namespaces_work(), reason="needs unprivileged user+network namespaces with nftables")
-@pytest.mark.parametrize("forget", [False, True], ids=["conntrack", "conntrack-expired"])
-def test_real_kernel_orphans_are_destroyed_while_redirected(forget):
+@pytest.mark.parametrize(
+    ("forget", "script"),
+    [(False, False), (True, False), (False, True)],
+    ids=["conntrack", "conntrack-expired", "emergency-script"],
+)
+def test_real_kernel_orphans_are_destroyed_while_redirected(forget, script):
     """Against the running kernel, in a throwaway user and network namespace."""
     root = Path(__file__).resolve().parents[1]
+    path = str(root / "scripts" / "restore-network.sh") if script else ""
     result = subprocess.run(
-        ["unshare", "-rn", sys.executable, "-c", f"FORGET_CONNTRACK = {forget}\n" + ORPHAN],
+        ["unshare", "-rn", sys.executable, "-c", f"FORGET_CONNTRACK = {forget}\nSCRIPT = {path!r}\n" + ORPHAN],
         capture_output=True,
         text=True,
         timeout=60,
