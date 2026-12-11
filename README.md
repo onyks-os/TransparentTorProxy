@@ -68,15 +68,27 @@ No per-application setup needed - just `sudo ttp start` and **every connection**
 
 ## Why TTP?
 
-Legacy transparent proxy scripts (TorGhost, Anonsurf) overwrite configuration
-files and build iptables rulesets that fail *open*: when they break, traffic
-leaves in cleartext. TTP is built the other way round - it fails closed, and
-keeps nothing on disk.
+Other tools route a whole system through Tor too, and they differ in what
+they change on the way:
+
+* **TorGhost** (last changed in 2020) flushes the iptables rules, never touches
+  IPv6 and accepts connections that were already open, so IPv6 traffic and
+  those connections stay in cleartext. Its stop resets the firewall to
+  accept-all.
+* **AnonSurf 6** (Parrot OS, rewritten in Go in 2026) fails closed as well:
+  it ends with a catch-all reject and rolls back a start that fails. It
+  replaces the iptables `filter` and `nat` tables and restores them from a
+  backup on stop, disables IPv6, rewrites `/etc/resolv.conf` and
+  NetworkManager's settings, and reconfigures the system Tor.
+
+TTP keeps its rules in a table of its own, routes IPv6 when the host can,
+changes DNS without editing a file, and runs a Tor instance of its own, with
+the session kept in `tmpfs`.
 
 | | |
 | :--- | :--- |
 | **Fail-closed by construction** | An isolated `inet ttp` nftables table with a catch-all reject and `policy drop` on forwarding. On a crash, a watchdog trigger or an unclean exit, traffic is either routed through Tor or blocked - never released. |
-| **Nothing persists** | Session state, torrc, lock file and logs live only in `tmpfs` (`/run/ttp/`, `/run/tor/ttp/`). A reboot leaves no residue and no stale lock - and no session either: see [Known Behavior & Limitations](#known-behavior--limitations). |
+| **The session does not persist** | Session state, torrc, lock file and logs live only in `tmpfs` (`/run/ttp/`, `/run/tor/ttp/`). A reboot leaves no stale lock - and no session either: see [Known Behavior & Limitations](#known-behavior--limitations). On disk there are only Tor's guard and consensus cache (`/var/lib/tor/ttp/`) and a few markers in `/var/lib/ttp/`. |
 | **No per-application setup** | TCP and DNS are intercepted at the network layer. No SOCKS5 settings, no proxy environment variables, no application support required. |
 | **DNS without rewriting your system** | A `mount --bind` overlay on `/etc/resolv.conf` rather than an edit, plus a volatile drop-in that neutralises `systemd-resolved`, backed by a kernel-level drop on any non-loopback resolver traffic. |
 | **The leak claim is measured** | Every containment rule is tested in an isolated network namespace against the real generated ruleset, and each test first proves it can *see* a leak before asserting there is none. See [Verification](#verification). |
@@ -264,6 +276,9 @@ To remove TTP completely from the system:
 sudo ./scripts/uninstall.sh
 ```
 
+Installed from a package: run `sudo ttp uninstall` first, then remove the
+package. Removing the package does not stop a running session.
+
 ## How It Works
 
 TTP transparently routes all network traffic by orchestrating standard Linux kernel subsystems, system utilities, and Tor's control interfaces:
@@ -292,14 +307,14 @@ For a detailed walkthrough of the execution flows, system hooks, security bounda
 
 ## Crash Recovery
 
-TTP is designed to always restore your network, even in edge cases:
+TTP releases traffic only when asked to. Until then, a failure leaves it routed through Tor or blocked:
 
 | Scenario                 | What happens                                                                                                                                                                                                                              |
 | :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ttp stop`               | **Zero-leak cleanup**: stops the watchdog, applies the teardown lockdown, shuts Tor down gracefully, closes every redirected connection's socket and verifies it is gone (otherwise exits 8 and keeps protection), flushes connection tracking, removes the `inet ttp` table, restores DNS, and deletes the lock file - the lock last, even if a step before it fails |
-| Ctrl+C / `kill`          | Signal handler catches `SIGINT`/`SIGTERM` and runs normal cleanup before exit                                                                                                                                                             |
+| Ctrl+C / `kill`          | During `ttp start`, `SIGINT`/`SIGTERM` undo what the start did and it exits 1. During `ttp stop`, the stop ends where it was, with protection in place until the rules are released; running `sudo ttp stop` again completes it |
 | `kill -9` / Power Outage | A power cut clears the session with `tmpfs`. After a `kill -9`, the session (rules and DNS overlay) stays fail-closed until `sudo ttp stop` |
-| Manual emergency         | Run `sudo ./scripts/restore-network.sh` to flush all nftables rules, reset DNS, and delete the lock file                                                                                                                                  |
+| Manual emergency         | Run `sudo ttp stop --restore-only`. If `ttp` itself cannot run, `sudo ./scripts/restore-network.sh` deletes the `inet ttp` table and the lock and reverts systemd-resolved's per-link settings, but leaves the DNS overlay and `ttp-tor` until a reboot: see the header of the script                                                                                                                                  |
 
 ## Known Behavior & Limitations
 

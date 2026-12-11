@@ -36,10 +36,11 @@ SPDX-License-Identifier: MIT
 
 **TTP (Transparent Tor Proxy)** is a CLI tool for Linux that intercepts all outgoing network traffic from a user and forces it through the Tor network, without requiring per-application manual configuration.
 
-Unlike similar tools (TorGhost, Anonsurf), TTP is designed to:
+TTP is designed to:
 
 * Work on any modern Linux distribution with systemd and nftables.
-* Be **crash-safe**: the network state is always restored.
+* **Fail closed**: after a crash or a failed step, traffic is routed through
+  Tor or blocked until `ttp stop` releases it.
 * Be readable and maintainable.
 * Be distributable as native system packages (`.deb`, `.rpm`, `PKGBUILD`).
 
@@ -456,8 +457,8 @@ A key architectural feature is the **dynamic SELinux policy**. Because Tor is re
 
 Because TTP modifies core network settings (Firewall and DNS), uninstallation requires care.
 
-* **Native packages** use `prerm` or `preun` scripts to ensure the network is restored before the code is removed.
-* **Source uninstaller** (`scripts/uninstall.sh`) explicitly calls `ttp stop` and `restore-network.sh`.
+* **Native packages** do not stop a session when they are removed: the `.deb` and the PKGBUILD have no removal hook, and the RPM's `preun` stops only `ttp.service`. Run `sudo ttp uninstall` (or `sudo ttp stop`) first; a session left behind stays fail-closed until a reboot, with no `ttp` left to stop it.
+* **Source uninstaller** (`scripts/uninstall.sh`) calls `ttp stop` before removing the files.
 * **pipx/pip** users must manually run `ttp stop` before removing the package, as the Python package manager has no hook to restore system state.
 
 ---

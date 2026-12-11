@@ -289,7 +289,7 @@ def signal_handler(signum: int, frame: FrameType | None) -> None:
 
 
 def register_signal_handlers() -> None:
-    """Register SIGINT/SIGTERM handlers for safe session cleanup."""
+    """Make SIGINT/SIGTERM during ``ttp start`` unwind it, see :class:`StartInterrupted`."""
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
 

@@ -34,6 +34,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The README's comparison with other tools described AnonSurf as failing
+  open. AnonSurf 6 fails closed; the section now says how each tool differs,
+  as read from their current source. The README also no longer claims that
+  TTP keeps nothing on disk or that Ctrl-C always runs a full cleanup.
+- The documentation of `scripts/restore-network.sh` said it flushes the
+  whole nftables ruleset and unmounts the DNS overlay. It deletes only the
+  `inet ttp` table, does not unmount the overlay or stop `ttp-tor`, and
+  overwrites a regular `/etc/resolv.conf` with `nameserver 1.1.1.1`; its
+  header, the README and the troubleshooting tutorial now say so. The
+  architecture document no longer claims that native packages stop a session
+  when they are removed: none does, so run `sudo ttp uninstall` first.
 - JSON nested deeper than Python's parser can follow (about 10,000 levels)
   no longer escapes as `RecursionError`. A runtime record holding it is
   corrupt evidence (`StateError`), so `ttp start` and `ttp restart` report it
