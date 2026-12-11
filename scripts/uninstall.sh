@@ -27,9 +27,14 @@ echo "[TTP] Starting system-wide removal..."
 # 1. Stop any active sessions
 # It's critical to stop the proxy before removing the files, as the 'stop' command
 # is needed to restore the firewall and DNS settings.
-if [ -f /usr/local/bin/ttp ]; then
+# A session that cannot be stopped keeps TTP installed, so `ttp` is still there.
+if [ -x /usr/local/bin/ttp ] && { [ -e /run/ttp/ttp.lock ] || [ -e /run/ttp/vpn-intent.json ] \
+        || nft list table inet ttp >/dev/null 2>&1; }; then
     echo "[TTP] Stopping active session..."
-    /usr/local/bin/ttp stop 2>/dev/null
+    if ! /usr/local/bin/ttp stop --restore-only; then
+        echo "[TTP] The session could not be stopped, so TTP was not removed. Run 'sudo ttp stop --restore-only' and retry." >&2
+        exit 1
+    fi
 fi
 
 # 2. SELinux Cleanup

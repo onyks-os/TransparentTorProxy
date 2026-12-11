@@ -62,6 +62,7 @@ makedepends=('python-build' 'python-installer' 'python-wheel' 'python-hatchling'
 # ("local-source was not found in the build directory"), so the documented
 # `cd packaging && makepkg -si` could not build anything.
 source=()
+install=transparent-tor-proxy.install
 sha256sums=()
 
 # The build() function is run first. Its job is to compile the code.

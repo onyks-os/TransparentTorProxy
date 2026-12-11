@@ -34,6 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scripts/restore-network.sh` now undoes a session as `ttp stop --restore-only`
+  does (#291): it stops `ttp-tor` and the watchdog, deletes `inet ttp` and
+  `inet ttp_vpn`, unmounts the DNS overlay and removes the systemd-resolved
+  drop-in. It no longer reverts every link's DNS or overwrites
+  `/etc/resolv.conf` with `1.1.1.1`. An integration test runs it on a live
+  session.
+- Removing the `.deb`, the RPM or the Arch package, and `scripts/uninstall.sh`,
+  now stop a running session first with `ttp stop --restore-only` (#291).
+  Before, the session stayed fail-closed with no `ttp` left to stop it. If the
+  stop fails, dpkg, rpm and the uninstaller keep TTP installed.
+- The RPM was built without `systemd-rpm-macros`, so its `%systemd_post`,
+  `%systemd_preun` and `%systemd_postun_with_restart` reached the scriptlets
+  as text: `ttp.service` was never stopped on removal, and every `rpm -e`
+  ended with a failed `%postun` (#291).
 - The README's comparison with other tools described AnonSurf as failing
   open. AnonSurf 6 fails closed; the section now says how each tool differs,
   as read from their current source. The README also no longer claims that

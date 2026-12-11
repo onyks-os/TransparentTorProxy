@@ -4,22 +4,21 @@
 
 # TTP - Emergency Network Restore
 #
-# This script is a safety net. Use it ONLY when `sudo ttp stop`
-# doesn't work (e.g., the Python venv is broken, the binary was
-# deleted, or the system is in a deeply corrupted state).
+# For when `sudo ttp stop --restore-only` cannot run (the Python environment is
+# broken, the package was removed, ...). It undoes what a session changes, with
+# plain shell tools and nothing from TTP itself:
+#   1. Stops the watchdog, then TTP's own Tor (ttp-watchdog, ttp-tor).
+#   2. Deletes TTP's nftables tables, `inet ttp` and the VPN guard's
+#      `inet ttp_vpn`. Other tables are left alone.
+#   3. Removes the SELinux port labels recorded in the lock.
+#   4. Unmounts TTP's DNS overlay from /etc/resolv.conf (and from the file a
+#      symlinked resolv.conf points to), removes its systemd-resolved drop-in
+#      and restarts systemd-resolved if it is running.
+#   5. Deletes the session lock and the VPN intent.
 #
-# What it does:
-#   1. Deletes the `inet ttp` nftables table (other tables are left alone),
-#      and the SELinux port labels recorded in the lock.
-#   2. Reverts all DNS interfaces via resolvectl.
-#   3. If /etc/resolv.conf is a regular file, overwrites it with
-#      `nameserver 1.1.1.1` (Cloudflare): your own resolver settings are lost.
-#   4. Deletes the TTP lock file so the next `ttp start` works cleanly.
-#
-# What it does NOT do: unmount TTP's DNS overlay on /etc/resolv.conf, remove
-# its systemd-resolved drop-in in /run/systemd/resolved.conf.d, or stop
-# ttp-tor and the watchdog. `sudo ttp stop --restore-only` does all of that;
-# otherwise a reboot clears them, since they live in /run.
+# Unlike `ttp stop`, it does not close the connections the session redirected
+# to Tor before deleting the table: one still open may retransmit outside Tor.
+# Close applications first, as for `ttp stop`.
 #
 # Usage:
 #   sudo ./scripts/restore-network.sh
@@ -30,20 +29,35 @@ if [ "$EUID" -ne 0 ]; then
 fi
 
 echo "[TTP-Emergency] Starting network recovery..."
+failed=0
 
-# 1. Firewall Cleanup
-# We target specifically the 'ttp' table to avoid destroying other custom firewall rules.
-if command -v nft >/dev/null 2>&1; then
-    if nft list table inet ttp >/dev/null 2>&1; then
-        nft delete table inet ttp
-        echo "[TTP-Emergency] nftables 'inet ttp' table removed."
-    else
-        echo "[TTP-Emergency] nftables 'inet ttp' table not present."
-    fi
+# 1. Services. Tor stops before the table goes, so nothing new reaches it.
+if command -v systemctl >/dev/null 2>&1; then
+    for unit in ttp-watchdog ttp-tor; do
+        if systemctl is-active --quiet "$unit"; then
+            if systemctl stop "$unit"; then
+                echo "[TTP-Emergency] $unit stopped."
+            else
+                echo "[TTP-Emergency] Could not stop $unit."; failed=1
+            fi
+        fi
+    done
 fi
 
-# 1b. SELinux Port Cleanup
-# If semanage is present, attempt to clean up any registered custom ports from the lock file
+# 2. Firewall: TTP's own tables only.
+if command -v nft >/dev/null 2>&1; then
+    for table in ttp ttp_vpn; do
+        if nft list table inet "$table" >/dev/null 2>&1; then
+            if nft delete table inet "$table"; then
+                echo "[TTP-Emergency] nftables 'inet $table' table removed."
+            else
+                echo "[TTP-Emergency] Could not remove 'inet $table'."; failed=1
+            fi
+        fi
+    done
+fi
+
+# 3. SELinux port labels recorded in the lock.
 if [ -f /run/ttp/ttp.lock ] && command -v semanage >/dev/null 2>&1; then
     tport=$(grep '"transport_port"' /run/ttp/ttp.lock | tr -cd '0-9')
     dport=$(grep '"dns_port"' /run/ttp/ttp.lock | tr -cd '0-9')
@@ -57,28 +71,34 @@ if [ -f /run/ttp/ttp.lock ] && command -v semanage >/dev/null 2>&1; then
     fi
 fi
 
-# 2. DNS Recovery (systemd-resolved)
-# We attempt to revert every interface detected by the system to its 
-# original DNS settings (usually DHCP).
-if command -v resolvectl >/dev/null 2>&1; then
-    for iface in $(ip -o link show | awk -F': ' '{print $2}'); do
-        resolvectl revert "$iface" >/dev/null 2>&1
+# 4. DNS. TTP bind-mounts a file from /run/ttp over the resolver file, so the
+# mount's root names ttp (as ttp.dns._is_ttp_mount checks). Unmount each layer.
+ttp_layer() { awk -v t="$1" '$5 == t && $4 ~ /ttp/ { found = 1 } END { exit !found }' /proc/self/mountinfo; }
+for target in /etc/resolv.conf "$(readlink -f /etc/resolv.conf)"; do
+    removed=0
+    while [ "$removed" -lt 20 ] && ttp_layer "$target" && umount -l "$target"; do
+        removed=$((removed + 1))
     done
-    resolvectl flush-caches
-    echo "[TTP-Emergency] systemd-resolved interfaces reverted."
+    if ttp_layer "$target"; then
+        echo "[TTP-Emergency] Could not unmount the DNS overlay on $target."
+        failed=1
+    elif [ "$removed" -gt 0 ]; then
+        echo "[TTP-Emergency] DNS overlay removed from $target."
+    fi
+done
+if [ -f /run/systemd/resolved.conf.d/ttp.conf ]; then
+    rm -f /run/systemd/resolved.conf.d/ttp.conf
+    echo "[TTP-Emergency] systemd-resolved drop-in removed."
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet systemd-resolved; then
+        systemctl restart systemd-resolved || { echo "[TTP-Emergency] Could not restart systemd-resolved."; failed=1; }
+    fi
 fi
 
-# 3. DNS Recovery (resolv.conf)
-# If resolv.conf is a real file (not a symlink), overwrite it with a public
-# resolver (Cloudflare), so names resolve again; the previous content is lost.
-if [ -f /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ]; then
-    echo "nameserver 1.1.1.1" > /etc/resolv.conf
-    echo "[TTP-Emergency] /etc/resolv.conf reset to 1.1.1.1."
+# 5. State.
+rm -f /run/ttp/ttp.lock /run/ttp/vpn-intent.json
+
+if [ "$failed" -ne 0 ]; then
+    echo "[TTP-Emergency] Recovery incomplete: see the messages above. Traffic may still be blocked."
+    exit 1
 fi
-
-# 4. State Cleanup
-# Remove the lock file so that a subsequent 'ttp start' doesn't 
-# think a session is still active.
-rm -f /run/ttp/ttp.lock /var/lib/ttp/ttp.lock
-
-echo "[TTP-Emergency] Recovery complete. Your network should be back to normal."
+echo "[TTP-Emergency] Recovery complete. Traffic is in cleartext."

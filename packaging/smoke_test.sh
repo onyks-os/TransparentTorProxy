@@ -19,7 +19,8 @@
 #   packaging/smoke_test.sh arch [image]            builds packaging/PKGBUILD from
 #                                                   this checkout, then installs it
 # Needs podman or docker. Runs no systemd and touches no firewall: it checks the
-# install and the imports, not a session.
+# install and the imports, not a session. It then removes the package with a
+# session lock in place, to check that removal tries to stop the session first.
 
 set -euo pipefail
 
@@ -52,6 +53,7 @@ case "$target" in
         if [ "${target##*.}" = deb ]; then
             image="${2:-docker.io/library/debian:13}"
             install='apt-get update -qq && apt-get install -y -qq /stage/package.deb'
+            remove='dpkg -r transparent-tor-proxy'
         else
             case "$target" in
                 *.fc44.noarch.rpm) default_image="registry.fedoraproject.org/fedora:44" ;;
@@ -60,6 +62,7 @@ case "$target" in
             esac
             image="${2:-$default_image}"
             install='dnf install -y -q /stage/package.rpm'
+            remove='rpm -e transparent-tor-proxy'
             if [ -n "${TTP_RPM_PUBLIC_KEY:-}" ]; then
                 [ -f "$TTP_RPM_PUBLIC_KEY" ] || { echo "No RPM public key: $TTP_RPM_PUBLIC_KEY" >&2; exit 2; }
                 cp "$TTP_RPM_PUBLIC_KEY" "$stage/rpm-key.asc"
@@ -82,6 +85,7 @@ case "$target" in
             cp -r /stage/src /home/builder/ttp && chown -R builder /home/builder/ttp
             su builder -c "cd /home/builder/ttp/packaging && makepkg --noconfirm --nodeps --force"
             pacman -U --noconfirm /home/builder/ttp/packaging/transparent-tor-proxy-*.pkg.tar.zst'
+        remove='pacman -R --noconfirm transparent-tor-proxy'
         label="packaging/PKGBUILD"
         ;;
     *)
@@ -90,7 +94,27 @@ case "$target" in
         ;;
 esac
 
+# Removal with a session recorded must try to stop it before `ttp` goes. In
+# this container the stop itself may fail (no systemd, no nftables): then the
+# package must say so, and dpkg and rpm must keep it. (A path, not `command -v`:
+# dash keeps reporting a hashed command after its file is gone.)
+removal="
+mkdir -p /run/ttp && echo '{}' > /run/ttp/ttp.lock
+out=\$( ( $remove ) 2>&1 ) || true
+echo \"\$out\" | grep -q 'TTP: stopping the session before removal' || { echo \"\$out\"; echo 'FAIL: removal did not stop the recorded session first'; exit 1; }
+echo 'ok: removal stops a recorded session first'
+echo \"\$out\" | grep -E 'TTP|scriptlet|error' | sed 's/^/    | /'
+if [ -e /usr/bin/ttp ]; then
+    echo \"\$out\" | grep -q 'the session could not be stopped' || { echo \"\$out\"; echo 'FAIL: the package stayed without saying why'; exit 1; }
+    echo 'ok: a session that could not be stopped kept the package'
+    rm -rf /run/ttp
+    ( $remove ) > /tmp/remove.log 2>&1 || { tail -40 /tmp/remove.log; exit 1; }
+fi
+[ ! -e /usr/bin/ttp ] || { echo 'FAIL: ttp is still installed'; exit 1; }
+echo 'ok: removed'
+"
+
 echo "==> Installing $label in $image"
 "$engine" run --rm -v "$stage:/stage:z" "$image" sh -c \
-    "set -eu; ( $install ) > /tmp/install.log 2>&1 || { tail -40 /tmp/install.log; exit 1; }; $checks"
+    "set -eu; ( $install ) > /tmp/install.log 2>&1 || { tail -40 /tmp/install.log; exit 1; }; $checks $removal"
 echo "==> $label: installed and runnable in $image"
