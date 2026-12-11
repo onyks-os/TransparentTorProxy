@@ -103,6 +103,7 @@ mkdir -p /run/ttp && echo '{}' > /run/ttp/ttp.lock
 out=\$( ( $remove ) 2>&1 ) || true
 echo \"\$out\" | grep -q 'TTP: stopping the session before removal' || { echo \"\$out\"; echo 'FAIL: removal did not stop the recorded session first'; exit 1; }
 echo 'ok: removal stops a recorded session first'
+echo \"\$out\" | grep -E 'TTP|scriptlet|error' | sed 's/^/    | /'
 if [ -e /usr/bin/ttp ]; then
     echo \"\$out\" | grep -q 'the session could not be stopped' || { echo \"\$out\"; echo 'FAIL: the package stayed without saying why'; exit 1; }
     echo 'ok: a session that could not be stopped kept the package'

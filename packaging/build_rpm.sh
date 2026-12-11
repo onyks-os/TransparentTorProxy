@@ -83,7 +83,7 @@ if [ "${TTP_RPM_NATIVE:-0}" != 1 ]; then
         -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" "$RPM_TARGET_IMAGE" sh -c '
         set -eu
         dnf install -y -q rpm-build python3-devel python3-build python3-pip unzip curl \
-            checkpolicy policycoreutils > /dev/null
+            checkpolicy policycoreutils systemd-rpm-macros > /dev/null
         packaging/build_rpm.sh
         chown "$(stat -c %u:%g /src)" packaging/*.rpm'
     cp "$stage"/packaging/*.rpm packaging/

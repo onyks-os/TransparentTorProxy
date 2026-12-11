@@ -34,6 +34,9 @@ BuildRequires:  python3-devel >= 3.12
 BuildRequires:  python3-build
 BuildRequires:  unzip
 BuildRequires:  checkpolicy
+# The systemd_post/preun/postun macros: without it they reach the scriptlets as text,
+# which sh runs as job-control commands (`fg: no job control`).
+BuildRequires:  systemd-rpm-macros
 Requires:       python3 >= 3.12
 Requires:       python3-typer
 Requires:       python3-rich
