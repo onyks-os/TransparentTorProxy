@@ -8,6 +8,11 @@
 # broken, the package was removed, ...). It undoes what a session changes, with
 # plain shell tools and nothing from TTP itself:
 #   1. Stops the watchdog, then TTP's own Tor (ttp-watchdog, ttp-tor).
+#   1b. Closes the connections the session redirected to Tor, with `ss -K`,
+#      while the rules still hold them: once the table is gone, a socket left
+#      open would retransmit to its real destination outside Tor. If one cannot
+#      be closed (a kernel without SOCK_DESTROY), the script stops here and
+#      changes nothing else, as `ttp stop` keeps its rules.
 #   2. Deletes TTP's nftables tables, `inet ttp` and the VPN guard's
 #      `inet ttp_vpn`. Other tables are left alone.
 #   3. Removes the SELinux port labels recorded in the lock.
@@ -16,9 +21,6 @@
 #      and restarts systemd-resolved if it is running.
 #   5. Deletes the session lock and the VPN intent.
 #
-# Unlike `ttp stop`, it does not close the connections the session redirected
-# to Tor before deleting the table: one still open may retransmit outside Tor.
-# Close applications first, as for `ttp stop`.
 #
 # Usage:
 #   sudo ./scripts/restore-network.sh
@@ -42,6 +44,66 @@ if command -v systemctl >/dev/null 2>&1; then
             fi
         fi
     done
+fi
+
+# 1b. Redirected connections, found as ttp.firewall.redirected finds them:
+# every live socket on Tor's loopback TransPort is Tor's end of one, and its
+# peer is the application's end. Conntrack, when installed, also names the
+# application's end of a connection whose Tor end is already gone.
+tport=9041
+if [ -f /run/ttp/ttp.lock ]; then
+    recorded=$(grep '"transport_port"' /run/ttp/ttp.lock | tr -cd '0-9')
+    [ -n "$recorded" ] && tport=$recorded
+fi
+live='state established state syn-sent state syn-recv state fin-wait-1 state fin-wait-2 state close-wait state last-ack state closing'
+redirected() {
+    # shellcheck disable=SC2086 # $live is a list of ss state arguments
+    ss -Htn $live "( sport = :$tport )" | awk '$(NF-1) ~ /^(127\.|\[::1\])/ { print $(NF-1); print $NF }'
+    if command -v conntrack >/dev/null 2>&1; then
+        for family in ipv4 ipv6; do
+            conntrack -L -f "$family" -p tcp --reply-port-src "$tport" 2>/dev/null | awk '{
+                src = ""; sport = ""
+                for (i = 1; i <= NF; i++) {
+                    if (src == "" && $i ~ /^src=/) src = substr($i, 5)
+                    if (sport == "" && $i ~ /^sport=/) sport = substr($i, 7)
+                }
+                if (src != "") print (src ~ /:/ ? "[" src "]" : src) ":" sport
+            }'
+        done
+    fi
+}
+still_open() {
+    for end in $ends; do
+        # shellcheck disable=SC2086
+        [ -n "$(ss -Htn $live src "$end")" ] && echo "$end"
+    done
+}
+if ! ss -Htn >/dev/null 2>&1; then
+    echo "[TTP-Emergency] 'ss' (iproute2) is missing, so redirected connections cannot be"
+    echo "[TTP-Emergency] closed. The rules are kept; install iproute2 and run this again."
+    exit 1
+fi
+ends=$(redirected | sort -u)
+if [ -n "$ends" ]; then
+    for end in $ends; do
+        # shellcheck disable=SC2086
+        ss -K -Htn $live src "$end" >/dev/null 2>&1
+    done
+    # As ttp.firewall.redirected: a socket the kernel cannot destroy may still close by itself.
+    for _ in $(seq 30); do
+        remaining=$(still_open)
+        [ -z "$remaining" ] && break
+        sleep 0.5
+    done
+    if [ -n "$remaining" ]; then
+        echo "[TTP-Emergency] These redirected connections could not be closed:"
+        # shellcheck disable=SC2086 # one end per word
+        printf '    %s\n' $remaining
+        echo "[TTP-Emergency] The rules are kept, so they cannot leave outside Tor. Close the"
+        echo "[TTP-Emergency] applications holding them, then run this script again."
+        exit 1
+    fi
+    echo "[TTP-Emergency] Redirected connections closed: $(echo "$ends" | wc -l) socket end(s)."
 fi
 
 # 2. Firewall: TTP's own tables only.

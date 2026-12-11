@@ -80,9 +80,10 @@ sudo ttp stop --restore-only
 ```
 
 If `ttp` itself cannot run, the repository ships a standalone script that does
-the same with plain shell tools: it stops `ttp-tor` and the watchdog, deletes TTP's
-tables, unmounts the DNS overlay and deletes the lock. Unlike `ttp stop`, it does
-not close the connections the session redirected, so close applications first:
+the same with plain shell tools: it stops `ttp-tor` and the watchdog, closes the
+connections the session redirected, deletes TTP's tables, unmounts the DNS overlay
+and deletes the lock. As with `ttp stop`, if a redirected connection cannot be
+closed, it keeps the rules and names the connection:
 
 ```bash
 sudo ./scripts/restore-network.sh

@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scripts/restore-network.sh` also closes the connections the session
+  redirected to Tor, with `ss -K`, before it deletes the rules, as `ttp stop`
+  does. One left open would have retransmitted outside Tor once the table was
+  gone. If a connection cannot be closed, the script keeps the rules and exits 1.
 - `scripts/restore-network.sh` now undoes a session as `ttp stop --restore-only`
   does (#291): it stops `ttp-tor` and the watchdog, deletes `inet ttp` and
   `inet ttp_vpn`, unmounts the DNS overlay and removes the systemd-resolved
@@ -76,6 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stop must exit 8 and keep the VPN guard, Tor's UID must still not reach the
   underlay, and `ttp status` must not report a session. `ttp stop
   --restore-only` then must release the guard.
+- The teardown VM job also measures the order of a `ttp stop` (#220): with
+  NSE's UDP and TCP streams running as the non-bypassed user, the moment the
+  stop begins to remove its rules is marked on the guest's clock and placed on
+  the capture's by the beacons. No frame of the streams may be on the wire
+  before it, and some must be after it, or the capture is not measuring.
 - The teardown VM job also interrupts `ttp stop` with SIGINT after each of
   its phases (#220): the interrupted stop must not exit 0, the table must
   still be there before the rules are released, a second `ttp stop` must
