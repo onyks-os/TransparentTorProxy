@@ -73,7 +73,11 @@ try:
     from nse import CaptureError, NetnsController, PCAPAsserter, ProcessIdentity, StimulusResult, receivers, stimuli
     from nse.core.mock_listener import start_listener
     from nse.core.rule_engine import RuleEngine
-    from nse.core.scapy_injector import _get_mac_address
+
+    try:
+        from nse import mac_address
+    except ImportError:  # shortcut: NSE < 3.0.0 has only the private name; drop with the 3.x floor (#252)
+        from nse.core.scapy_injector import _get_mac_address as mac_address
     from nse.core.trace_harvester import HarvestState, TraceHarvester
     from nse.stimuli import Stimulus
 
@@ -377,7 +381,7 @@ def isolated_host_sandbox() -> Iterator[tuple[object, asyncio.AbstractEventLoop]
 
 def _configure_namespace(ns) -> None:  # type: ignore[no-untyped-def]
     """Default routes plus permanent neighbour entries, so no packet waits on ARP."""
-    host_mac = _get_mac_address(ns.ext_iface, ns.ext_netns, use_nsenter=True)
+    host_mac = mac_address(ns.ext_iface, ns.ext_netns, use_nsenter=True)
 
     # Permanent neighbour entries. Without them the kernel holds the first packet
     # of each stimulus while it resolves the gateway, and the positive control
