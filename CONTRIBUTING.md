@@ -86,6 +86,7 @@ All contributions must conform to the following standards before being submitted
 
 - **Linting & Formatting**: Python code must pass `ruff check` and `ruff format` without errors or warnings.
 - **Shell Scripts**: All bash/shell scripts in `scripts/` and elsewhere must pass `shellcheck` without errors.
+  `make lint` (and so the pre-commit hook) fails if ShellCheck is not installed; set `SKIP_SHELLCHECK=1` to skip it knowingly.
 - **Style Conventions**: Follow [PEP 8](https://peps.python.org/pep-0008/) naming and style conventions. `ruff` enforces this automatically.
 - **Type Annotations**: New functions and methods must include type annotations for all parameters and return values, consistent with the existing codebase.
 - **No dead code**: Remove unused imports, variables, and commented-out code blocks before submitting a PR.

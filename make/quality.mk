@@ -18,8 +18,11 @@ lint-shell: ## Lint shell scripts with ShellCheck
 		echo "==> [$(PROJECT_SHORT)] Running ShellCheck..."; \
 		found=$$(find $(SCRIPT_DIRS) -name '*.sh' 2>/dev/null); \
 		if [ -n "$$found" ]; then shellcheck $$found; else echo "==> No shell scripts found."; fi; \
+	elif [ "$(SKIP_SHELLCHECK)" = "1" ]; then \
+		echo "==> ShellCheck not found, skipped (SKIP_SHELLCHECK=1)."; \
 	else \
-		echo "==> ShellCheck not found, skipping. Install it: https://shellcheck.net"; \
+		echo "==> ShellCheck not found. Install it (https://shellcheck.net) or set SKIP_SHELLCHECK=1." >&2; \
+		exit 1; \
 	fi
 
 lint-docs: ## Lint Markdown and check for broken relative links
