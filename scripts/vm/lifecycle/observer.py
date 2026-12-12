@@ -71,8 +71,7 @@ import struct
 import sys
 from pathlib import Path
 
-from nse import CaptureReport, ClockMap, StimulusStream, StreamLog, agents, correlate, stimuli
-from nse.core import beacons
+from nse import CaptureReport, ClockMap, StimulusStream, StreamLog, agents, beacons, correlate, stimuli
 from nse.formats import pcap
 
 #: TEST-NET-2 (RFC 5737): never a Tor relay, and nothing on the guest talks to

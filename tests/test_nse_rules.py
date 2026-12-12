@@ -70,15 +70,20 @@ REQUIRE_NSE = os.environ.get("TTP_REQUIRE_NSE") == "1"
 
 try:
     import nse
-    from nse import CaptureError, NetnsController, PCAPAsserter, ProcessIdentity, StimulusResult, receivers, stimuli
-    from nse.core.mock_listener import start_listener
-    from nse.core.rule_engine import RuleEngine
-
-    try:
-        from nse import mac_address
-    except ImportError:  # shortcut: NSE < 3.0.0 has only the private name; drop with the 3.x floor (#252)
-        from nse.core.scapy_injector import _get_mac_address as mac_address
-    from nse.core.trace_harvester import HarvestState, TraceHarvester
+    from nse import (
+        CaptureError,
+        HarvestState,
+        NetnsController,
+        PCAPAsserter,
+        ProcessIdentity,
+        RuleEngine,
+        StimulusResult,
+        TraceHarvester,
+        mac_address,
+        receivers,
+        start_listener,
+        stimuli,
+    )
     from nse.stimuli import Stimulus
 
     NSE_IMPORT_ERROR: str | None = None
@@ -98,10 +103,12 @@ IS_ROOT = os.geteuid() == 0
 #: never reached PyPI). 2.5.2 stops each load from stacking another copy of
 #: NSE's trace rules, and says why a readiness could not be proven. 2.9.0
 #: stops reading another packet's verdict as a stimulus's when the kernel reuses
-#: its trace id. 2.6.0 to 2.8.0 add only what the VM observers use; one floor is
+#: its trace id. 3.0.0 declares the public API every import here uses, and
+#: ``PCAPAsserter.stop()`` refuses a window its own report calls incomplete
+#: or cannot vouch for. 2.6.0 to 2.8.0 add only what the VM observers use; one floor is
 #: stated for the whole ``nse`` extra (tests/test_nse_version_floor.py). Verdicts from an older engine are not
 #: evidence, so refuse to produce them.
-MIN_NSE_VERSION = (2, 9, 0)
+MIN_NSE_VERSION = (3, 0, 0)
 
 
 def _nse_version() -> tuple[int, ...]:

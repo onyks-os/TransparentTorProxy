@@ -70,10 +70,14 @@ nse = [
     # beacon carrying the guest's clocks (scripts/vm/lifecycle/observer.py).
     # Before 2.7.0, a reused source port matched a packet carrying another
     # probe's ID, a stream its machine ended was never judged, and a pcap was
-    # read whole into memory (the chaos sweep's full-frame captures).
+    # read whole into memory (the chaos sweep's full-frame captures). Before
+    # 2.9.0, a reused trace id gave a stimulus another packet's verdict. Before
+    # 3.0.0, the names TTP imports were not a declared API, PCAPAsserter.stop()
+    # returned a list for a window its own report called incomplete, and an
+    # unknown on_wire read as False.
     # The upper bound is a real bound: 2.0.0 already rewrote
     # run_test_pipeline's signature once.
-    "network-sandbox-engine>=2.9.0,<3",
+    "network-sandbox-engine>=3.0.0,<4",
     "pyroute2",
 ]
 
