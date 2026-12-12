@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `make lint-shell`, and so `make lint` and the pre-commit hook, fails when
+  ShellCheck is not installed instead of skipping it silently (#295). Set
+  `SKIP_SHELLCHECK=1` to skip it knowingly.
 - The README states the AI policy: AI agents write all of TTP, the
   maintainer writes no code and works on measuring the result's reliability,
   and the checks behind TTP's claims are listed with their current numbers.
