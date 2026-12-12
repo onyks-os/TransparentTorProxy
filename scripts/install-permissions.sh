@@ -2,6 +2,9 @@
 # Copyright (c) 2026 onyks-os
 # SPDX-License-Identifier: MIT
 
+# errexit: none here. This file is sourced, so it must not change the caller's
+# shell options; its function returns the first failure instead.
+
 # Public installed Python code must be readable by users and by nobody, which
 # runs TTP's verification probe. Never apply this to runtime state or logs.
 ttp_install_permissions() {

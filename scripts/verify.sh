@@ -22,6 +22,9 @@ for arg in "$@"; do
   esac
 done
 
+# errexit: off on purpose. run_step checks each step's status itself, to print
+# [FAIL] and the step's log before exiting; set -e would exit before either.
+
 # Start time tracking
 START_TIME=$SECONDS
 

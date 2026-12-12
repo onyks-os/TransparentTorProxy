@@ -48,6 +48,8 @@ done
 export PATH="$TRUSTED_PATH"
 # end trusted PATH
 
+# errexit: off on purpose. Every step is tried even when one fails, so as
+# much of the host as possible comes back; `failed` counts the failures.
 echo "[TTP-Emergency] Starting network recovery..."
 failed=0
 

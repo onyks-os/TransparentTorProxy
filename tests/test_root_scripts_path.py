@@ -30,8 +30,10 @@ def test_root_script_sets_the_trusted_path_before_running_anything(name: str) ->
     assert listed and tuple(listed.group(1).split()) == TRUSTED_DIRS
     before = (SCRIPTS / name).read_text().split(block)[0]
     code = [line for line in before.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-    # Only the root check comes first: it uses nothing but bash builtins.
-    assert all(re.match(r'(if \[ "\$EUID" -ne 0 \]; then|\s+echo |\s+exit 1|fi)', line) for line in code), code
+    # Only the shell options and the root check come first: bash builtins only.
+    assert all(
+        re.match(r'(set -euo pipefail|if \[ "\$EUID" -ne 0 \]; then|\s+echo |\s+exit 1|fi)', line) for line in code
+    ), code
 
 
 def test_a_directory_a_user_can_write_is_left_out(tmp_path: Path) -> None:

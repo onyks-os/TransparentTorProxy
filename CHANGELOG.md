@@ -42,6 +42,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scripts/install.sh` went on after a failed step and ended with
+  "Installation complete!": a copy or the locked `pip install` could fail
+  unnoticed. It and `uninstall.sh` now stop at the first error
+  (`set -euo pipefail`, #295). `install.sh` also works from any directory,
+  and a failed SELinux compile no longer goes on to load the module.
+  `uninstall.sh` reads the whole module list, so `pipefail` cannot hide
+  TTP's module. `restore-network.sh`, `verify.sh` and
+  `install-permissions.sh` say in a comment why they do not stop at the
+  first error, and a test requires one or the other of every script.
 - `scripts/restore-network.sh` also closes the connections the session
   redirected to Tor, with `ss -K`, before it deletes the rules, as `ttp stop`
   does. One left open would have retransmitted outside Tor once the table was

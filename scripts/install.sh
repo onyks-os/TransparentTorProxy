@@ -26,6 +26,8 @@
 # To uninstall:
 #   sudo ./scripts/uninstall.sh
 
+set -euo pipefail
+
 # Ensure the script is run as root, as we need to modify system directories.
 if [ "$EUID" -ne 0 ]; then
   echo "Error: Please run as root (use: sudo ./scripts/install.sh)"
@@ -62,6 +64,7 @@ umask 022
 # shellcheck source=scripts/install-permissions.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/install-permissions.sh"
 
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 echo "[TTP] Starting system-wide installation..."
 
 # 1. System Deployment
@@ -137,10 +140,11 @@ if command -v getenforce >/dev/null 2>&1; then
 
         if command -v checkmodule >/dev/null 2>&1; then
             if (
-                cd /opt/ttp/ttp/resources/selinux || exit 1
-                checkmodule -M -m -o ttp_tor_policy.mod ttp_tor_policy.te
-                semodule_package -o ttp_tor_policy.pp -m ttp_tor_policy.mod
-                semodule -i ttp_tor_policy.pp
+                # `&&`: errexit is off inside an `if` condition.
+                cd /opt/ttp/ttp/resources/selinux \
+                    && checkmodule -M -m -o ttp_tor_policy.mod ttp_tor_policy.te \
+                    && semodule_package -o ttp_tor_policy.pp -m ttp_tor_policy.mod \
+                    && semodule -i ttp_tor_policy.pp
             ); then
                 # Record what we loaded, so the first `ttp start` does not
                 # compile it a second time. This is the only way to know: the
