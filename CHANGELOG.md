@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `restore-network.sh`, `uninstall.sh` and `install.sh` no longer trust the
+  caller's `PATH` (#295). Right after the root check they set it to the
+  directories `ttp.paths.TRUSTED_DIRS` lists, leaving out, with a warning,
+  any that a non-root user can write. Before, only `sudo`'s `secure_path`
+  kept a root shell's altered `PATH` from choosing which `nft` or `ss` ran.
 - `make lint-shell`, and so `make lint` and the pre-commit hook, fails when
   ShellCheck is not installed instead of skipping it silently (#295). Set
   `SKIP_SHELLCHECK=1` to skip it knowingly.

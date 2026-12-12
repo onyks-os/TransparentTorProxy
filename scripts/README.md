@@ -6,6 +6,7 @@ Operational shell scripts. Everything here is linted by `make lint-shell` (Shell
 - resolve its own directory rather than assuming the caller's working directory;
 - be idempotent, or refuse to run twice with a clear message;
 - print what it is about to change to the system *before* changing it.
+- if it runs as root, set its own `PATH` right after the root check, with the block `restore-network.sh`, `uninstall.sh` and `install.sh` share: the directories `ttp.paths.TRUSTED_DIRS` lists, minus any a non-root user can write (`tests/test_root_scripts_path.py`).
 
 | Script | Purpose |
 | :----- | :------ |
