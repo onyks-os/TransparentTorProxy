@@ -2,7 +2,7 @@
 
 Operational shell scripts. Everything here is linted by `make lint-shell` (ShellCheck) and must:
 
-- start with `#!/usr/bin/env bash` and `set -euo pipefail`;
+- start with `#!/usr/bin/env bash` and `set -euo pipefail`, or say why not in a `# errexit:` comment (`tests/test_scripts_errexit.py`);
 - resolve its own directory rather than assuming the caller's working directory;
 - be idempotent, or refuse to run twice with a clear message;
 - print what it is about to change to the system *before* changing it.

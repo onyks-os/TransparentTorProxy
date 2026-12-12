@@ -16,6 +16,8 @@
 # Usage:
 #   sudo ./scripts/uninstall.sh
 
+set -euo pipefail
+
 # Ensure the script is run as root.
 if [ "$EUID" -ne 0 ]; then
   echo "Error: Please run as root (use: sudo ./scripts/uninstall.sh)"
@@ -58,7 +60,7 @@ fi
 # 2. SELinux Cleanup
 # If the SELinux module was installed, we should remove it to keep the kernel clean.
 if command -v semodule >/dev/null 2>&1; then
-    if semodule -l | grep -q "ttp_tor_policy"; then
+    if semodule -l | grep "ttp_tor_policy" >/dev/null; then
         echo "[TTP] Removing SELinux module 'ttp_tor_policy'..."
         semodule -r ttp_tor_policy
     fi
