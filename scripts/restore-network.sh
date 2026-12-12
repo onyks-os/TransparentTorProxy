@@ -30,6 +30,24 @@ if [ "$EUID" -ne 0 ]; then
   exit 1
 fi
 
+# Root runs only system binaries, whatever PATH the caller had (#295): the
+# directories ttp.paths.TRUSTED_DIRS lists, minus any that a non-root user
+# could write. tests/test_root_scripts_path.py keeps this block in step.
+# shortcut: checks the directories, not each binary as resolve() does; a
+# non-root file inside a root-only directory would still run.
+TRUSTED_PATH=""
+for dir in /usr/sbin /sbin /usr/bin /bin /usr/local/sbin /usr/local/bin; do
+    [ -d "$dir" ] || continue
+    read -r uid mode < <(/usr/bin/stat -Lc '%u %a' "$dir")
+    if [ "$uid" = 0 ] && (( (8#$mode & 8#022) == 0 )); then
+        TRUSTED_PATH="${TRUSTED_PATH:+$TRUSTED_PATH:}$dir"
+    else
+        echo "Warning: $dir can be written by a non-root user, so it is not used." >&2
+    fi
+done
+export PATH="$TRUSTED_PATH"
+# end trusted PATH
+
 echo "[TTP-Emergency] Starting network recovery..."
 failed=0
 
