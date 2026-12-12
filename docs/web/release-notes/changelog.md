@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scripts/restore-network.sh` left behind what `ttp stop` removes (#295):
+  the unit files of `ttp-tor` and `ttp-watchdog` under
+  `/run/systemd/system`, the DNS overlay's source `/run/ttp/resolv.conf` and
+  an interrupted stop's record. It never stopped `ttp-notify`. It now stops
+  and removes all three units and deletes those files. Its integration test
+  first runs `ttp stop --restore-only` on a session, then fails if the
+  script leaves any file or unit under TTP's runtime paths that the Python
+  teardown does not, so the two cannot drift apart unnoticed.
 - `scripts/install.sh` went on after a failed step and ended with
   "Installation complete!": a copy or the locked `pip install` could fail
   unnoticed. It and `uninstall.sh` now stop at the first error

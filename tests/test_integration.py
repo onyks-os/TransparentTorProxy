@@ -9,6 +9,7 @@ They are designed to be run inside the Docker-based testing environment.
 """
 
 import contextlib
+import glob
 import json
 import os
 import pwd
@@ -400,6 +401,29 @@ def _host_network_state() -> dict[str, object]:
     return {"ruleset": ruleset, "resolv.conf": Path("/etc/resolv.conf").read_text(), "mounts": len(mounts)}
 
 
+#: Where a session leaves files besides the network: what ``ttp stop`` removes
+#: there, the emergency script must remove too.
+RESIDUE_GLOBS = (
+    "/run/ttp/*",
+    "/run/tor/ttp/*",
+    "/run/systemd/system/ttp-*",
+    "/run/systemd/resolved.conf.d/ttp*",
+    "/run/ttp-notify-*",
+)
+
+
+def _session_residue() -> set[str]:
+    """The files and systemd units a stopped session leaves behind (#295)."""
+    files = {path for pattern in RESIDUE_GLOBS for path in glob.glob(pattern)}
+    listed = subprocess.run(
+        [resolve("systemctl"), "list-units", "--all", "--plain", "--no-legend", "ttp-*"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return files | {f"unit {line.split()[0]}" for line in listed.splitlines() if line.strip()}
+
+
 @pytest.mark.integration
 def test_a_killed_start_stays_closed_until_restore_only_gives_the_host_back() -> None:
     """CTL-15: SIGKILL during start leaves the rules in place; --restore-only restores the host."""
@@ -446,6 +470,11 @@ def _tcp_state(sock: socket.socket) -> int:
 @pytest.mark.integration
 def test_the_emergency_script_gives_the_host_back_without_ttp() -> None:
     """scripts/restore-network.sh undoes a live session with shell tools, as --restore-only does."""
+    # What the Python teardown leaves is the reference: the script may leave no more (#295).
+    _start_session()
+    stop = subprocess.run(["ttp", "stop", "--restore-only"], capture_output=True, text=True)
+    assert stop.returncode == 0, f"HARNESS FAILED: ttp stop --restore-only ({stop.returncode}): {stop.stderr}"
+    python_leaves = _session_residue()
     before = _host_network_state()
     _start_session()
     during = _host_network_state()
@@ -465,6 +494,8 @@ def test_the_emergency_script_gives_the_host_back_without_ttp() -> None:
         active = subprocess.run([resolve("systemctl"), "is-active", unit], capture_output=True, text=True)
         assert active.stdout.strip() != "active", f"{unit} is still running after the script"
     assert not Path("/run/ttp/ttp.lock").exists(), "the session lock survived the script"
+    extra = _session_residue() - python_leaves
+    assert not extra, f"the script leaves what ttp stop removes: {sorted(extra)}"
 
 
 @pytest.fixture(scope="module")

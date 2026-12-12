@@ -7,7 +7,9 @@
 # For when `sudo ttp stop --restore-only` cannot run (the Python environment is
 # broken, the package was removed, ...). It undoes what a session changes, with
 # plain shell tools and nothing from TTP itself:
-#   1. Stops the watchdog, then TTP's own Tor (ttp-watchdog, ttp-tor).
+#   1. Stops the notifier, the watchdog, then TTP's own Tor (ttp-notify,
+#      ttp-watchdog, ttp-tor), and removes the unit files TTP wrote for them
+#      under /run/systemd/system.
 #   1b. Closes the connections the session redirected to Tor, with `ss -K`,
 #      while the rules still hold them: once the table is gone, a socket left
 #      open would retransmit to its real destination outside Tor. If one cannot
@@ -17,9 +19,10 @@
 #      `inet ttp_vpn`. Other tables are left alone.
 #   3. Removes the SELinux port labels recorded in the lock.
 #   4. Unmounts TTP's DNS overlay from /etc/resolv.conf (and from the file a
-#      symlinked resolv.conf points to), removes its systemd-resolved drop-in
-#      and restarts systemd-resolved if it is running.
-#   5. Deletes the session lock and the VPN intent.
+#      symlinked resolv.conf points to) and deletes its source in /run/ttp.
+#      Removes its systemd-resolved drop-in and restarts systemd-resolved if it
+#      is running.
+#   5. Deletes the session lock, the VPN intent and an interrupted stop's record.
 #
 #
 # Usage:
@@ -54,16 +57,26 @@ echo "[TTP-Emergency] Starting network recovery..."
 failed=0
 
 # 1. Services. Tor stops before the table goes, so nothing new reaches it.
+# A stopped unit's file goes too, as `ttp stop` removes it; a unit that would
+# not stop keeps its file.
 if command -v systemctl >/dev/null 2>&1; then
-    for unit in ttp-watchdog ttp-tor; do
+    unit_files=0
+    for unit in ttp-notify ttp-watchdog ttp-tor; do
         if systemctl is-active --quiet "$unit"; then
             if systemctl stop "$unit"; then
                 echo "[TTP-Emergency] $unit stopped."
             else
                 echo "[TTP-Emergency] Could not stop $unit."; failed=1
+                continue
             fi
         fi
+        if [ -f "/run/systemd/system/$unit.service" ]; then
+            rm -f "/run/systemd/system/$unit.service" && unit_files=1
+        fi
     done
+    if [ "$unit_files" -eq 1 ]; then
+        systemctl daemon-reload || { echo "[TTP-Emergency] Could not reload systemd."; failed=1; }
+    fi
 fi
 
 # 1b. Redirected connections, found as ttp.firewall.redirected finds them:
@@ -168,6 +181,10 @@ for target in /etc/resolv.conf "$(readlink -f /etc/resolv.conf)"; do
         echo "[TTP-Emergency] DNS overlay removed from $target."
     fi
 done
+# The overlay's source, once nothing is mounted from it, as ttp.dns removes it.
+if ! ttp_layer /etc/resolv.conf && ! ttp_layer "$(readlink -f /etc/resolv.conf)"; then
+    rm -f /run/ttp/resolv.conf
+fi
 if [ -f /run/systemd/resolved.conf.d/ttp.conf ]; then
     rm -f /run/systemd/resolved.conf.d/ttp.conf
     echo "[TTP-Emergency] systemd-resolved drop-in removed."
@@ -177,7 +194,7 @@ if [ -f /run/systemd/resolved.conf.d/ttp.conf ]; then
 fi
 
 # 5. State.
-rm -f /run/ttp/ttp.lock /run/ttp/vpn-intent.json
+rm -f /run/ttp/ttp.lock /run/ttp/vpn-intent.json /run/ttp/stopping.json
 
 if [ "$failed" -ne 0 ]; then
     echo "[TTP-Emergency] Recovery incomplete: see the messages above. Traffic may still be blocked."
