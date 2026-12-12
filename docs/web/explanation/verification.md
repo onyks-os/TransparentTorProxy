@@ -138,7 +138,7 @@ What they assert and what they found is in section 4.3 of the
 
 ## The dependency, and why it is pinned hard
 
-`network-sandbox-engine>=2.9.0,<3`. The floor is not a preference.
+`network-sandbox-engine>=3.0.0,<4`. The floor is not a preference.
 
 Before 2.1.0 the engine's own test runner reported PASSED when its oracle had
 observed nothing, and its kernel trace monitor could stop reading mid-run without
@@ -169,7 +169,10 @@ so each traced packet repeated them, and a readiness that could not be proven
 did not say why. Before 2.6.0 nothing NSE could read judged a phase inside a
 VM. Before 2.9.0 a stimulus's verdict could be taken from another packet: the
 kernel derives a trace id from the packet buffer's address, which is soon
-reused, so another packet's `DROP` could be counted as the stimulus's. A green result from an engine below
+reused, so another packet's `DROP` could be counted as the stimulus's. Before 3.0.0
+the names the suite imports were not a declared API, `PCAPAsserter.stop()`
+returned a list for a window its own report called incomplete, and a fact the
+capture could not vouch for was `None`, which reads as `False`. A green result from an engine below
 the floor would not have been evidence of
 anything - the same defect as the one described at the top of this page, one
 layer down. TTP refuses to run this suite against an older engine rather than

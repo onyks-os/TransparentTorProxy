@@ -1150,9 +1150,9 @@ mypy-extensions==1.2.0 \
     # via
     #   librt
     #   mypy
-network-sandbox-engine==2.9.0 \
-    --hash=sha256:31e814337d9fcb93c204759380e56e4a7dbd800333e9658b7d2afded0333ee3e \
-    --hash=sha256:3ee5992e4c4e884d9e89519fe5eb3f3475a3cd66fe7b50e9e586dbe0ab30c603
+network-sandbox-engine==3.0.0 \
+    --hash=sha256:c8d38af11283f8fa4a7083dce34269767147e604247fc5887eb631035a1e5c22 \
+    --hash=sha256:d5b93b5e05f63e68d239ffe207511a087e3e51394eb1adb2ebea63200bd904ca
     # via transparent-tor-proxy (pyproject.toml)
 nh3==0.3.8 \
     --hash=sha256:088eddcb226811214be26cd8077e8aaee6b93561db9eb2c39dc1af29e9b9c4f6 \

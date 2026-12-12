@@ -36,8 +36,7 @@ from itertools import pairwise
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from nse import CaptureReport, StimulusStream, StreamLog, correlate, stimuli
-from nse.core import beacons
+from nse import CaptureReport, StimulusStream, StreamLog, beacons, correlate, stimuli
 from scapy.layers.inet import IP
 from scapy.layers.inet6 import IPv6
 from scapy.layers.l2 import Ether

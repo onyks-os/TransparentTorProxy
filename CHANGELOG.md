@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `nse` extra requires `network-sandbox-engine>=3.0.0,<4` (#252). The
+  zero-leak suite and the VM observers import only NSE's declared public API;
+  in 3.0.0 `PCAPAsserter.stop()` refuses a window its own report calls
+  incomplete, and a fact the capture cannot vouch for is `nse.UNKNOWN`, which
+  raises when read as a bool, instead of `None`.
 - `restore-network.sh`, `uninstall.sh` and `install.sh` no longer trust the
   caller's `PATH` (#295). Right after the root check they set it to the
   directories `ttp.paths.TRUSTED_DIRS` lists, leaving out, with a warning,
