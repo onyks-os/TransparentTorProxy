@@ -106,6 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The NSE suite takes `nse.mac_address` when NSE has it and falls back to
+  the private `_get_mac_address` of NSE 2.x, which NSE 3.0.0 removes (#252).
 - The VPN VM job stops a session whose managed Tor survives (#220): the
   stop must exit 8 and keep the VPN guard, Tor's UID must still not reach the
   underlay, and `ttp status` must not report a session. `ttp stop
