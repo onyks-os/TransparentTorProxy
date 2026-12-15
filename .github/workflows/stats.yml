@@ -50,6 +50,7 @@ jobs:
         with:
           ref: stats
           path: stats-data
+          persist-credentials: true  # zizmor: ignore[artipacked] pushes the snapshot
 
       - name: Record the snapshot
         env:

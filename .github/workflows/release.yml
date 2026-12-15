@@ -41,7 +41,8 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-          cache: "pip"
+          # No cache: a cache written by any other workflow on main would be
+          # restored into the job that signs and publishes (#305, #310).
 
       - name: Install system dependencies
         run: |
@@ -160,7 +161,7 @@ jobs:
           cat RELEASE_NOTES.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: |
             packaging/*.deb
@@ -301,4 +302,5 @@ jobs:
     uses: ./.github/workflows/publish-docs.yml
     with:
       ref: ${{ github.ref_name }}
-    secrets: inherit
+    secrets:
+      DOCS_SITE_TOKEN: ${{ secrets.DOCS_SITE_TOKEN }}

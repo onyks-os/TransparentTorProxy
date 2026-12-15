@@ -12,8 +12,11 @@ name: Verify release
 #   would fail its signature here, not wait for a user to notice.
 # - On demand, for any tag.
 
+# workflow_run is safe here: Release runs only on v* tags, which only an admin can
+# create (tag ruleset), never on a fork's code; this job checks out the default
+# branch, holds a read-only token and passes the event's ref through env only.
 on:
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers]
     workflows: ["Release"]
     types: [completed]
   schedule:
