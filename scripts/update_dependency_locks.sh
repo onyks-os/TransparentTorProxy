@@ -11,3 +11,4 @@ uv pip compile pyproject.toml requirements/tools.in requirements/ci-tools.in --e
 { printf '%s\n' '# Compatibility pins copied from packaging/oldest-supported.pins by the regeneration script.'; sed '/^#/d; /^$/d' packaging/oldest-supported.pins; printf '%s\n' pytest hypothesis 'cyclonedx-python-lib[json-validation]'; } > requirements/oldest.in
 uv pip compile requirements/oldest.in requirements/tools.in --python-version 3.12 --universal --generate-hashes --upgrade -o requirements/oldest.txt
 uv pip compile requirements/docs.in --python-version 3.12 --universal --generate-hashes --upgrade -o requirements/docs.txt
+uv pip compile requirements/workflows.in --python-version 3.12 --universal --generate-hashes --upgrade -o requirements/workflows.txt

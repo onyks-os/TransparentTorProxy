@@ -20,6 +20,10 @@ on:
         description: Released tag to build the documentation from.
         required: true
         type: string
+    secrets:
+      DOCS_SITE_TOKEN:
+        description: Token that can push to onyks-os.github.io.
+        required: true
   release:
     types: [published]
   # For republishing after a site-side change; builds from the default branch,
@@ -50,7 +54,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-          cache: "pip"
+          # No cache: release.yml calls this job, and a cache written elsewhere
+          # must not reach a publishing workflow (#310).
 
       - name: Install documentation toolchain
         run: |
@@ -70,6 +75,8 @@ jobs:
           repository: onyks-os/onyks-os.github.io
           path: site-repo
           token: ${{ secrets.DOCS_SITE_TOKEN }}
+          # Kept on purpose: the last step pushes the built site with it.
+          persist-credentials: true  # zizmor: ignore[artipacked]
 
       # --delete so that a page removed from the nav also disappears from the
       # site; a plain copy would leave orphaned pages reachable by URL forever.

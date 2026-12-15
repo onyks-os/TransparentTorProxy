@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Pushing a tag publishes to PyPI with no other gate, so a tag on a commit
   that skipped review and CI no longer builds, signs or publishes anything.
 
+- zizmor checks every workflow and `dependabot.yml` on each pull request and
+  push to `main` (#310), installed from the new hash-locked
+  `requirements/workflows.txt`. Its first run found 34 problems, now fixed or
+  ignored with the reason in place: the release and documentation workflows
+  no longer restore a pip cache that another workflow could have written,
+  the documentation workflow receives only `DOCS_SITE_TOKEN` instead of every
+  secret, checkouts that push nothing no longer keep the token, and
+  Dependabot waits seven days before proposing a new version (security
+  updates excepted).
 - The `nse` extra requires `network-sandbox-engine>=3.0.0,<4` (#252). The
   zero-leak suite and the VM observers import only NSE's declared public API;
   in 3.0.0 `PCAPAsserter.stop()` refuses a window its own report calls
