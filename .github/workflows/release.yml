@@ -26,6 +26,17 @@ jobs:
           # Full history so the previous tag can be resolved for the compare link.
           fetch-depth: 0
 
+      # Pushing a v* tag publishes to PyPI with no other gate, so a tag on a
+      # commit that never went through main (review, CI) must not release.
+      # Every publishing job needs this one, so failing here stops them all.
+      - name: Verify the tagged commit is on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points to $GITHUB_SHA, which is not on main"
+            exit 1
+          fi
+
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
