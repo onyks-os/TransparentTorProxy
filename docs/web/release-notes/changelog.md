@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The release workflow refuses a `v*` tag whose commit is not on `main`.
+  Pushing a tag publishes to PyPI with no other gate, so a tag on a commit
+  that skipped review and CI no longer builds, signs or publishes anything.
+
 - The `nse` extra requires `network-sandbox-engine>=3.0.0,<4` (#252). The
   zero-leak suite and the VM observers import only NSE's declared public API;
   in 3.0.0 `PCAPAsserter.stop()` refuses a window its own report calls
