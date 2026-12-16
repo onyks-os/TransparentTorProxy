@@ -42,6 +42,11 @@ def server(*, local=False):
     with socketserver.TCPServer(address, Echo) as listener:
         if local:
             Path("/tmp/vpn-proof/local-ready").touch()
+            # Stand in for Tor as Tor's UID: filter_out lets only that UID
+            # answer from the TransPort.
+            os.setgroups([])
+            os.setgid(100)
+            os.setuid(100)
         listener.serve_forever()
 
 
