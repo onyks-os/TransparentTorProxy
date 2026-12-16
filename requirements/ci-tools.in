@@ -1,6 +1,6 @@
 # Audit runs on supported Python versions only.
 pip-audit
 # Earlier releases have reported cross-user lock manipulation vulnerabilities.
-filelock>=4.3.2
+filelock>=4.3.3
 # Weekly mutation testing (#246): make mutation, scripts/mutation_floor.py.
 mutmut>=3,<4
