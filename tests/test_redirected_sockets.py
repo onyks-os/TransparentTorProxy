@@ -538,3 +538,15 @@ def test_only_the_tor_accounts_sockets_on_the_transport_count_as_tors():
     remotes = {flow.remote_port for flow in flows}
     assert 40000 in remotes
     assert 50000 not in remotes and all(flow.local_port != 50000 for flow in flows)
+
+
+def test_tors_orphaned_sockets_reported_as_root_still_count_as_tors():
+    """Once Tor exits its sockets are orphans, and the kernel reports them with UID 0.
+
+    The dual-stack VPN chaos run left [::1]:9041 connections in cleartext after
+    stop when only Tor's own UID was accepted.
+    """
+    orphan = redirected.Socket(socket.AF_INET6, 4, "::1", 9041, "::1", 40000, uid=0)  # FIN-WAIT-1
+    app = redirected.Socket(socket.AF_INET6, 1, "::1", 40000, "::1", 9041, uid=1000)
+    flows = redirected.transport_flows([orphan, app], {9041}, tor_uid=110)
+    assert {(flow.local_port, flow.remote_port) for flow in flows} == {(9041, 40000), (40000, 9041)}
