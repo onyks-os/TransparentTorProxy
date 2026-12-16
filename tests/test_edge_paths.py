@@ -177,7 +177,7 @@ def test_a_torrc_that_cannot_be_chmodded_is_not_written_and_its_fd_not_leaked(tm
         pytest.raises(OSError, match="EPERM"),
     ):
         tor_config._write_private(tmp_path / "torrc", "SocksPort 0\n")
-    assert len(closed) == 1
+    assert len(closed) == 2, "the directory and the file descriptor are both closed"
 
 
 def test_a_missing_transport_binary_is_named_by_its_standard_path():
@@ -213,6 +213,21 @@ def test_generate_torrc_survives_an_account_it_cannot_chown_to(tmp_path, monkeyp
     assert path.read_text().startswith("#") or "TransPort" in path.read_text()
     assert runtime.stat().st_mode & 0o777 == 0o700
     assert cache.stat().st_mode & 0o777 == 0o700
+
+
+def test_write_private_replaces_a_planted_link_instead_of_writing_through_it(tmp_path):
+    """The Tor account owns the runtime directory: its link must not receive root's torrc."""
+    from ttp.tor_config import _write_private
+
+    target = tmp_path / "victim"
+    target.write_text("untouched\n")
+    torrc = tmp_path / "torrc"
+    torrc.symlink_to(target)
+    _write_private(torrc, "SocksPort 0\n")
+    assert target.read_text() == "untouched\n"
+    assert not torrc.is_symlink()
+    assert torrc.read_text() == "SocksPort 0\n"
+    assert torrc.stat().st_mode & 0o777 == 0o600
 
 
 def test_generate_torrc_does_not_follow_a_planted_symlink(tmp_path, monkeypatch):

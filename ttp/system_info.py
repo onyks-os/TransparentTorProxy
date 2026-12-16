@@ -18,7 +18,9 @@ KEY FEATURES:
 from __future__ import annotations
 
 import json
+import os
 import platform
+import stat
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -133,6 +135,30 @@ def is_ipv6_supported() -> bool:
         return False
 
 
+_RUNTIME_TORRC = "/run/tor/ttp/torrc"
+_MAX_TORRC_BYTES = 256 * 1024
+
+
+def _read_runtime_torrc() -> str:
+    """The runtime torrc without comments or blank lines, or "" when it is not TTP's.
+
+    The Tor account owns /run/tor/ttp and can swap the file for a link to any
+    root-only file: open it without following links, and accept only the
+    regular, root-owned file that generate_torrc writes.
+    """
+    try:
+        fd = os.open(_RUNTIME_TORRC, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return ""
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1:
+            return ""
+        text = handle.read(_MAX_TORRC_BYTES).decode("utf-8", "replace")
+    lines = (line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#"))
+    return "\n".join(lines)
+
+
 def collect_diagnostics() -> dict[str, str]:
     """Gather diagnostic information about the system and Tor.
 
@@ -181,12 +207,7 @@ def collect_diagnostics() -> dict[str, str]:
 
     # 3. Tor Config (Volatile runtime config)
     try:
-        torrc = subprocess.run(
-            [resolve("grep"), "-v", r"^\s*#\|^\s*$", "/run/tor/ttp/torrc"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        ).stdout.strip()
+        torrc = _read_runtime_torrc()
         if not torrc:
             torrc = "(Empty or not readable)"
         results["torrc"] = redact_bridge_lines(torrc)

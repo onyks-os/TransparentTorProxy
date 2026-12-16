@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import grp
 import logging
 import os
@@ -51,19 +52,32 @@ PT_MAP = {
 
 def _write_private(path: Path, content: str) -> None:
     """
-    Write *content* to *path*, readable by root only, with no window.
+    Write *content* to *path* as a new file readable by root only, with no window.
 
     ``write_text`` followed by ``chmod`` leaves the file world-readable for the
     time between the two calls. A torrc is not innocuous in that window: with
     bridges configured it carries the obfs4 certificate, which identifies the
     bridge the user chose to reach. Opening with the mode already set closes
-    the gap - and O_TRUNC rather than O_EXCL because regenerating the config
-    over a previous run is the normal path.
+    the gap.
 
-    The explicit mode only applies when the file is created, so an existing
-    file is chmod'd too rather than trusting whatever it had.
+    The directory belongs to the Tor account, which can replace the old file
+    with a link to any file root may write. So the old name is unlinked and a
+    new file created exclusively, without following links, relative to the
+    directory opened without following links: a link planted in the gap
+    makes the creation fail instead of redirecting root's write.
     """
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    dir_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path.name, dir_fd=dir_fd)
+        fd = os.open(
+            path.name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+            dir_fd=dir_fd,
+        )
+    finally:
+        os.close(dir_fd)
     try:
         os.fchmod(fd, 0o600)
     except BaseException:

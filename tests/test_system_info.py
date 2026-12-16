@@ -124,6 +124,7 @@ def test_collect_diagnostics_includes_selinux_info(mock_detect, mock_read, mock_
 # ---------------------------------------------------------------------------
 
 
+import os  # noqa: E402
 import subprocess  # noqa: E402
 
 import pytest  # noqa: E402
@@ -227,8 +228,12 @@ def test_is_fedora_family_is_false_when_os_release_is_unreadable(tmp_path) -> No
     "ttp.system_info.state.read_lock",
     return_value={"bridges": ["obfs4 192.0.2.1:443 AAAA cert=secret"], "bridge_file": "/home/u/bridges.txt"},
 )
+@patch(
+    "ttp.system_info._read_runtime_torrc",
+    return_value="UseBridges 1\nBridge obfs4 192.0.2.1:443 AAAA cert=secret",
+)
 @patch("ttp.tor_detect.detect_tor", return_value={"is_installed": True, "is_running": True, "is_configured": True})
-def test_collect_diagnostics_redacts_bridges(mock_detect, mock_read, mock_ctrl, mock_run):
+def test_collect_diagnostics_redacts_bridges(mock_detect, mock_torrc, mock_read, mock_ctrl, mock_run):
     """The report is posted in bug reports: no bridge line, address or file reaches it."""
     mock_run.return_value = MagicMock(stdout="UseBridges 1\nBridge obfs4 192.0.2.1:443 AAAA cert=secret", returncode=0)
 
@@ -239,3 +244,32 @@ def test_collect_diagnostics_redacts_bridges(mock_detect, mock_read, mock_ctrl, 
         assert "192.0.2.1" not in result[key]
         assert "cert=secret" not in result[key]
     assert "bridges.txt" not in result["ttp_state"]
+
+
+def test_diagnose_does_not_follow_a_link_planted_as_the_runtime_torrc(tmp_path, monkeypatch):
+    """The Tor account owns /run/tor/ttp: a link there must not make root print another file."""
+    from ttp import system_info
+
+    secret = tmp_path / "shadow"
+    secret.write_text("root:$6$hash\n")
+    link = tmp_path / "torrc"
+    link.symlink_to(secret)
+    monkeypatch.setattr(system_info, "_RUNTIME_TORRC", str(link))
+    assert system_info._read_runtime_torrc() == ""
+
+
+def test_diagnose_reads_only_a_root_owned_runtime_torrc(tmp_path, monkeypatch):
+    from ttp import system_info
+
+    torrc = tmp_path / "torrc"
+    torrc.write_text("# comment\n\nSocksPort 0\n  # indented\nDNSPort 127.0.0.1:9054\n")
+    monkeypatch.setattr(system_info, "_RUNTIME_TORRC", str(torrc))
+    real_fstat = system_info.os.fstat
+    for uid, expected in ((0, "SocksPort 0\nDNSPort 127.0.0.1:9054"), (110, "")):
+
+        def fstat(fd, uid=uid):
+            info = real_fstat(fd)
+            return os.stat_result((info.st_mode, info.st_ino, info.st_dev, info.st_nlink, uid, *info[5:10]))
+
+        monkeypatch.setattr(system_info.os, "fstat", fstat)
+        assert system_info._read_runtime_torrc() == expected

@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Security (audit, primitives): the runtime torrc is written as a new file,
+  created exclusively and without following links, so a link planted in the
+  Tor account's directory no longer receives root's write. `ttp diagnose`
+  reads that torrc only when it is a regular, root-owned file, never through
+  a link. The exit-IP worker makes itself non-dumpable, so other `nobody`
+  processes cannot trace it or reach its descriptors. The documentation site
+  loads Mermaid at one exact version with a Subresource Integrity hash.
+
 - Security (audit, low): a failed `ttp start` and the watchdog's Tor
   restart block Tor's ports before Tor frees them (the watchdog lifts the
   block once Tor is back); teardown takes a socket on the TransPort as Tor's
