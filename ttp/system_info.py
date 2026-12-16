@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from ttp import state, tor_control
 from ttp.paths import resolve, resolve_optional
@@ -28,6 +30,23 @@ from ttp.paths import resolve, resolve_optional
 # ---------------------------------------------------------------------------
 # OS-level inspection helpers (moved from tor_detect.py)
 # ---------------------------------------------------------------------------
+
+_BRIDGE_LINE = re.compile(r"^(\s*Bridge\s).*$", re.IGNORECASE | re.MULTILINE)
+
+
+def _redact_bridges(text: str) -> str:
+    """Replace the content of every ``Bridge`` line: bridges are private."""
+    return _BRIDGE_LINE.sub(r"\1<redacted>", text)
+
+
+def _redact_lock(lock: dict[str, Any]) -> dict[str, Any]:
+    """The lock with its bridge lines and bridge file replaced: the report is posted in bug reports."""
+    shown = dict(lock)
+    if shown.get("bridges"):
+        shown["bridges"] = f"<{len(shown['bridges'])} redacted>"
+    if shown.get("bridge_file"):
+        shown["bridge_file"] = "<redacted>"
+    return shown
 
 
 def is_selinux_enforcing() -> bool:
@@ -176,7 +195,7 @@ def collect_diagnostics() -> dict[str, str]:
         ).stdout.strip()
         if not torrc:
             torrc = "(Empty or not readable)"
-        results["torrc"] = torrc
+        results["torrc"] = _redact_bridges(torrc)
     except Exception as e:
         results["torrc"] = str(e)
 
@@ -246,7 +265,7 @@ def collect_diagnostics() -> dict[str, str]:
         f"Lock File: {'EXISTS' if lock else 'NONE'}\n"
     )
     if lock:
-        ttp_info += f"Lock contents:\n{json.dumps(lock, indent=2)}"
+        ttp_info += f"Lock contents:\n{json.dumps(_redact_lock(lock), indent=2)}"
     results["ttp_state"] = ttp_info
 
     return results

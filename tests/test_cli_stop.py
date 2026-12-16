@@ -99,6 +99,13 @@ def _mock_tmpfs_preflight():
 
 
 @pytest.fixture(autouse=True)
+def _mock_tor_port_block():
+    """The port block is an nft call of its own; tests that count nft calls ignore it."""
+    with patch("ttp.firewall.block_tor_ports"):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _mock_root_euid():
     """Most CLI commands require root; mock geteuid to 0 by default."""
     with patch("os.geteuid", return_value=0):
@@ -397,7 +404,14 @@ def test_stop_graceful_teardown_sequence(
         call_order.append("close_sockets")
         return 0
 
-    with patch("ttp.firewall.close_redirected_sockets", side_effect=close_sockets):
+    def block(transport_port, dns_port):
+        assert (transport_port, dns_port) == (9041, 9054)
+        call_order.append("block_ports")
+
+    with (
+        patch("ttp.firewall.close_redirected_sockets", side_effect=close_sockets),
+        patch("ttp.firewall.block_tor_ports", side_effect=block),
+    ):
         result = runner.invoke(app, ["stop"])
     assert result.exit_code == 0
 
@@ -410,6 +424,9 @@ def test_stop_graceful_teardown_sequence(
     expected_order = [
         "stop_wd",
         "lockdown",
+        # Tor's ports are unprivileged: the redirect to them is blocked
+        # before Tor frees them.
+        "block_ports",
         "graceful",
         "stop_tor",
         "unlabel",
@@ -653,3 +670,24 @@ def test_surviving_redirected_sockets_keep_the_rules_and_the_session(monkeypatch
     restore_dns.assert_not_called()
     delete.assert_not_called()
     flush.assert_not_called()
+
+
+def test_restore_only_blocks_tor_ports_before_tor_stops():
+    """Tor's ports are unprivileged: the redirect is blocked before they are free."""
+    order: list[str] = []
+    lock = {"transport_port": 9141, "dns_port": 9154, "tor_uid": 123}
+    with (
+        patch("ttp.watchdog.stop_watchdog"),
+        patch("ttp.state.read_lock", return_value=lock),
+        patch("ttp.state.delete_lock"),
+        patch("ttp.dns.restore_dns"),
+        patch("ttp.firewall.destroy_rules"),
+        patch("ttp.firewall.close_redirected_sockets", return_value=0),
+        patch("ttp.firewall.apply_teardown_lockdown", side_effect=lambda uid: order.append(f"lockdown {uid}")),
+        patch("ttp.firewall.block_tor_ports", side_effect=lambda t, d: order.append(f"block {t} {d}")),
+        patch("ttp.tor_control.graceful_shutdown", side_effect=lambda **kw: order.append("graceful")),
+        patch("ttp.tor_install.stop_tor_service", side_effect=lambda: order.append("stop_tor")),
+    ):
+        result = runner.invoke(app, ["stop", "--restore-only"])
+    assert result.exit_code == 0, result.output
+    assert order[:4] == ["lockdown 123", "block 9141 9154", "graceful", "stop_tor"]

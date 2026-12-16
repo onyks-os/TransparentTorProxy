@@ -297,6 +297,31 @@ def _resolve_external_tor_uid(
     return str(resolved_uid)
 
 
+def verify_external_listeners(transport_port: int, dns_port: int, tor_uid: str) -> None:
+    """Refuse BYOD unless Tor's UID owns the TransPort and DNSPort sockets.
+
+    The redirect sends every application's traffic to these two ports, which
+    any local user can bind. Whoever owns them receives that traffic, so a
+    listener of another account, or one whose owner cannot be read, stops the
+    start instead of being warned about.
+    """
+    from ttp.commands import _ports
+
+    expected = int(tor_uid)
+    for name, port, owner in (
+        ("TransPort", transport_port, _ports.get_uid_from_port(transport_port)),
+        ("DNSPort", dns_port, _ports.get_uid_from_udp_port(dns_port)),
+    ):
+        if owner != expected:
+            who = "an unknown account" if owner is None else f"UID {owner}"
+            _print_error(
+                "Tor Listener Not Trusted",
+                f"The {name} {port} is held by {who}, not by the Tor UID {expected}. "
+                "Only Tor may receive the redirected traffic; pass --tor-uid if Tor runs under another account.",
+            )
+            raise typer.Exit(code=1)
+
+
 def setup_managed_tor(
     transport_port: int,
     dns_port: int,

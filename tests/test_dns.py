@@ -784,3 +784,16 @@ def test_apply_dns_refuses_a_runtime_file_swapped_after_the_write(_mock_resolv_c
         dns.apply_dns()
 
     mock_run.assert_not_called()
+
+
+def test_restore_dns_without_a_record_removes_a_resolved_drop_in(_mock_resolv_conf, tmp_path):
+    """`stop --restore-only` has no session record; the drop-in on disk is enough."""
+    dropin = tmp_path / "ttp.conf"
+    dropin.write_text("[Resolve]\n")
+    with (
+        patch("ttp.dns._is_ttp_mount", return_value=False),
+        patch("ttp.dns_resolved.RESOLVED_CONF_FILE", dropin),
+        patch("ttp.dns_resolved.restore_resolved") as restore,
+    ):
+        dns.restore_dns(None)
+    restore.assert_called_once()

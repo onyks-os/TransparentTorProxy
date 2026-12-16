@@ -46,6 +46,7 @@ from ttp.commands._tor_setup import (
     _parse_bypass_users_groups,
     _resolve_external_tor_uid,
     setup_managed_tor,
+    verify_external_listeners,
 )
 from ttp.commands.lifecycle import interruptible_start, register_signal_handlers
 from ttp.evidence import Diagnostic, ExitCode, Result, VerificationState
@@ -282,6 +283,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     info = {}
     if external_daemon:
         tor_user = _resolve_external_tor_uid(transport_port, tor_uid)
+        verify_external_listeners(transport_port, dns_port, tor_user)
         console.print(f"{_PREFIX} Tor daemon detected operating under UID: {tor_user} (BYOD Mode).")
     else:
         extra_setup: dict[str, Any] = {}

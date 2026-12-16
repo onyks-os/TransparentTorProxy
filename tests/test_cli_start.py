@@ -48,6 +48,13 @@ def _mock_logging():
 
 
 @pytest.fixture(autouse=True)
+def _mock_listener_owners():
+    """BYOD reads socket owners from /proc; TestVerifyExternalListeners covers it."""
+    with patch("ttp.commands.start.verify_external_listeners"):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _mock_tmpfs_preflight():
     """start() calls check_tmpfs_space(); mock so CLI tests stay hermetic."""
     with (
@@ -1594,3 +1601,25 @@ def test_start_rolls_back_when_it_cannot_read_back_its_table(
     assert result.exit_code == 1, result.output
     mock_write.assert_not_called()
     mock_destroy.assert_called()
+
+
+class TestVerifyExternalListeners:
+    """BYOD redirects everything to two unprivileged ports: only Tor may hold them."""
+
+    @staticmethod
+    def _run(tcp_owner, udp_owner):
+        from ttp.commands._tor_setup import verify_external_listeners
+
+        with (
+            patch("ttp.commands._ports.get_uid_from_port", return_value=tcp_owner),
+            patch("ttp.commands._ports.get_uid_from_udp_port", return_value=udp_owner),
+        ):
+            verify_external_listeners(9041, 9054, "110")
+
+    def test_tor_owns_both_ports(self):
+        self._run(110, 110)
+
+    @pytest.mark.parametrize(("tcp_owner", "udp_owner"), [(1000, 110), (110, 1000), (None, 110), (110, None)])
+    def test_another_or_unknown_owner_is_refused(self, tcp_owner, udp_owner):
+        with pytest.raises(typer.Exit):
+            self._run(tcp_owner, udp_owner)

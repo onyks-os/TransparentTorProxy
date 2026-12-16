@@ -25,6 +25,44 @@ from ttp.paths import resolve_optional
 from ttp.tor_detect import TOR_ACCOUNTS
 
 
+def _tor_uid_of(lock: dict[str, Any]) -> int | None:
+    """Tor's UID for the teardown lockdown: the lock's, else the live owner, else passwd."""
+    import pwd
+
+    # The lock is session state, not a trusted integer source: anything that is
+    # not a plain non-negative integer falls through to the real lookups below
+    # rather than being formatted into a root nft command.
+    raw_uid = lock.get("tor_uid")
+    try:
+        tor_uid = int(raw_uid) if raw_uid is not None else None
+        if tor_uid is not None and tor_uid < 0:
+            tor_uid = None
+    except (TypeError, ValueError):
+        logger.warning("Ignoring non-integer tor_uid %r from the session lock.", raw_uid)
+        tor_uid = None
+    if tor_uid is None:
+        tor_uid = get_uid_from_port(_port_of(lock, "transport_port", 9041))
+        if tor_uid is None:
+            for fallback_user in TOR_ACCOUNTS:
+                try:
+                    return pwd.getpwnam(fallback_user).pw_uid
+                except KeyError:
+                    continue
+    return tor_uid
+
+
+def _port_of(lock: dict[str, Any] | None, key: str, default: int) -> int:
+    """A port from the lock, or *default* when it is not a valid port number."""
+    port = lock.get(key, default) if lock else default
+    if type(port) is not int or not 0 < port < 65536:
+        return default
+    return port
+
+
+def _block_tor_ports(lock: dict[str, Any] | None) -> None:
+    firewall.block_tor_ports(_port_of(lock, "transport_port", 9041), _port_of(lock, "dns_port", 9054))
+
+
 def close_redirected_or_retain(lock: dict[str, Any] | None) -> None:
     """Close redirected TCP sockets while the rules still hold them; else keep the rules.
 
@@ -36,9 +74,7 @@ def close_redirected_or_retain(lock: dict[str, Any] | None) -> None:
     """
     from ttp.firewall.redirected import RedirectedSocketsRemain
 
-    port = lock.get("transport_port", 9041) if lock else 9041
-    if type(port) is not int or not 0 < port < 65536:
-        port = 9041
+    port = _port_of(lock, "transport_port", 9041)
     console.print(f"{_PREFIX} Closing redirected connections before removing rules...")
     try:
         closed = firewall.close_redirected_sockets(port)
@@ -53,7 +89,7 @@ def close_redirected_or_retain(lock: dict[str, Any] | None) -> None:
         logger.info("Closed %d redirected TCP connection(s) before teardown.", closed)
 
 
-def do_stop() -> None:  # noqa: C901 - capped by #253; may not grow
+def do_stop() -> None:
     """Internal stop logic - shared by ``stop`` command and signal handler."""
     lock = state.read_lock()
     if lock is None:
@@ -79,32 +115,11 @@ def do_stop() -> None:  # noqa: C901 - capped by #253; may not grow
         except Exception as e:
             logger.warning("Could not stop the watchdog, continuing teardown: %s", e)
 
-    import pwd
-
-    # The lock is session state, not a trusted integer source: anything that is
-    # not a plain non-negative integer falls through to the real lookups below
-    # rather than being formatted into a root nft command.
-    raw_uid = lock.get("tor_uid")
-    try:
-        tor_uid = int(raw_uid) if raw_uid is not None else None
-        if tor_uid is not None and tor_uid < 0:
-            tor_uid = None
-    except (TypeError, ValueError):
-        logger.warning("Ignoring non-integer tor_uid %r from the session lock.", raw_uid)
-        tor_uid = None
-    if tor_uid is None:
-        transport_port = lock.get("transport_port", 9041)
-        tor_uid = get_uid_from_port(transport_port)
-        if tor_uid is None:
-            for fallback_user in TOR_ACCOUNTS:
-                try:
-                    tor_uid = pwd.getpwnam(fallback_user).pw_uid
-                    break
-                except KeyError:
-                    continue
+    tor_uid = _tor_uid_of(lock)
 
     console.print(f"{_PREFIX} Applying teardown lockdown...")
     firewall.apply_teardown_lockdown(tor_uid)
+    _block_tor_ports(lock)
 
     if not is_external:
         console.print(f"{_PREFIX} Gracefully shutting down Tor circuits...")
@@ -232,7 +247,11 @@ def restore_without_session() -> dict[str, Any] | None:
     except Exception as e:
         logger.warning("Could not stop the watchdog, continuing restoration: %s", e)
 
-    # Graceful shutdown even in restore-only mode
+    # Block the redirect before Tor's ports are free (see do_stop), then
+    # shut Tor down gracefully even in restore-only mode.
+    found = state.read_lock()
+    firewall.apply_teardown_lockdown(_tor_uid_of(found or {}))
+    _block_tor_ports(found)
     tor_control.graceful_shutdown(timeout=10)
     tor_install.stop_tor_service()
     close_redirected_or_retain(state.read_lock())

@@ -56,6 +56,18 @@ export PATH="$TRUSTED_PATH"
 echo "[TTP-Emergency] Starting network recovery..."
 failed=0
 
+# 0. Tor's ports are unprivileged: once it stops, any local user can bind them
+# and receive what the redirect still sends there. Reject every packet the
+# table would redirect first, as `ttp stop` does; the rules go with the table.
+if command -v nft >/dev/null 2>&1 && nft list table inet ttp >/dev/null 2>&1; then
+    if nft insert rule inet ttp filter_out meta l4proto udp reject \
+        && nft insert rule inet ttp filter_out meta l4proto tcp reject with tcp reset; then
+        echo "[TTP-Emergency] Redirected traffic is rejected."
+    else
+        echo "[TTP-Emergency] Could not insert the reject rules."; failed=1
+    fi
+fi
+
 # 1. Services. Tor stops before the table goes, so nothing new reaches it.
 # A stopped unit's file goes too, as `ttp stop` removes it; a unit that would
 # not stop keeps its file.
