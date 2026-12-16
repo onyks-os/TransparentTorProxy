@@ -146,10 +146,7 @@ def test_start_tor_service(mock_generate, mock_write_unit, mock_label, mock_run)
     )
 
 
-@patch("ttp.tor_config.os.makedirs")
-@patch("ttp.tor_config.shutil.chown")
-@patch("ttp.tor_config.os.chmod")
-def test_generate_torrc_doh_mitigation(mock_chmod, mock_chown, mock_makedirs, tmp_path: Path):
+def test_generate_torrc_doh_mitigation(tmp_path: Path):
     """generate_torrc maps the DoH canary and resolvers to 0.0.0.0."""
     runtime_dir = tmp_path / "run/tor"
     cache_dir = tmp_path / "lib/cache"
@@ -167,10 +164,7 @@ def test_generate_torrc_doh_mitigation(mock_chmod, mock_chown, mock_makedirs, tm
         assert "MapAddress dns.google 0.0.0.0" in content
 
 
-@patch("ttp.tor_config.os.makedirs")
-@patch("ttp.tor_config.shutil.chown")
-@patch("ttp.tor_config.os.chmod")
-def test_generate_torrc_creates_file(mock_chmod, mock_chown, mock_makedirs, tmp_path: Path):
+def test_generate_torrc_creates_file(tmp_path: Path):
     """generate_torrc generates a valid torrc file with target ports."""
     runtime_dir = tmp_path / "run/tor"
     cache_dir = tmp_path / "lib/cache"
@@ -189,9 +183,7 @@ def test_generate_torrc_creates_file(mock_chmod, mock_chown, mock_makedirs, tmp_
         assert "TransPort 9041" in content
         assert "DNSPort 9054" in content
         assert "SocksPort 0" in content
-        mock_makedirs.assert_called_with(str(cache_dir), exist_ok=True)
-        mock_chmod.assert_any_call(str(cache_dir), 0o700)
-        mock_chown.assert_any_call(str(cache_dir), user="debian-tor")
+    assert stat.S_IMODE(cache_dir.stat().st_mode) == 0o700
 
 
 @patch("ttp.tor_service.subprocess.run")
@@ -486,10 +478,7 @@ def test_remove_selinux_module_skips(mock_installed):
 # Pluggable Transports & Bridges Tests
 
 
-@patch("ttp.tor_config.os.makedirs")
-@patch("ttp.tor_config.shutil.chown")
-@patch("ttp.tor_config.os.chmod")
-def test_generate_torrc_with_bridges(mock_chmod, mock_chown, mock_makedirs, tmp_path: Path):
+def test_generate_torrc_with_bridges(tmp_path: Path):
     """generate_torrc writes correct bridge options and ClientTransportPlugins."""
     runtime_dir = tmp_path / "run/tor"
     cache_dir = tmp_path / "lib/cache"
@@ -816,7 +805,7 @@ def test_new_runtime_parent_is_searchable_with_restrictive_umask(tmp_path, monke
     monkeypatch.setattr(tor_config, "TOR_RUNTIME_DIR", runtime)
     monkeypatch.setattr(tor_config, "TOR_CACHE_DIR", cache)
     monkeypatch.setattr("ttp.tor_detect.is_ipv6_supported", lambda: False)
-    with patch.object(tor_config.shutil, "chown"):
+    with patch.object(tor_config.os, "fchown"):
         previous = os.umask(0o077)
         try:
             path = generate_torrc("tor")
@@ -889,9 +878,7 @@ def test_ensure_tor_ready_forwards_every_tor_option() -> None:
     assert start.call_args.kwargs["disable_ipv6"] is True
 
 
-@patch("ttp.tor_config.os.makedirs")
-@patch("ttp.tor_config.shutil.chown")
-def test_the_torrc_is_never_briefly_world_readable(mock_chown, mock_makedirs, tmp_path: Path):
+def test_the_torrc_is_never_briefly_world_readable(tmp_path: Path):
     """
     The file must be root-only from the instant it exists.
 
@@ -943,7 +930,7 @@ def test_ensure_tor_ready_refuses_a_non_system_tor_account(uid: int, why: str) -
     picked the wrong process.
     """
     with (
-        patch("ttp.tor_install.detect_tor", return_value={"is_installed": True, "tor_user": "mallory"}),
+        patch("ttp.tor_install.detect_tor", return_value={"is_installed": True, "tor_user": "tor"}),
         patch("pwd.getpwnam", return_value=MagicMock(pw_uid=uid, pw_gid=uid)),
         patch("ttp.tor_install.start_tor_service") as start,
         pytest.raises(TorError, match="dedicated system account"),
@@ -956,8 +943,8 @@ def test_ensure_tor_ready_refuses_a_non_system_tor_account(uid: int, why: str) -
 def test_ensure_tor_ready_refuses_an_account_that_does_not_exist() -> None:
     """A detected name with no passwd entry is a detection failure, not a user."""
     with (
-        patch("ttp.tor_install.detect_tor", return_value={"is_installed": True, "tor_user": "ghost"}),
-        patch("pwd.getpwnam", side_effect=KeyError("ghost")),
+        patch("ttp.tor_install.detect_tor", return_value={"is_installed": True, "tor_user": "_tor"}),
+        patch("pwd.getpwnam", side_effect=KeyError("_tor")),
         patch("ttp.tor_install.start_tor_service") as start,
         pytest.raises(TorError, match="does not exist"),
     ):
@@ -982,3 +969,9 @@ def test_build_torrc_refuses_a_bridge_value_that_spans_lines() -> None:
             bridges=["obfs4 192.0.2.10:9001 cert=AAAA\nControlPort 9051"],
             ipv6_avail=False,
         )
+
+
+def test_managed_tor_refuses_a_system_account_that_is_not_a_tor_account() -> None:
+    """A system UID is not enough: the account must be a distribution's Tor account."""
+    with pytest.raises(TorError, match="not one of"):
+        tor_install._assert_is_tor_system_account("postfix")
