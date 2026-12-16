@@ -121,8 +121,28 @@ def fetch_report(url: str, timeout: float) -> dict[str, object]:
         return {"error": "response_json"}
 
 
+_PR_SET_DUMPABLE = 4
+
+
+def _not_dumpable() -> None:
+    """Keep other processes of the worker's account out of it.
+
+    Root runs the worker as the shared ``nobody`` account and trusts its
+    report. A non-dumpable process cannot be traced, and its /proc entries
+    (memory, file descriptors) belong to root, so another ``nobody`` process
+    cannot rewrite the verdict. Failure leaves the worker as it was.
+    """
+    import ctypes
+
+    try:
+        ctypes.CDLL(None, use_errno=True).prctl(_PR_SET_DUMPABLE, 0, 0, 0, 0)
+    except (OSError, AttributeError):
+        pass
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[0] == "--report" and argv[1] in ENDPOINTS:
+        _not_dumpable()
         try:
             timeout = float(argv[2])
             if not math.isfinite(timeout) or not 0 < timeout <= 3600:

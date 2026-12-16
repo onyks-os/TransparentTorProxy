@@ -174,3 +174,24 @@ def test_without_a_nobody_account_the_conventional_ids_are_used():
     ):
         tor_control._fetch_endpoint(URL)
     assert (run.call_args.kwargs["user"], run.call_args.kwargs["group"]) == (65534, 65534)
+
+
+def test_the_report_worker_makes_itself_non_dumpable(monkeypatch):
+    """Root trusts the worker's report: other processes of its account must not reach into it."""
+    calls = []
+    monkeypatch.setattr(netprobe, "_not_dumpable", lambda: calls.append("prctl"))
+    monkeypatch.setattr(netprobe, "fetch_report", lambda url, timeout: {"data": {}})
+    assert netprobe.main(["--report", next(iter(netprobe.ENDPOINTS)), "1"]) == 0
+    assert calls == ["prctl"]
+
+
+def test_not_dumpable_really_clears_the_flag():
+    import subprocess
+    import sys
+
+    code = (
+        "import ctypes, ttp.netprobe as n; n._not_dumpable();"
+        "print(ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))"  # PR_GET_DUMPABLE
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "0"
