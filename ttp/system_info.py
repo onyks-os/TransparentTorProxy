@@ -19,24 +19,17 @@ from __future__ import annotations
 
 import json
 import platform
-import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from ttp import state, tor_control
 from ttp.paths import resolve, resolve_optional
+from ttp.redact import redact_bridge_data, redact_bridge_lines
 
 # ---------------------------------------------------------------------------
 # OS-level inspection helpers (moved from tor_detect.py)
 # ---------------------------------------------------------------------------
-
-_BRIDGE_LINE = re.compile(r"^(\s*Bridge\s).*$", re.IGNORECASE | re.MULTILINE)
-
-
-def _redact_bridges(text: str) -> str:
-    """Replace the content of every ``Bridge`` line: bridges are private."""
-    return _BRIDGE_LINE.sub(r"\1<redacted>", text)
 
 
 def _redact_lock(lock: dict[str, Any]) -> dict[str, Any]:
@@ -174,14 +167,15 @@ def collect_diagnostics() -> dict[str, str]:
     # 2. Tor Service (ttp-tor)
     try:
         svc_status = subprocess.run(
-            [resolve("systemctl"), "status", "ttp-tor"],
+            # No journal lines: they can hold bridge addresses and fingerprints.
+            [resolve("systemctl"), "status", "--lines=0", "ttp-tor"],
             capture_output=True,
             text=True,
             timeout=10,
         ).stdout.strip()
         if not svc_status:
             svc_status = "(ttp-tor service not found)"
-        results["tor_service"] = svc_status
+        results["tor_service"] = redact_bridge_data(svc_status)
     except Exception as e:
         results["tor_service"] = str(e)
 
@@ -195,7 +189,7 @@ def collect_diagnostics() -> dict[str, str]:
         ).stdout.strip()
         if not torrc:
             torrc = "(Empty or not readable)"
-        results["torrc"] = _redact_bridges(torrc)
+        results["torrc"] = redact_bridge_lines(torrc)
     except Exception as e:
         results["torrc"] = str(e)
 

@@ -24,6 +24,7 @@ import logging
 import os
 import pwd
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -48,6 +49,23 @@ except ImportError:
 
 # TTP instance control socket (never fall back to system Tor - see get_controller).
 _TTP_CONTROL_SOCKET = "/run/tor/ttp/control.sock"
+# The cookie the torrc names (CookieAuthFile). Authentication reads this path,
+# never the one a PROTOCOLINFO reply names.
+_TTP_AUTH_COOKIE = "/run/tor/ttp/auth_cookie"
+
+
+def _authenticate(ctrl: Any) -> None:
+    """SAFECOOKIE with TTP's own cookie path, which must be a regular file.
+
+    The generic ``authenticate()`` reads whatever cookie file the control
+    reply names, as root; the Tor account writes that reply and the directory.
+    """
+    import stem.connection
+
+    info = os.lstat(_TTP_AUTH_COOKIE)
+    if not stat.S_ISREG(info.st_mode):
+        raise stem.connection.AuthenticationFailure(f"{_TTP_AUTH_COOKIE} is not a regular file")
+    stem.connection.authenticate_safecookie(ctrl, _TTP_AUTH_COOKIE)
 
 
 def _fetch_in_process(url: str) -> dict[str, Any] | None:
@@ -57,7 +75,7 @@ def _fetch_in_process(url: str) -> dict[str, Any] | None:
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "ttp"})
         with urllib.request.urlopen(req, timeout=15) as resp:
-            payload = json.loads(resp.read().decode())
+            payload = json.loads(resp.read(_MAX_BODY).decode())
         return payload if isinstance(payload, dict) else None
     except (
         urllib.error.URLError,
@@ -68,6 +86,9 @@ def _fetch_in_process(url: str) -> dict[str, Any] | None:
     ):
         return None
 
+
+#: Largest body read from an endpoint in this process (the real ones are a few hundred bytes).
+_MAX_BODY = 64 * 1024
 
 #: Largest answer accepted from the probe child: four short fields.
 _MAX_PROBE_OUTPUT = 4096
@@ -130,18 +151,17 @@ def _fetch_endpoint(url: str) -> dict[str, Any] | None:
     and only four bounded fields come back. ``nobody`` rather than the invoking
     user because it is never in a bypass list, so the probe goes through Tor.
     If the child cannot run - an install under a home directory ``nobody``
-    cannot read - the fetch falls back to this process and logs why.
+    cannot read - there is no answer: as root, the fetch could leave outside
+    Tor (a session that exempts root) and would parse third-party data with
+    full privileges.
     """
     if os.geteuid() != 0:
         return _fetch_in_process(url)
     try:
         return _fetch_as_nobody(url)
     except OSError as e:
-        logger.warning(
-            "Could not run the network check unprivileged (%s); running it as root instead.",
-            e,
-        )
-        return _fetch_in_process(url)
+        logger.warning("Could not run the network check unprivileged (%s); no answer.", e)
+        return None
 
 
 def _canonical_ip(value: object) -> str | None:
@@ -202,7 +222,11 @@ def get_controller() -> Any:  # stem is untyped: a Controller or None
 
     try:
         ctrl = Controller.from_socket_file(_TTP_CONTROL_SOCKET)
-        ctrl.authenticate()
+        try:
+            _authenticate(ctrl)
+        except BaseException:
+            ctrl.close()
+            raise
         return ctrl
     except (OSError, stem.SocketError) as e:
         logger.debug("Tor control socket not reachable: %s", e)

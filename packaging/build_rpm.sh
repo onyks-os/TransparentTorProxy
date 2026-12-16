@@ -110,12 +110,14 @@ if ! command -v rpmbuild >/dev/null 2>&1; then
     exit 1
 fi
 
-# Create an isolated rpmbuild workspace in /tmp.
+# Create an isolated rpmbuild workspace in a fresh temporary directory.
 # By default, rpmbuild uses ~/rpmbuild, which is messy and can cause
 # permission issues. Using --define "_topdir ..." later tells rpmbuild
-# to use our temporary directory instead.
-RPM_DIR="/tmp/transparent-tor-proxy-rpmbuild"
-rm -rf "$RPM_DIR"
+# to use our temporary directory instead. mktemp, never a fixed /tmp name
+# that another local user could create first.
+RPM_DIR="$(mktemp -d)"
+SRC_ROOT="$(mktemp -d)"
+trap 'rm -rf "$RPM_DIR" "$SRC_ROOT"' EXIT
 mkdir -p "$RPM_DIR"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 
 # Prepare the source tarball
@@ -124,15 +126,14 @@ mkdir -p "$RPM_DIR"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 # directory structure in /tmp, copy the relevant source files into it,
 # then archive it as a .tar.gz.
 echo "--> Creating source tarball..."
-TMP_SRC="/tmp/${PKG_NAME}"
-rm -rf "$TMP_SRC"
+TMP_SRC="$SRC_ROOT/${PKG_NAME}"
 mkdir -p "$TMP_SRC"
 
 # Copy only the files needed for the build (no .git, no tests, no VMs).
 cp -r ttp assets packaging docs pyproject.toml README.md LICENSE "$TMP_SRC/"
 
 # Create the tarball in the SOURCES directory where rpmbuild expects it.
-tar -czf "$RPM_DIR/SOURCES/${PKG_NAME}.tar.gz" -C "/tmp" "$PKG_NAME"
+tar -czf "$RPM_DIR/SOURCES/${PKG_NAME}.tar.gz" -C "$SRC_ROOT" "$PKG_NAME"
 
 # Clean up the temporary source directory (the tarball is all we need).
 rm -rf "$TMP_SRC"

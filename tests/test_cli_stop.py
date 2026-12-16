@@ -399,7 +399,8 @@ def test_stop_graceful_teardown_sequence(
     mock_restore.side_effect = lambda *args, **kwargs: call_order.append("restore") or True
     mock_delete.side_effect = lambda *args, **kwargs: call_order.append("delete")
 
-    def close_sockets(port):
+    def close_sockets(port, tor_uid=None):
+        assert tor_uid == 123
         assert port == 9041
         call_order.append("close_sockets")
         return 0
@@ -664,7 +665,7 @@ def test_surviving_redirected_sockets_keep_the_rules_and_the_session(monkeypatch
     ):
         result = runner.invoke(app, ["stop", *(["--restore-only"] if restore else [])])
     assert result.exit_code == 8, result.output
-    close.assert_called_once_with(9141)
+    close.assert_called_once_with(9141, tor_uid=100)
     assert "could not be closed" in result.output
     destroy.assert_not_called()
     restore_dns.assert_not_called()

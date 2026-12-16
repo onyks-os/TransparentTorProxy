@@ -47,8 +47,15 @@ cli_state = CLIState()
 
 
 def print_error(title: str, msg: str) -> None:
-    """Print a styled error message using a Rich Panel."""
-    err_console.print(Panel(msg, title=f"[bold red]{title}[/bold red]", border_style="red"))
+    """Print a styled error message using a Rich Panel.
+
+    Both arguments are shown as text, never read as Rich markup: they carry
+    paths, exception text and receipt reasons that this process does not choose.
+    """
+    from rich.markup import escape
+    from rich.text import Text
+
+    err_console.print(Panel(Text(msg), title=f"[bold red]{escape(title)}[/bold red]", border_style="red"))
 
 
 # ---------------------------------------------------------------------------

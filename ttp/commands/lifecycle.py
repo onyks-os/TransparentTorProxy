@@ -77,7 +77,7 @@ def close_redirected_or_retain(lock: dict[str, Any] | None) -> None:
     port = _port_of(lock, "transport_port", 9041)
     console.print(f"{_PREFIX} Closing redirected connections before removing rules...")
     try:
-        closed = firewall.close_redirected_sockets(port)
+        closed = firewall.close_redirected_sockets(port, tor_uid=_tor_uid_of(lock or {}))
     except RedirectedSocketsRemain as exc:
         import typer
 

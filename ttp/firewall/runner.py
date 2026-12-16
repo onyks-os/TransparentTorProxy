@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import pwd
+import re
 import subprocess
 from typing import Any
 
@@ -59,6 +60,19 @@ def _run_nft(args: list[str]) -> None:
         check=True,
         timeout=10,
     )
+
+
+def _run_nft_handle(args: list[str]) -> int | None:
+    """Run an nft command that adds one rule and return that rule's handle."""
+    res = subprocess.run(
+        [resolve("nft"), "--echo", "--handle", *args],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    found = re.search(r"# handle (\d+)", res.stdout or "")
+    return int(found.group(1)) if found else None
 
 
 def read_counters() -> dict[str, int]:

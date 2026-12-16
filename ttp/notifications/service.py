@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import pwd
+import re
 import socket
 import subprocess
 import sys
@@ -182,6 +183,20 @@ def start_agent(lock: dict[str, Any], target: dict[str, Any]) -> None:
         raise NotificationError("Notification agent has no service identity")
 
 
+_REASON = re.compile(r"notifications\.[a-z_]{1,64}")
+_RECEIPT_KEYS = (
+    "session_id",
+    "instance_id",
+    "progress_at",
+    "state",
+    "reason",
+    "event",
+    "notification_id",
+    "attempts",
+    "observed_at",
+)
+
+
 def rpc(
     lock: dict[str, Any], operation: str, *, event: str | None = None, timeout: float = 1, wait: bool = True
 ) -> dict[str, Any]:
@@ -220,7 +235,14 @@ def rpc(
             identifier = payload.get("notification_id")
             if type(identifier) is not int or not 0 < identifier < 2**32:
                 raise NotificationError("Notification acceptance identifier is invalid")
-        return payload
+        # The recipient is not root: its reason reaches root's console and its
+        # other keys the session record, so both are held to what TTP sends.
+        reason = payload.get("reason")
+        if not isinstance(reason, str) or not _REASON.fullmatch(reason):
+            raise NotificationError("Notification receipt reason is invalid")
+        if payload.get("event") is not None and payload.get("event") not in EVENTS:
+            raise NotificationError("Notification receipt event is invalid")
+        return {key: payload[key] for key in _RECEIPT_KEYS if key in payload}
 
 
 def emit(lock: dict[str, Any], event: str, *, wait: bool = True) -> Result:

@@ -250,7 +250,7 @@ def no_kernel_socket_teardown(request, monkeypatch):
         return
     import ttp.firewall
 
-    monkeypatch.setattr(ttp.firewall, "close_redirected_sockets", lambda port: 0)
+    monkeypatch.setattr(ttp.firewall, "close_redirected_sockets", lambda port, **kw: 0)
 
 
 @pytest.fixture(autouse=True)

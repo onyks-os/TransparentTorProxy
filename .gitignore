@@ -286,3 +286,4 @@ env/
 # repository and an unrecoverable mistake.
 scripts/vms/
 mutants/
+node_modules/

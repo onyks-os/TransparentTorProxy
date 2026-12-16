@@ -66,6 +66,19 @@ __all__ = [
     "start_command",
 ]
 
+
+def _undo_rules_and_tor(external_daemon: bool, transport_port: int, dns_port: int) -> None:
+    """Roll back a failed start: Tor's ports are blocked before Tor frees them.
+
+    They are unprivileged, so between Tor stopping and the table going any
+    local user could bind them and receive what the redirect still sends.
+    """
+    if not external_daemon:
+        firewall.block_tor_ports(transport_port, dns_port)
+        tor_install.stop_tor_service()
+    firewall.destroy_rules()
+
+
 # ---------------------------------------------------------------------------
 # CLI entry point
 # ---------------------------------------------------------------------------
@@ -332,9 +345,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
         )
     except FirewallError as exc:
         _print_error("Firewall Setup Failed", str(exc))
-        if not external_daemon:
-            tor_install.stop_tor_service()
-        firewall.destroy_rules()
+        _undo_rules_and_tor(external_daemon, transport_port, dns_port)
         raise typer.Exit(code=1)
     console.print(f"{_PREFIX} Stateless nftables rules applied (Table: inet ttp).")
 
@@ -346,16 +357,12 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     except DNSError as exc:
         logger.error("DNS setup failed: %s", exc)
         _print_error("DNS Setup Failed", str(exc))
-        if not external_daemon:
-            tor_install.stop_tor_service()
-        firewall.destroy_rules()
+        _undo_rules_and_tor(external_daemon, transport_port, dns_port)
         raise typer.Exit(code=1)
     except Exception as exc:
         logger.error("Unexpected DNS error: %s", exc)
         _print_error("DNS Setup Failed", "An unexpected error occurred during DNS configuration.")
-        if not external_daemon:
-            tor_install.stop_tor_service()
-        firewall.destroy_rules()
+        _undo_rules_and_tor(external_daemon, transport_port, dns_port)
         raise typer.Exit(code=1)
     logger.info("Session started: interface=%s", interface or "unknown")
     console.print(f"{_PREFIX} DNS set via overlay.")
@@ -404,9 +411,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     except StateError as exc:
         logger.error("Failed to write lock: %s", exc)
         _print_error("Session Tracking Failed", str(exc))
-        if not external_daemon:
-            tor_install.stop_tor_service()
-        firewall.destroy_rules()
+        _undo_rules_and_tor(external_daemon, transport_port, dns_port)
         dns.restore_dns(dns_backup)
         raise typer.Exit(code=1)
 

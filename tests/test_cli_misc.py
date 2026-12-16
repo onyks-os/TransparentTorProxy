@@ -742,3 +742,17 @@ def test_status_reports_how_much_cleartext_was_blocked(_lock, _ipv6, _ip, _live,
         result = runner.invoke(app, ["status"])
 
     assert "Packets rejected by TTP: 47" in result.output
+
+
+def test_print_error_shows_markup_as_text():
+    """Titles and messages carry text this process does not choose: never Rich markup."""
+    from rich.console import Console
+
+    from ttp.commands import _common
+
+    console = Console(record=True, width=120)
+    with patch.object(_common, "err_console", console):
+        _common.print_error("Reason [blink]x[/blink]", "path [link=https://example.invalid]y[/link]")
+    text = console.export_text()
+    assert "[blink]x[/blink]" in text
+    assert "[link=https://example.invalid]y[/link]" in text

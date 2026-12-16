@@ -180,6 +180,7 @@ class Socket(NamedTuple):
     local_port: int
     remote: str
     remote_port: int
+    uid: int = -1
 
 
 def sockets_from_dump(messages: list[tuple[int, bytes]]) -> list[Socket]:
@@ -198,15 +199,16 @@ def sockets_from_dump(messages: list[tuple[int, bytes]]) -> list[Socket]:
 
 
 def _socket(payload: bytes) -> Socket:
-    """Parse one struct inet_diag_msg."""
-    if len(payload) < 52:
+    """Parse one struct inet_diag_msg, up to idiag_uid."""
+    if len(payload) < 72:
         raise ValueError("Truncated socket diagnostic message")
     family, state = payload[0], payload[1]
     size = 16 if family == socket.AF_INET6 else 4
     local_port, remote_port = struct.unpack_from("!HH", payload, 4)
     local = str(ipaddress.ip_address(payload[8 : 8 + size]))
     remote = str(ipaddress.ip_address(payload[24 : 24 + size]))
-    return Socket(family, state, local, local_port, remote, remote_port)
+    (uid,) = struct.unpack_from("=I", payload, 64)
+    return Socket(family, state, local, local_port, remote, remote_port, uid)
 
 
 def _live(item: Socket) -> bool:
@@ -214,20 +216,26 @@ def _live(item: Socket) -> bool:
     return item.state not in (TCP_LISTEN, TCP_TIME_WAIT)
 
 
-def transport_flows(sockets: list[Socket], ports: Collection[int]) -> list[Flow]:
+def transport_flows(sockets: list[Socket], ports: Collection[int], tor_uid: int | None = None) -> list[Flow]:
     """Tor's accepted TransPort sockets and the application sockets they serve.
 
     Conntrack forgets a closing connection within seconds (LAST-ACK/CLOSE
     timeouts) while the kernel socket keeps retransmitting for minutes, so
     conntrack alone missed orphaned Tor ends in CI. Only Tor listens on the
     loopback TransPort; after Tor stops, any connected socket there is its
-    orphan, and its peer address names the application's socket.
+    orphan, and its peer address names the application's socket. With
+    *tor_uid*, only sockets that Tor's account owns count as Tor's: the port
+    is unprivileged, and another account's socket there must not choose which
+    sockets root destroys.
     """
 
     tor = [
         item
         for item in sockets
-        if _live(item) and item.local_port in ports and ipaddress.ip_address(item.local).is_loopback
+        if _live(item)
+        and item.local_port in ports
+        and ipaddress.ip_address(item.local).is_loopback
+        and (tor_uid is None or item.uid == tor_uid)
     ]
     peers = {(item.family, item.remote, item.remote_port) for item in tor}
     flows = [Flow(item.family, item.local, item.local_port, item.remote, item.remote_port) for item in tor]
@@ -239,14 +247,14 @@ def transport_flows(sockets: list[Socket], ports: Collection[int]) -> list[Flow]
     return flows
 
 
-def _dump_transport_flows(ports: Collection[int]) -> list[Flow]:
+def _dump_transport_flows(ports: Collection[int], tor_uid: int | None = None) -> list[Flow]:
     sockets: list[Socket] = []
     for family in (socket.AF_INET, socket.AF_INET6):
         request = struct.pack("=BBBBI", family, socket.IPPROTO_TCP, 0, 0, _ALL_STATES) + bytes(48)
         sockets += sockets_from_dump(
             _exchange(NETLINK_SOCK_DIAG, SOCK_DIAG_BY_FAMILY, NLM_F_REQUEST | NLM_F_DUMP, request)
         )
-    return transport_flows(sockets, set(ports))
+    return transport_flows(sockets, set(ports), tor_uid)
 
 
 def _address(family: int, value: str) -> bytes:
@@ -293,7 +301,7 @@ def _exists(flow: Flow) -> bool:
     return same and _live(found)
 
 
-def close_redirected_sockets(transport_port: int) -> int:
+def close_redirected_sockets(transport_port: int, tor_uid: int | None = None) -> int:
     """Destroy redirected TCP sockets; return how many were closed.
 
     Call only while the redirect rules and teardown lockdown are still in
@@ -304,7 +312,7 @@ def close_redirected_sockets(transport_port: int) -> int:
     try:
         # Conntrack names both ends while it remembers the connection; the
         # socket table still finds Tor's orphaned ends after it has forgotten.
-        flows = list(dict.fromkeys(_dump_flows({transport_port}) + _dump_transport_flows({transport_port})))
+        flows = list(dict.fromkeys(_dump_flows({transport_port}) + _dump_transport_flows({transport_port}, tor_uid)))
     except (OSError, ValueError, KeyError, IndexError) as exc:
         raise RedirectedSocketsRemain(
             f"Redirected connections cannot be enumerated ({exc}); protection retained"

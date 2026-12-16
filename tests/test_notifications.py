@@ -383,6 +383,12 @@ def test_nonzero_dbus_exit_is_ambiguous(monkeypatch):
         {"state": "accepted", "notification_id": True},
         {"state": "pending", "instance_id": "invalid"},
         {"state": "pending", "progress_at": -100},
+        # The recipient is not root, and its reason reaches root's console.
+        {"state": "failed"},
+        {"state": "failed", "reason": 7},
+        {"state": "failed", "reason": "[bold red]x[/]"},
+        {"state": "failed", "reason": "other.reason"},
+        {"state": "failed", "reason": "notifications.x", "event": "invented"},
     ],
 )
 def test_rpc_rejects_forged_receipt_identity_progress_or_acceptance(desktop, monkeypatch, payload):
@@ -414,10 +420,14 @@ def test_rpc_success_and_async_send(desktop, monkeypatch):
             "instance_id": "a" * 32,
             "progress_at": service.boottime(),
             "state": "accepted",
+            "reason": "notifications.server_accepted",
             "notification_id": 42,
+            "planted": "[red]x[/red]",
         },
     )
-    assert service.rpc(lock, "status")["notification_id"] == 42
+    receipt = service.rpc(lock, "status")
+    assert receipt["notification_id"] == 42
+    assert "planted" not in receipt, "only the keys TTP sends survive"
     assert service.rpc(lock, "notify", event="started", wait=False)["state"] == "pending"
     del lock["notification_target"]
     with pytest.raises(service.NotificationError, match="recipient"):

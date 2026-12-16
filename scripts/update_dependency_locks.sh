@@ -12,3 +12,4 @@ uv pip compile pyproject.toml requirements/tools.in requirements/ci-tools.in --e
 uv pip compile requirements/oldest.in requirements/tools.in --python-version 3.12 --universal --generate-hashes --upgrade -o requirements/oldest.txt
 uv pip compile requirements/docs.in --python-version 3.12 --universal --generate-hashes --upgrade -o requirements/docs.txt
 uv pip compile requirements/workflows.in --python-version 3.12 --universal --generate-hashes --upgrade -o requirements/workflows.txt
+uv pip compile requirements/verify.in --python-version 3.12 --universal --generate-hashes --upgrade -o requirements/verify.txt

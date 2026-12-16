@@ -7,8 +7,3 @@ rules:
   self-repository:
     # './' is how GitHub documents local reusable workflows; nothing to gain.
     disable: true
-  adhoc-packages:
-    # markdownlint-cli from npm in the lint job: no lockfile, but the job holds
-    # a read-only token and publishes nothing. ci.yml only.
-    ignore:
-      - ci.yml

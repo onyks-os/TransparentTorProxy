@@ -172,7 +172,7 @@ class Kernel:
 
     def install(self, monkeypatch):
         monkeypatch.setattr(redirected, "_dump_flows", self.dump)
-        monkeypatch.setattr(redirected, "_dump_transport_flows", lambda ports: list(self.transport))
+        monkeypatch.setattr(redirected, "_dump_transport_flows", lambda ports, tor_uid=None: list(self.transport))
         monkeypatch.setattr(redirected, "_destroy", self.destroy)
         monkeypatch.setattr(redirected, "_exists", self.exists)
         monkeypatch.setattr(redirected.time, "sleep", self.sleep)
@@ -224,7 +224,7 @@ def test_a_socket_that_remains_retains_protection(monkeypatch, kernel):
 
 @pytest.mark.parametrize("failure", [OSError(1, "not permitted"), ValueError("bad dump")])
 def test_unreadable_connection_tracking_retains_protection(monkeypatch, failure):
-    def broken(ports):
+    def broken(ports, tor_uid=None):
         raise failure
 
     monkeypatch.setattr(redirected, "_dump_flows", broken)
@@ -520,9 +520,21 @@ def test_both_sources_are_closed_once(monkeypatch):
 def test_an_unreadable_socket_table_retains_protection(monkeypatch):
     Kernel([A]).install(monkeypatch)
 
-    def broken(ports):
+    def broken(ports, tor_uid=None):
         raise OSError(1, "not permitted")
 
     monkeypatch.setattr(redirected, "_dump_transport_flows", broken)
     with pytest.raises(redirected.RedirectedSocketsRemain, match="cannot be enumerated"):
         redirected.close_redirected_sockets(9041)
+
+
+def test_only_the_tor_accounts_sockets_on_the_transport_count_as_tors():
+    """The TransPort is unprivileged: another account's socket there names no peer to destroy."""
+    tor_end = redirected.Socket(V4, 1, "127.0.0.1", 9041, "127.0.0.1", 40000, uid=110)
+    planted = redirected.Socket(V4, 1, "127.0.0.1", 9041, "127.0.0.1", 50000, uid=1000)
+    app = redirected.Socket(V4, 1, "127.0.0.1", 40000, "127.0.0.1", 9041, uid=1000)
+    victim = redirected.Socket(V4, 1, "127.0.0.1", 50000, "127.0.0.1", 9041, uid=1001)
+    flows = redirected.transport_flows([tor_end, planted, app, victim], {9041}, tor_uid=110)
+    remotes = {flow.remote_port for flow in flows}
+    assert 40000 in remotes
+    assert 50000 not in remotes and all(flow.local_port != 50000 for flow in flows)

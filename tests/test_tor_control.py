@@ -64,10 +64,11 @@ def test_get_controller_unix_socket(mock_controller_cls, mock_exists):
     mock_ctrl = MagicMock()
     mock_controller_cls.from_socket_file.return_value = mock_ctrl
 
-    ctrl = tor_control.get_controller()
+    with patch("ttp.tor_control._authenticate") as authenticate:
+        ctrl = tor_control.get_controller()
     assert ctrl is mock_ctrl
     mock_controller_cls.from_socket_file.assert_called_once_with("/run/tor/ttp/control.sock")
-    mock_ctrl.authenticate.assert_called_once()
+    authenticate.assert_called_once_with(mock_ctrl)
     mock_controller_cls.from_port.assert_not_called()
 
 
@@ -87,11 +88,13 @@ def test_get_controller_socket_auth_fails_returns_none(mock_controller_cls, mock
     import stem.connection
 
     mock_socket_ctrl = MagicMock()
-    mock_socket_ctrl.authenticate.side_effect = stem.connection.AuthenticationFailure("Auth failed")
     mock_controller_cls.from_socket_file.return_value = mock_socket_ctrl
 
-    ctrl = tor_control.get_controller()
+    failure = stem.connection.AuthenticationFailure("Auth failed")
+    with patch("ttp.tor_control._authenticate", side_effect=failure):
+        ctrl = tor_control.get_controller()
     assert ctrl is None
+    mock_socket_ctrl.close.assert_called_once()
     mock_controller_cls.from_port.assert_not_called()
 
 
@@ -101,10 +104,8 @@ def test_a_socket_that_vanishes_during_shutdown_is_not_an_error(mock_controller_
     """`ttp stop` logged ERROR when Tor removed its socket between the check and the handshake."""
     import stem.connection
 
-    mock_controller_cls.from_socket_file.return_value.authenticate.side_effect = stem.connection.AuthenticationFailure(
-        "socket connection failed ([Errno 2] No such file or directory)"
-    )
-    with caplog.at_level("DEBUG", logger="ttp"):
+    failure = stem.connection.AuthenticationFailure("socket connection failed ([Errno 2] No such file or directory)")
+    with caplog.at_level("DEBUG", logger="ttp"), patch("ttp.tor_control._authenticate", side_effect=failure):
         assert tor_control.get_controller() is None
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
     assert "went away" in caplog.text
@@ -325,3 +326,29 @@ def test_request_new_circuit_wraps_a_controller_error() -> None:
     ):
         with pytest.raises(TorError, match="Failed to request new circuit"):
             tor_control.request_new_circuit()
+
+
+def test_authentication_uses_ttps_own_cookie_path(tmp_path, monkeypatch):
+    """Never the cookie path a PROTOCOLINFO reply names: the Tor account writes that reply."""
+    cookie = tmp_path / "auth_cookie"
+    cookie.write_bytes(bytes(32))
+    monkeypatch.setattr(tor_control, "_TTP_AUTH_COOKIE", str(cookie))
+    ctrl = MagicMock()
+    with patch("stem.connection.authenticate_safecookie") as safecookie:
+        tor_control._authenticate(ctrl)
+    safecookie.assert_called_once_with(ctrl, str(cookie))
+    ctrl.authenticate.assert_not_called()
+
+
+def test_a_cookie_that_is_a_symlink_is_refused(tmp_path, monkeypatch):
+    import stem.connection
+
+    cookie = tmp_path / "auth_cookie"
+    cookie.symlink_to("/etc/passwd")
+    monkeypatch.setattr(tor_control, "_TTP_AUTH_COOKIE", str(cookie))
+    with (
+        patch("stem.connection.authenticate_safecookie") as safecookie,
+        pytest.raises(stem.connection.AuthenticationFailure),
+    ):
+        tor_control._authenticate(MagicMock())
+    safecookie.assert_not_called()

@@ -7,7 +7,7 @@ import logging
 import subprocess
 
 from ttp.exceptions import FirewallError
-from ttp.firewall.runner import _apply_table_atomically, _run_nft
+from ttp.firewall.runner import _apply_table_atomically, _run_nft, _run_nft_handle
 
 logger = logging.getLogger("ttp")
 
@@ -78,13 +78,14 @@ def apply_teardown_lockdown(tor_uid: int | None = None) -> None:
         _log_teardown_failure("Teardown lockdown", e)
 
 
-def block_tor_ports(transport_port: int, dns_port: int) -> None:
+def block_tor_ports(transport_port: int, dns_port: int) -> list[int]:
     """Reject loopback traffic to Tor's TransPort and DNSPort before Tor stops.
 
     Both ports are unprivileged: once Tor has stopped, any local user can bind
     them and receive what the redirect still sends there. Inserted at the top
     of filter_out, so it holds until the table is destroyed, and also when the
-    teardown keeps the table.
+    teardown keeps the table. Returns the handles of the rules it inserted,
+    for :func:`unblock_tor_ports`.
     """
     ports = []
     for value in (transport_port, dns_port):
@@ -93,17 +94,27 @@ def block_tor_ports(transport_port: int, dns_port: int) -> None:
             raise ValueError(f"port out of range: {value!r}")
         ports.append(str(port))
     dports = ["{", ", ".join(ports), "}"]
+    handles: list[int] = []
     try:
         for proto, verdict in (("udp", ["reject"]), ("tcp", ["reject", "with", "tcp", "reset"])):
-            _run_nft(
+            handle = _run_nft_handle(
                 [
                     *("insert", "rule", "inet", "ttp", "filter_out"),
                     *("oifname", "lo", "meta", "l4proto", proto, "th", "dport", *dports, *verdict),
                 ]
             )
+            if handle is not None:
+                handles.append(handle)
         logger.warning("Tor's ports are blocked: redirected traffic is rejected.")
     except Exception as e:
         _log_teardown_failure("Tor port block", e)
+    return handles
+
+
+def unblock_tor_ports(handles: list[int]) -> None:
+    """Remove the rules :func:`block_tor_ports` inserted, once Tor holds its ports again."""
+    for handle in handles:
+        _run_nft(["delete", "rule", "inet", "ttp", "filter_out", "handle", str(int(handle))])
 
 
 def apply_active_socket_slaughter() -> None:
