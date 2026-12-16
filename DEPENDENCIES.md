@@ -100,6 +100,7 @@ let the distribution resolve the dependencies of its own Typer version. CI
 checks a clean locked runtime as well as the separate compatibility-floor profile.
 
 * **Direct Python Dependencies:** Specified in `pyproject.toml` using minimum version ranges (e.g., `typer>=0.9.0`). This prevents dependency resolution conflicts when installed alongside other libraries in user environments.
+* **Caps in our locks only:** `requirements/caps.in` holds upper bounds applied to the reviewed locks (`requirements/runtime.txt`, `requirements/ci.txt`), never to `pyproject.toml`, where an upper bound can make distribution packages uninstallable. Today it caps `typer<0.29` (#328): typer 0.29.0 made Pydantic, with its compiled `pydantic-core`, a required dependency for validating CLI parameters, which would load a large native extension in every root `ttp` command. Trade-off: typer supports only its latest release, so 0.28 receives no fixes. `pip-audit` in CI reports any advisory against it. Exit condition: if an advisory affects typer <0.29 before the CLI is reconsidered, lift the cap (allow 0.29+) and decide later. Lift it too if a supported Python needs 0.29+, or if we need a fix that only 0.29+ has.
 * **Native & System Packages:** Managed by system package managers (`apt`, `dnf`, `pacman`). Version pinning is deferred to the OS package distribution mechanisms to ensure security patches are applied by the upstream distribution.
 
 ### 2.3 Vulnerability Monitoring & Remediation

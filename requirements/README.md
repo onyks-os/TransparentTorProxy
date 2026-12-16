@@ -2,7 +2,8 @@
 
 `runtime.txt` is the manual install environment, `ci.txt` adds development/NSE
 and audit tools, `oldest.txt` preserves Ubuntu 24.04 compatibility, and `docs.txt`
-is the website toolchain. `tools.txt` bootstraps build tools from wheels before
+is the website toolchain. `caps.in` holds upper bounds for the runtime and CI
+locks only (see the file for each cap's reason and exit condition). `tools.txt` bootstraps build tools from wheels before
 any source distribution is built. The universal locks include Python/platform
 markers and distribution SHA-256 hashes; the package metadata keeps its ranges.
 

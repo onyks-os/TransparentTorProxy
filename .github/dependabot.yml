@@ -45,6 +45,11 @@ updates:
     exclude-paths:
       - "requirements/oldest.in"
       - "requirements/oldest.txt"
+    # typer is capped below 0.29 in our locks (requirements/caps.in, #328):
+    # 0.29 made Pydantic mandatory. Lifting the cap is a reviewed decision.
+    ignore:
+      - dependency-name: "typer"
+        versions: [">=0.29"]
     # Every lock moves in one reviewed PR a month instead of one PR per
     # package (eight in a single week before this). Packages that must move
     # together (pydantic and pydantic-core, wcmatch and bracex) are in the
