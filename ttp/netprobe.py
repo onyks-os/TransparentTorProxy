@@ -17,6 +17,7 @@ package would pull in modules a network probe has no business running.
 
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import socket
@@ -50,7 +51,8 @@ def fetch(url: str) -> object | None:
             payload: object = json.loads(response.read(_MAX_BODY).decode())
         return payload
     # RecursionError: JSON nested deeper than the parser's stack.
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError, RecursionError):
+    # HTTPException: a malformed status line or headers from the endpoint.
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError, RecursionError):
         return None
 
 

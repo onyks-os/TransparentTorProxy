@@ -28,9 +28,9 @@ lint-shell: ## Lint shell scripts with ShellCheck
 lint-docs: ## Lint Markdown and check for broken relative links
 	@if command -v markdownlint >/dev/null 2>&1; then \
 		echo "==> [$(PROJECT_SHORT)] Running markdownlint..."; \
-		markdownlint '**/*.md' --ignore node_modules --ignore .venv --ignore venv --ignore .internal; \
+		markdownlint '**/*.md' --ignore node_modules --ignore tools/markdownlint/node_modules --ignore .venv --ignore venv --ignore .internal; \
 	else \
-		echo "==> markdownlint not found, skipping. Install it: npm i -g markdownlint-cli"; \
+		echo "==> markdownlint not found, skipping. Install it: npm ci --ignore-scripts --prefix tools/markdownlint"; \
 	fi
 
 lint-secrets: ## Fail if a tracked file looks like it contains a secret

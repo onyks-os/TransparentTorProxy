@@ -84,8 +84,9 @@ def _parse_bypass_users_groups(
 def _invoking_identity() -> tuple[int, int, str] | None:
     """The unprivileged caller behind this root process, if there is one.
 
-    sudo sets SUDO_UID/SUDO_GID and pkexec sets PKEXEC_UID; neither can be
-    chosen by the caller under a default sudoers (env_reset). ``None`` means
+    sudo (and run0) set SUDO_UID/SUDO_GID, pkexec sets PKEXEC_UID and doas
+    sets DOAS_USER; none can be chosen by the caller under the tools' default
+    environment reset. ``None`` means
     either not root, or root with no one behind it - a root shell, systemd - in
     which case there is no less-privileged identity to read files as.
     """
@@ -93,7 +94,16 @@ def _invoking_identity() -> tuple[int, int, str] | None:
         return None
     raw_uid = os.environ.get("SUDO_UID") or os.environ.get("PKEXEC_UID")
     if raw_uid is None:
-        return None
+        doas_user = os.environ.get("DOAS_USER")
+        if doas_user:
+            try:
+                raw_uid = str(pwd.getpwnam(doas_user).pw_uid)
+            except KeyError:
+                raise OSError("the invoking doas user does not exist; refusing to read files on its behalf")
+        elif os.environ.get("SUDO_USER"):
+            raise OSError("SUDO_USER is set without SUDO_UID; refusing to read files as root on its behalf")
+        else:
+            return None
     if not raw_uid.isdigit():
         raise OSError("the invoking user's id is not a number; refusing to read files on its behalf")
     uid = int(raw_uid)
@@ -122,7 +132,8 @@ def _read_as_invoking_user(path: Path) -> str:
     if identity is None:
         if not path.exists():
             raise FileNotFoundError(f"File '{path}' not found.")
-        data = path.read_bytes()
+        with path.open("rb") as handle:
+            data = handle.read(_MAX_BRIDGE_FILE_BYTES + 1)
     else:
         uid, gid, name = identity
         try:
@@ -130,7 +141,8 @@ def _read_as_invoking_user(path: Path) -> str:
         except (KeyError, OSError):
             groups = [gid]
         proc = subprocess.run(
-            [resolve("cat"), "--", str(path)],
+            # At most one byte past the cap, so root never buffers a large file.
+            [resolve("head"), "-c", str(_MAX_BRIDGE_FILE_BYTES + 1), "--", str(path)],
             user=uid,
             group=gid,
             extra_groups=groups,
@@ -139,7 +151,7 @@ def _read_as_invoking_user(path: Path) -> str:
             check=False,
         )
         if proc.returncode != 0:
-            # cat's own message: the path and the errno, never file content.
+            # head's own message: the path and the errno, never file content.
             reason = proc.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or ["unreadable"]
             raise OSError(f"'{path}' cannot be read as {name}: {reason[0]}")
         data = proc.stdout

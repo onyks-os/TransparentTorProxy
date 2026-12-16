@@ -271,7 +271,13 @@ def test_attempt_auto_healing_firewall(mock_read):
 def test_attempt_auto_healing_tor(mock_run, mock_read):
     """attempt_auto_healing('tor') restarts the systemd 'ttp-tor.service' service."""
     mock_run.return_value = MagicMock(returncode=0)
-    result = wd.attempt_auto_healing("tor")
+    order: list[str] = []
+    mock_run.side_effect = lambda *a, **k: order.append("restart") or MagicMock(returncode=0)
+    with (
+        patch("ttp.firewall.block_tor_ports", side_effect=lambda t, d: order.append(f"block {t} {d}") or [7, 8]),
+        patch("ttp.firewall.unblock_tor_ports", side_effect=lambda h: order.append(f"unblock {h}")),
+    ):
+        result = wd.attempt_auto_healing("tor")
     assert result is True
     mock_run.assert_called_once_with(
         [resolve("systemctl"), "restart", "ttp-tor.service"],
@@ -280,6 +286,8 @@ def test_attempt_auto_healing_tor(mock_run, mock_read):
         check=False,
         timeout=10,
     )
+    # Tor's ports are free during the restart: the redirect to them is blocked.
+    assert order == ["block 9041 9054", "restart", "unblock [7, 8]"]
 
 
 # 6. trigger_emergency_killswitch

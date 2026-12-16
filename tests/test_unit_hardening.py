@@ -71,7 +71,7 @@ def test_only_the_directory_preparation_runs_privileged():
     """The '+' prefix exempts a command from User= and the sandbox; only the
     mkdir/chown/chmod that prepare Tor's directories may carry it."""
     d = _directives(TOR_UNIT)
-    assert all(cmd.startswith("+/bin/") for cmd in d["ExecStartPre"])
+    assert all(cmd.startswith(("+/bin/", "+/usr/bin/find ")) for cmd in d["ExecStartPre"])
     assert not d["ExecStart"][0].startswith("+")
 
 

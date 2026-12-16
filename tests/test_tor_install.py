@@ -98,7 +98,8 @@ def test_write_service_unit(mock_resolve, tmp_path: Path):
     assert fake_path.exists()
     content = fake_path.read_text()
     assert "ExecStartPre=+/bin/mkdir -p" in content
-    assert "ExecStartPre=+/bin/chown -R debian-tor:debian-tor" in content
+    assert "chown -R" not in content
+    assert "-links 1 ) -exec /bin/chown debian-tor:debian-tor {} +" in content
     assert "/var/lib/tor/ttp" in content
     assert "/run/tor/ttp" in content
     assert "ExecStart=/usr/bin/tor -f" in content

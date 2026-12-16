@@ -37,8 +37,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y shellcheck
-          # Unlocked (see adhoc-packages in .github/zizmor.yml): read-only job.
-          npm install -g markdownlint-cli
+          # From the committed lockfile, with integrity hashes and no install scripts.
+          npm ci --ignore-scripts --prefix tools/markdownlint
+          echo "$GITHUB_WORKSPACE/tools/markdownlint/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Assert every linter is actually present
         run: |

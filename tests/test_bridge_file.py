@@ -184,3 +184,46 @@ def test_a_binary_file_is_not_a_bridge_file(monkeypatch, tmp_path):
     binary.write_bytes(b"\xff\xfe\x00")
     with pytest.raises(OSError, match="not UTF-8"):
         _tor_setup._read_as_invoking_user(binary)
+
+
+def test_doas_callers_are_read_as_themselves(monkeypatch):
+    for var in ("SUDO_UID", "PKEXEC_UID", "SUDO_USER"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("DOAS_USER", "bob")
+    with (
+        patch.object(_tor_setup.os, "geteuid", return_value=0),
+        patch.object(_tor_setup.pwd, "getpwnam", return_value=MagicMock(pw_uid=1001)),
+        patch.object(_tor_setup.pwd, "getpwuid", return_value=MagicMock(pw_name="bob", pw_gid=1001)),
+    ):
+        assert _tor_setup._invoking_identity() == (1001, 1001, "bob")
+
+
+def test_sudo_user_without_its_uid_is_refused_rather_than_read_as_root(monkeypatch):
+    for var in ("SUDO_UID", "PKEXEC_UID", "DOAS_USER"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("SUDO_USER", "bob")
+    with patch.object(_tor_setup.os, "geteuid", return_value=0), pytest.raises(OSError, match="SUDO_USER"):
+        _tor_setup._invoking_identity()
+
+
+def test_root_reads_at_most_one_byte_past_the_cap(monkeypatch, tmp_path):
+    for var in ("SUDO_UID", "PKEXEC_UID", "DOAS_USER", "SUDO_USER"):
+        monkeypatch.delenv(var, raising=False)
+    big = tmp_path / "big.txt"
+    big.write_bytes(b"x" * (_tor_setup._MAX_BRIDGE_FILE_BYTES * 4))
+    read_sizes: list[int] = []
+    real_open = Path.open
+
+    def recording_open(self, *args, **kwargs):
+        handle = real_open(self, *args, **kwargs)
+        real_read = handle.read
+        handle.read = lambda n=-1: read_sizes.append(n) or real_read(n)
+        return handle
+
+    with (
+        patch.object(_tor_setup.os, "geteuid", return_value=0),
+        patch.object(Path, "open", recording_open),
+        pytest.raises(OSError, match="larger than"),
+    ):
+        _tor_setup._read_as_invoking_user(big)
+    assert read_sizes == [_tor_setup._MAX_BRIDGE_FILE_BYTES + 1]

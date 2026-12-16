@@ -24,6 +24,9 @@ from ttp.firewall.emergency import (
 from ttp.firewall.emergency import (
     block_tor_ports as block_tor_ports,
 )
+from ttp.firewall.emergency import (
+    unblock_tor_ports as unblock_tor_ports,
+)
 from ttp.firewall.redirected import (
     close_redirected_sockets as close_redirected_sockets,
 )
@@ -72,4 +75,5 @@ __all__ = [
     "read_table_listing",
     "subprocess",
     "table_fingerprint",
+    "unblock_tor_ports",
 ]

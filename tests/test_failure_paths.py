@@ -351,7 +351,11 @@ def test_a_binary_is_trusted_only_if_root_alone_can_replace_it(file_stat, dir_st
 
     binary = Path("/usr/sbin/nft")
     stats = {binary: _fake_stat(*file_stat), binary.parent: _fake_stat(*dir_stat)}
-    with patch.object(Path, "stat", lambda self, **kw: stats[self]):
+    root_dir = _fake_stat(0, 0o040755)  # the directories above
+    with (
+        patch.object(Path, "stat", lambda self, **kw: stats.get(self, root_dir)),
+        patch.object(paths.os.path, "realpath", lambda p: str(p)),
+    ):
         assert paths._is_safely_owned(binary) is trusted
 
 

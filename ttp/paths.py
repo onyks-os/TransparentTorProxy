@@ -81,9 +81,13 @@ def _is_safely_owned(path: Path) -> bool:
     A binary that is group- or world-writable can be swapped by whoever holds
     that access, which defeats the point of resolving it from a fixed directory
     in the first place. The same applies to the directory holding it: write
-    access there is enough to replace the file by rename.
+    access there is enough to replace the file by rename. And to every
+    directory above it, and above the file a symlink leads to: write access
+    to any of them is enough to rename a whole subtree.
     """
-    for target in (path, path.parent):
+    real = Path(os.path.realpath(path))
+    targets = dict.fromkeys([real, *real.parents, path.parent, *path.parent.parents])
+    for target in targets:
         try:
             info = target.stat()
         except OSError:

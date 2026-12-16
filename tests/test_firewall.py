@@ -1199,3 +1199,13 @@ def test_only_tor_answers_from_its_ports_and_tcp_dns_port_is_refused():
     loopback = filter_out.index("ip daddr 127.0.0.0/8 accept")
     assert filter_out.index(guard) < loopback
     assert filter_out.index(tcp_dns) < loopback
+
+
+@pytest.mark.parametrize("ipv6", [False, True], ids=["ipv4-only", "dual-stack"])
+def test_only_lo_reaches_loopback_so_ttp_is_no_gateway(ipv6: bool):
+    """prerouting DNATs every interface to Tor's loopback ports; input keeps them local."""
+    result = _build_ruleset(**_base_kwargs(ipv6_avail=ipv6))
+    chain = result[result.index("chain filter_in") :]
+    assert "type filter hook input priority filter; policy accept;" in chain
+    assert 'iifname != "lo" ip daddr 127.0.0.0/8 drop' in chain
+    assert ('iifname != "lo" ip6 daddr ::1 drop' in chain) is ipv6

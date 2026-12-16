@@ -61,12 +61,14 @@ VERSION=$(grep -m 1 '^version =' pyproject.toml | cut -d '"' -f 2)
 PKG_NAME="transparent-tor-proxy_${VERSION}_all"
 
 # Define a temporary working directory where we will construct the package file structure.
-BUILD_DIR="/tmp/${PKG_NAME}"
+# A fresh mktemp directory, never a fixed /tmp name that another local user
+# could create first and fill before dpkg-deb packs it.
+BUILD_ROOT="$(mktemp -d)"
+DEB_WHEEL_DIR=""
+trap 'rm -rf "$BUILD_ROOT" ${DEB_WHEEL_DIR:+"$DEB_WHEEL_DIR"}' EXIT
+BUILD_DIR="$BUILD_ROOT/${PKG_NAME}"
 
 echo "==> Building $PKG_NAME.deb..."
-
-# Clean up any previous build attempts by removing the temporary directory.
-rm -rf "$BUILD_DIR"
 
 # Create the specific directory structure that Debian packages require.
 # /usr/bin is where executable commands go.
@@ -86,7 +88,6 @@ mkdir -p "$BUILD_DIR/DEBIAN"
 # native wheel written there replaced the one it had built in the pinned image
 # under the same name - which scripts/check-reproducible.sh exposed.
 DEB_WHEEL_DIR="$(mktemp -d)"
-trap 'rm -rf "$DEB_WHEEL_DIR"' EXIT
 TTP_PY_NATIVE=1 packaging/build_python.sh "$DEB_WHEEL_DIR" --wheel >/dev/null
 
 # Find the newly created wheel file.

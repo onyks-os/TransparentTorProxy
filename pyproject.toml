@@ -246,6 +246,6 @@ also_copy = [
     "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "DEPENDENCIES.md", "docs", "DYNAMIC_ANALYSIS_POLICY.md", "fuzzing",
     "GOVERNANCE.md", "HALL_OF_FAME.md", "LICENSE", "MAINTAINERS.md", "make", "Makefile", "mkdocs.yml", "packaging",
     "pyproject.toml", "README.md", "requirements", "ROADMAP.md", "SAST_POLICY.md", "SCA_POLICY.md", "scripts",
-    "SECRETS_POLICY.md", "SECURITY.md", "SUPPORT.md", "tests", "THREAT_MODEL.md",
+    "SECRETS_POLICY.md", "SECURITY.md", "SUPPORT.md", "tests", "THREAT_MODEL.md", "tools",
 ]
 pytest_add_cli_args = ["-p", "no:cacheprovider"]

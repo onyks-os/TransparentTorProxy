@@ -14,6 +14,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Security (audit, low): a failed `ttp start` and the watchdog's Tor
+  restart block Tor's ports before Tor frees them (the watchdog lifts the
+  block once Tor is back); teardown takes a socket on the TransPort as Tor's
+  only when Tor's account owns it.
+- Security (audit, low): the exit-IP check no longer falls back to a fetch
+  as root when its `nobody` child cannot run, reads a bounded body, and
+  treats a malformed HTTP reply as no answer. Control-socket authentication
+  uses SAFECOOKIE with TTP's own cookie path, never the one the reply names.
+- Security (audit, low): the Tor unit no longer runs a recursive `chown` over
+  trees the Tor account writes: symlinks and hard-linked files keep their
+  owner. Binary resolution also checks the directories above a binary and
+  above the file a symlink leads to.
+- Security (audit, low): the bridge file is read at most one byte past its
+  cap, `doas` callers are read as themselves, and `SUDO_USER` without
+  `SUDO_UID` is refused instead of read as root.
+- Security (audit, low): error panels show their text literally, not as Rich
+  markup; notification receipts must carry a TTP reason identifier and keep
+  only TTP's keys. `ttp diagnose` and Tor start errors drop journal lines or
+  redact bridge addresses, fingerprints and transport arguments.
+- Security (audit, low): a new `filter_in` chain drops traffic to loopback
+  that arrives on any interface but `lo`.
+- Security (audit, low): the release verifier installs its tools from a new
+  hash-locked `requirements/verify.txt`, CI installs markdownlint-cli from a
+  committed lockfile (`tools/markdownlint`), and the `.deb` and `.rpm`
+  builds stage in `mktemp` directories rather than fixed `/tmp` names.
+
 - Security (audit, medium): `ttp stop`, `ttp stop --restore-only` and the
   emergency script reject loopback traffic to Tor's TransPort and DNSPort
   before Tor stops. Both are unprivileged ports, and a local user who bound

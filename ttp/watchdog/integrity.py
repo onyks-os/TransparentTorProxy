@@ -200,6 +200,11 @@ def attempt_auto_healing(failed_component: str) -> bool:
     )
     try:
         if failed_component == "tor":
+            # Tor's ports are free between its stop and its start, and any local
+            # user can bind them: the redirect to them is blocked meanwhile. A
+            # failed restart keeps the block, and the changed table then makes
+            # the next check fail closed.
+            held = firewall.block_tor_ports(lock.get("transport_port", 9041), lock.get("dns_port", 9054))
             logger.info("Watchdog: Restarting Tor service via systemctl...")
             res = subprocess.run(
                 [resolve("systemctl"), "restart", "ttp-tor.service"],
@@ -209,6 +214,7 @@ def attempt_auto_healing(failed_component: str) -> bool:
                 timeout=10,
             )
             if res.returncode == 0:
+                firewall.unblock_tor_ports(held)
                 logger.info("Watchdog: Restarted Tor service successfully.")
                 return True
             else:

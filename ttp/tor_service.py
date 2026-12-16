@@ -14,6 +14,7 @@ from typing import Any, Optional
 from ttp import apparmor
 from ttp.exceptions import TorError
 from ttp.paths import resolve, resolve_optional
+from ttp.redact import redact_bridge_data
 from ttp.selinux import label_ports_selinux
 from ttp.tor_config import TOR_CACHE_DIR, TOR_RUNTIME_DIR, generate_torrc
 
@@ -100,7 +101,11 @@ Type=notify
 NotifyAccess=all
 # Ensure directories exist and have correct permissions via privileged ExecStartPre
 ExecStartPre=+/bin/mkdir -p {TOR_CACHE_DIR} {TOR_RUNTIME_DIR}
-ExecStartPre=+/bin/chown -R {tor_user}:{tor_user} {TOR_CACHE_DIR} {TOR_RUNTIME_DIR}
+# Not a recursive chown: the Tor account writes these trees, and a hard link it made
+# there to a root file would hand that file over. Symlinks and files with more
+# than one link keep their owner. Tor's processes are gone at this point (the
+# unit's control group), so nothing swaps an entry between test and chown.
+ExecStartPre=+/usr/bin/find {TOR_CACHE_DIR} {TOR_RUNTIME_DIR} -xdev ! -type l ( -type d -o -links 1 ) -exec /bin/chown {tor_user}:{tor_user} {{}} +
 ExecStartPre=+/bin/chown {tor_user}:{tor_user} {TOR_CACHE_DIR.parent}
 ExecStartPre=+/bin/chmod 0700 {TOR_CACHE_DIR.parent}
 
@@ -155,7 +160,10 @@ def _recent_journal(unit: str = TTP_SERVICE_NAME, lines: int = _JOURNAL_TAIL_LIN
         )
     except (subprocess.SubprocessError, OSError):
         return ""
-    return result.stdout.strip()
+    # The error is posted in bug reports: bridge addresses, fingerprints and
+    # transport arguments are removed. Loopback addresses stay, since "Could
+    # not bind to 127.0.0.1:9054" is the line the operator needs.
+    return redact_bridge_data(result.stdout.strip())
 
 
 def start_tor_service(

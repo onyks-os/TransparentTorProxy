@@ -463,3 +463,16 @@ def test_no_source_file_resolves_an_executed_binary_through_path() -> None:
         f"shutil.which reappeared in {sorted(offenders - allowed)}. If the result is "
         f"executed, use ttp.paths.resolve/resolve_optional instead."
     )
+
+
+def test_a_symlink_into_a_user_owned_tree_is_refused(tmp_path: Path) -> None:
+    """The checks follow the symlink: its target's directories must be root's too."""
+    from ttp.paths import _is_safely_owned
+
+    link = Path("/usr/bin/env")
+    if not link.exists():
+        pytest.skip("no /usr/bin/env")
+    with patch("ttp.paths.os.path.realpath", return_value=str(tmp_path / "evil" / "env")):
+        # tmp_path belongs to the test user, not root.
+        assert _is_safely_owned(link) is False
+    assert _is_safely_owned(link) is True

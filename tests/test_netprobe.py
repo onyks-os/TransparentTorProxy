@@ -97,20 +97,29 @@ def test_as_root_an_unreachable_endpoint_is_no_answer():
         assert tor_control._fetch_endpoint(URL) is None
 
 
-def test_if_the_child_cannot_start_the_fetch_falls_back_and_says_so():
-    """A pipx install under a home directory is unreadable by nobody. The check
-    still runs, in-process as before, and the log says why."""
+def test_if_the_child_cannot_start_root_does_not_fetch_in_its_place():
+    """As root the fetch could leave outside Tor and parse third-party data with full
+    privileges: a child that cannot run is no answer, and the log says why."""
     failed = subprocess.CompletedProcess([], 1, stdout="", stderr="ModuleNotFoundError: No module named 'ttp'")
     with (
         _as_root(),
         patch.object(tor_control.pwd, "getpwnam", return_value=MagicMock(pw_uid=65534, pw_gid=65534)),
         patch.object(tor_control.subprocess, "run", return_value=failed),
-        patch.object(tor_control, "_fetch_in_process", return_value={"IP": "203.0.113.5"}) as fallback,
+        patch.object(tor_control, "_fetch_in_process") as in_process,
         patch.object(tor_control.logger, "warning") as warning,
     ):
-        assert tor_control._fetch_endpoint(URL) == {"IP": "203.0.113.5"}
-    fallback.assert_called_once_with(URL)
+        assert tor_control._fetch_endpoint(URL) is None
+    in_process.assert_not_called()
     assert "unprivileged" in str(warning.call_args)
+
+
+def test_a_malformed_http_response_is_no_answer():
+    import http.client
+
+    from ttp import netprobe
+
+    with patch.object(netprobe.urllib.request, "urlopen", side_effect=http.client.BadStatusLine("garbage")):
+        assert netprobe.fetch(URL) is None
 
 
 def test_a_child_that_hangs_is_no_answer():

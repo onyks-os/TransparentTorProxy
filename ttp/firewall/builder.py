@@ -171,6 +171,7 @@ def _build_ruleset(
     )
 
     ipv6_leak_prevention = "" if ipv6_avail else "meta nfproto ipv6 drop"
+    loopback_in_ipv6 = 'iifname != "lo" ip6 daddr ::1 drop' if ipv6_avail else ""
 
     # DNS that reaches filter_out without having been redirected (#29). Keyed on
     # the *original* destination port, so a rewrite to another port is caught too.
@@ -383,6 +384,15 @@ def _build_ruleset(
             # Hook: forward (runs for packets routed through this host).
             # Invariant: Policy drop ensures no unproxied forwarding is permitted.
             type filter hook forward priority filter; policy drop;
+        }}
+
+        chain filter_in {{
+            # filter_in: prerouting DNATs DNS and TCP from every interface to Tor's
+            # loopback ports, and with net.ipv4.conf.*.route_localnet=1 the kernel
+            # would deliver it. TTP is not a gateway: only lo may reach loopback.
+            type filter hook input priority filter; policy accept;
+            iifname != "lo" ip daddr 127.0.0.0/8 drop
+            {loopback_in_ipv6}
         }}
     }}
     """
