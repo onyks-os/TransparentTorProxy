@@ -409,3 +409,16 @@ def test_detect_tor_user_survives_ps_being_absent():
         patch.object(Path, "read_text", return_value="toranon:x:964:964::/var/lib/tor:/sbin/nologin\n"),
     ):
         assert _detect_tor_user() == "toranon"
+
+
+def test_detect_tor_user_ignores_a_tor_process_of_another_account():
+    """Any account can run the trusted tor binary: its owner is not the Tor account."""
+    ps_output = "  PID USER     COMMAND\n  910 postfix  tor\n"
+    with (
+        patch("ttp.tor_detect.subprocess.run") as mock_run,
+        patch("ttp.tor_detect.resolve_optional", return_value="/usr/bin/tor"),
+        patch("ttp.tor_detect.os.path.realpath", return_value="/usr/bin/tor"),
+        patch("ttp.tor_detect.Path.read_text", return_value="debian-tor:x:110:110::/var/lib/tor:/bin/false\n"),
+    ):
+        mock_run.return_value = MagicMock(stdout=ps_output, returncode=0)
+        assert _detect_tor_user() == "debian-tor"
