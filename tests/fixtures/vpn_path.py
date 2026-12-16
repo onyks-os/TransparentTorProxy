@@ -39,9 +39,20 @@ def server(*, local=False):
     if dual and not local:
         socketserver.TCPServer.address_family = socket.AF_INET6
     address = ("127.0.0.1", 9041) if local else ("::" if dual else "0.0.0.0", 8000)
+    ready = None
+    if local:
+        # Stand in for Tor as Tor's UID: filter_out lets only that UID answer
+        # from the TransPort, and nft reads the UID the listening socket was
+        # created with. So drop privileges before creating it; the ready file
+        # is opened as root first and written once the listener is up.
+        ready = open("/tmp/vpn-proof/local-ready", "w")  # noqa: SIM115
+        os.setgroups([])
+        os.setgid(100)
+        os.setuid(100)
     with socketserver.TCPServer(address, Echo) as listener:
-        if local:
-            Path("/tmp/vpn-proof/local-ready").touch()
+        if ready is not None:
+            ready.write("ready")
+            ready.close()
         listener.serve_forever()
 
 
@@ -195,7 +206,7 @@ never-default=false
     assert reaches("1.1.1.1", 100), "Normal TTP table must permit WireGuard outer transport"
     local = subprocess.Popen([sys.executable, __file__, "local"])
     deadline = time.monotonic() + 5
-    while not work.joinpath("local-ready").exists():
+    while not (work.joinpath("local-ready").exists() and work.joinpath("local-ready").stat().st_size):
         assert time.monotonic() < deadline, "Controlled transparent listener did not start"
         time.sleep(0.05)
     try:
