@@ -230,10 +230,23 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
+
+      # Anyone can register on TestPyPI the name of a dependency and give it a
+      # higher version, and pip picks the highest version across all indexes.
+      # The dependencies therefore come from the reviewed lock, with hashes,
+      # and only TTP itself, without its dependencies, from TestPyPI.
+      - name: Install the locked runtime dependencies
+        run: |
+          python -m pip install --require-hashes --no-deps -r requirements/runtime.txt
 
       # The index takes a little while to serve a freshly uploaded file, so poll
       # rather than sleeping for a guessed interval.
@@ -242,9 +255,8 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           echo "Waiting for transparent-tor-proxy==$version to appear on TestPyPI..."
           for attempt in $(seq 1 20); do
-            if pip install \
+            if python -m pip install --no-deps \
                  --index-url https://test.pypi.org/simple/ \
-                 --extra-index-url https://pypi.org/simple/ \
                  "transparent-tor-proxy==$version"; then
               echo "Installed on attempt $attempt."
               exit 0
@@ -257,9 +269,12 @@ jobs:
 
       # Proves the distribution is not merely uploaded but usable: the console
       # script resolves, the package imports, and the version matches the tag.
+      # Run outside the checkout, whose ttp/ would shadow the installed package.
       - name: Smoke test the installed package
+        working-directory: ${{ runner.temp }}
         run: |
           version="${GITHUB_REF_NAME#v}"
+          python -m pip check
           ttp --help > /dev/null
           installed="$(python -c 'import ttp; print(ttp.__version__)')"
           echo "Installed version: $installed"

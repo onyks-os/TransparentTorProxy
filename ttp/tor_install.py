@@ -158,6 +158,13 @@ def _assert_is_tor_system_account(tor_user: str) -> None:
     """
     import pwd
 
+    from ttp.tor_detect import TOR_ACCOUNTS
+
+    if tor_user not in TOR_ACCOUNTS:
+        raise TorError(
+            f"Refusing to run managed Tor as '{tor_user}': it is not one of the "
+            f"distributions' Tor accounts ({', '.join(TOR_ACCOUNTS)})."
+        )
     try:
         entry = pwd.getpwnam(tor_user)
     except KeyError:
