@@ -206,7 +206,7 @@ def test_generate_torrc_survives_an_account_it_cannot_chown_to(tmp_path, monkeyp
     monkeypatch.setattr(tor_config, "TOR_RUNTIME_DIR", runtime)
     monkeypatch.setattr(tor_config, "TOR_CACHE_DIR", cache)
     with (
-        patch.object(tor_config.shutil, "chown", side_effect=KeyError("no such user")),
+        patch.object(tor_config.pwd, "getpwnam", side_effect=KeyError("no such user")),
         patch("ttp.tor_detect.is_ipv6_supported", return_value=False),
     ):
         path = tor_config.generate_torrc("no-such-user")
@@ -228,3 +228,27 @@ def test_write_private_replaces_a_planted_link_instead_of_writing_through_it(tmp
     assert not torrc.is_symlink()
     assert torrc.read_text() == "SocksPort 0\n"
     assert torrc.stat().st_mode & 0o777 == 0o600
+
+
+def test_generate_torrc_does_not_follow_a_planted_symlink(tmp_path, monkeypatch):
+    """The Tor account owns /var/lib/tor: a symlink it puts there is not followed."""
+    import pytest
+
+    from ttp import tor_config
+
+    runtime = tmp_path / "run" / "tor" / "ttp"
+    cache = tmp_path / "lib" / "tor" / "ttp"
+    target = tmp_path / "victim"
+    target.mkdir()
+    target.chmod(0o755)
+    cache.parent.mkdir(parents=True)
+    cache.symlink_to(target)
+    monkeypatch.setattr(tor_config, "TOR_RUNTIME_DIR", runtime)
+    monkeypatch.setattr(tor_config, "TOR_CACHE_DIR", cache)
+    with (
+        patch.object(tor_config.os, "fchown"),
+        patch("ttp.tor_detect.is_ipv6_supported", return_value=False),
+        pytest.raises(OSError),
+    ):
+        tor_config.generate_torrc("tor")
+    assert target.stat().st_mode & 0o777 == 0o755

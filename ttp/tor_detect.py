@@ -118,8 +118,7 @@ def _detect_tor_user() -> str:
     Detection order:
 
     1. **Live process** - ``ps`` the running ``tor`` process and read
-       its owner.  This is the only fully reliable method and handles
-       every distro (``debian-tor``, ``toranon``, ``tor``, ...).
+       its owner, kept only when it is one of ``TOR_ACCOUNTS``.
     2. **``/etc/passwd``** - scan for well-known names as a static
        fallback when Tor is not running yet.
     3. Hard fallback to ``"tor"``.
@@ -158,9 +157,12 @@ def _detect_tor_user() -> str:
                 if exe != real_tor:
                     continue  # comm says 'tor', the executable says otherwise
                 user = parts[1].strip()
-                # Sanity: reject truncated names (contain ``+``)
-                # and numeric UIDs (Tor requires a username string).
-                if "+" not in user and not user.isdigit():
+                # The binary is world-executable, so any account can run it:
+                # the owner of such a process is the Tor account only when it
+                # is one of the distributions' Tor accounts. Any other owner
+                # would get root-made chowns of Tor's directories and the
+                # firewall's cleartext exemption.
+                if user in TOR_ACCOUNTS:
                     return user
         except (FileNotFoundError, subprocess.TimeoutExpired):
             pass

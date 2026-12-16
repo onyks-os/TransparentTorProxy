@@ -6,9 +6,10 @@
 from __future__ import annotations
 
 import contextlib
+import grp
 import logging
 import os
-import shutil
+import pwd
 from pathlib import Path
 from typing import Optional
 
@@ -85,6 +86,43 @@ def _write_private(path: Path, content: str) -> None:
     # fdopen takes ownership of the descriptor; closing the handle closes it.
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(content)
+
+
+def _give_dir_to_tor(path: Path, tor_user: str, *, with_group: bool) -> None:
+    """
+    Make *path* a 0700 directory owned by *tor_user*, never through a symlink.
+
+    The Tor account owns the directories that hold these paths, so it can put
+    a symlink in place of one between two runs. Root then changing the path by
+    name would hand an arbitrary target (``/etc/systemd/system``, say) to that
+    account. The directory is opened with ``O_NOFOLLOW`` and changed through
+    the descriptor, so a symlink fails the open and nothing else is touched.
+    An account that does not exist leaves the owner as it is.
+    """
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            uid = pwd.getpwnam(tor_user).pw_uid
+        except KeyError:
+            uid = -1
+        gid = -1
+        if with_group and uid != -1:
+            try:
+                gid = grp.getgrnam(tor_user).gr_gid
+            except KeyError:
+                pass
+        if uid != -1:
+            try:
+                os.fchown(fd, uid, gid)
+            except OSError:
+                pass
+        os.fchmod(fd, 0o700)
+    finally:
+        os.close(fd)
 
 
 def _build_torrc_content(
@@ -226,30 +264,16 @@ def generate_torrc(
     if not TOR_RUNTIME_DIR.parent.exists():
         TOR_RUNTIME_DIR.parent.mkdir(parents=True, exist_ok=True)
         os.chmod(TOR_RUNTIME_DIR.parent, 0o755)
-    TOR_RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-    try:
-        shutil.chown(TOR_RUNTIME_DIR, user=tor_user, group=tor_user)
-    except (KeyError, ValueError, OSError):
-        pass
-    os.chmod(TOR_RUNTIME_DIR, 0o700)
+    _give_dir_to_tor(TOR_RUNTIME_DIR, tor_user, with_group=True)
 
-    # Ensure parent directory of cache is owned by the Tor user and has correct permissions
-    parent_dir = TOR_CACHE_DIR.parent
-    if parent_dir.exists():
-        try:
-            shutil.chown(parent_dir, user=tor_user, group=tor_user)
-            os.chmod(parent_dir, 0o700)
-        except (KeyError, ValueError, OSError):
-            pass
+    # The distribution's Tor data directory (/var/lib/tor), parent of the
+    # persistent cache, belongs to the Tor account on every distribution; the
+    # unit's ExecStartPre gives it the same owner.
+    TOR_CACHE_DIR.parent.parent.mkdir(parents=True, exist_ok=True)
+    _give_dir_to_tor(TOR_CACHE_DIR.parent, tor_user, with_group=True)
 
     # Persistent cache directory must be fixed on every run
-    data_dir = str(TOR_CACHE_DIR)
-    os.makedirs(data_dir, exist_ok=True)
-    try:
-        shutil.chown(data_dir, user=tor_user)
-    except (KeyError, ValueError, OSError):
-        pass
-    os.chmod(data_dir, 0o700)
+    _give_dir_to_tor(TOR_CACHE_DIR, tor_user, with_group=False)
 
     from ttp.tor_detect import is_ipv6_supported
 
