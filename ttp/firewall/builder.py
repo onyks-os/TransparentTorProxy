@@ -178,11 +178,11 @@ def _build_ruleset(
     # RST when nothing listens on the DNSPort - still carries proto-dst 53 in its
     # original tuple, but is addressed to the client, not to loopback.
     unredirected_dns_ipv4 = (
-        "meta l4proto { tcp, udp } ct direction original ct original proto-dst 53 ip daddr != 127.0.0.0/8 "
+        "meta l4proto { tcp, udp } ct state new ct direction original ct original proto-dst 53 ip daddr != 127.0.0.0/8 "
         'counter name "dns_unredirected_rejected" reject'
     )
     unredirected_dns_ipv6 = (
-        "meta l4proto { tcp, udp } ct direction original ct original proto-dst 53 ip6 daddr != ::1 "
+        "meta l4proto { tcp, udp } ct state new ct direction original ct original proto-dst 53 ip6 daddr != ::1 "
         'counter name "dns_unredirected_rejected" reject'
         if ipv6_avail
         else ""
@@ -190,14 +190,21 @@ def _build_ruleset(
 
     # DoH IP blocks (TCP & QUIC/UDP 443)
     doh_ips_v4 = "{ 1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220 }"
-    doh_reject_ipv4 = f'ip daddr {doh_ips_v4} tcp dport 443 counter name "doh_rejected" reject'
-    quic_doh_reject_ipv4 = f'ip daddr {doh_ips_v4} udp dport 443 counter name "doh_rejected" reject'
+    # The alarm counters (doh_rejected, dot_rejected, dns_unredirected_rejected)
+    # must be unreachable while the redirect works. Only a new connection in its
+    # original direction can show that: a flow opened before `ttp start` never
+    # passes NAT, and the host's reply to an inbound packet from port 853 or a
+    # spoofed DoH address is not a query. UDP is never redirected, so a QUIC
+    # datagram to a DoH address is ordinary blocked cleartext, not an alarm.
+    new_conn = "ct state new ct direction original"
+    doh_reject_ipv4 = f'ip daddr {doh_ips_v4} tcp dport 443 {new_conn} counter name "doh_rejected" reject'
+    quic_doh_reject_ipv4 = f'ip daddr {doh_ips_v4} udp dport 443 counter name "cleartext_rejected" reject'
     doh_reject_ipv6 = ""
     quic_doh_reject_ipv6 = ""
     if ipv6_avail:
         doh_ips_v6 = "{ 2606:4700:4700::1111, 2606:4700:4700::1001, 2001:4860:4860::8888, 2001:4860:4860::8844, 2620:fe::fe, 2620:fe::9, 2620:0:ccc::2, 2620:0:ccd::2 }"
-        doh_reject_ipv6 = f'ip6 daddr {doh_ips_v6} tcp dport 443 counter name "doh_rejected" reject'
-        quic_doh_reject_ipv6 = f'ip6 daddr {doh_ips_v6} udp dport 443 counter name "doh_rejected" reject'
+        doh_reject_ipv6 = f'ip6 daddr {doh_ips_v6} tcp dport 443 {new_conn} counter name "doh_rejected" reject'
+        quic_doh_reject_ipv6 = f'ip6 daddr {doh_ips_v6} udp dport 443 counter name "cleartext_rejected" reject'
 
     return f"""
     table inet ttp {{
@@ -278,6 +285,13 @@ def _build_ruleset(
             # is unavailable, so this exemption is inert there.
             meta skuid {tor_uid} accept
 
+            # 1-. Tor's TransPort and DNSPort are unprivileged ports that any local user
+            # can bind while Tor is not holding them. Only Tor, accepted just above, may
+            # answer from them, so another listener never completes a handshake or
+            # sends a DNS reply. A packet with no socket (the kernel's reset when
+            # nothing listens) has no skuid and is not matched.
+            oifname "lo" meta l4proto {{ tcp, udp }} th sport {{ {transport_port}, {dns_port} }} meta skuid != {tor_uid} drop
+
             # Required VPN transport and underlay control precede family drops.
             {vpn_transport}
 
@@ -316,6 +330,10 @@ def _build_ruleset(
             {lan_rule}
             {lan6_rule}
 
+            # 3a. Tor binds its DNSPort for UDP only, so a TCP listener there is never
+            # Tor: the TCP DNS that nat redirects to it is refused instead.
+            oifname "lo" tcp dport {dns_port} reject with tcp reset
+
             # 4. Allow loopback traffic.
             {loopback_ipv4}
             {loopback_ipv6}
@@ -330,7 +348,7 @@ def _build_ruleset(
             fib daddr type local accept
 
             # 5. DoT (DNS-over-TLS) Leak Prevention: Block direct connections to port 853.
-            tcp dport 853 counter name "dot_rejected" reject
+            tcp dport 853 {new_conn} counter name "dot_rejected" reject
 
             # 6. DoH (DNS-over-HTTPS) & QUIC: defence in depth against a failed NAT redirect.
             #

@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Security (audit, medium): `ttp stop`, `ttp stop --restore-only` and the
+  emergency script reject loopback traffic to Tor's TransPort and DNSPort
+  before Tor stops. Both are unprivileged ports, and a local user who bound
+  one after Tor freed it received the traffic that the redirect still sent
+  there. `--restore-only` also applies the teardown lockdown first, as
+  `ttp stop` does, and removes the systemd-resolved drop-in when it finds one
+  even without a session record.
+- Security (audit, medium): in filter_out only Tor's UID may answer from its
+  TransPort and DNSPort, and TCP to the DNSPort, which Tor binds for UDP
+  only, is refused. Another listener on those ports gets no handshake and
+  sends no DNS reply.
+- Security (audit, medium): BYOD (`--external-daemon`) refuses to start
+  unless the TransPort and DNSPort sockets belong to the Tor UID.
+- Security (audit, medium): the DoH, DoT and un-redirected DNS alarm counters
+  count only new connections in their original direction. A connection opened
+  before `ttp start`, the host's reply to an inbound packet from port 853 or a
+  spoofed DoH address, or a UDP datagram to a DoH address (now counted as
+  cleartext) no longer latches the emergency killswitch.
+- Security (audit, medium): `ttp diagnose` replaces bridge lines and the
+  lock's bridge fields with `<redacted>`.
 - Security (audit, high): the release check that installs the package from
   TestPyPI takes its dependencies from the hash-locked `requirements/runtime.txt`
   and only TTP itself from TestPyPI, with `--no-deps`. Before, it resolved every

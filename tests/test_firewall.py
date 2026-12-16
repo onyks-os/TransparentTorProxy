@@ -122,11 +122,11 @@ def test_ruleset_logic_content(mock_ipv6, mock_run_nft, mock_run_string, mock_pw
     assert lan_bypass_rule in filter_block
 
     # DoT leak prevention must be present
-    assert 'tcp dport 853 counter name "dot_rejected" reject' in filter_block
+    assert 'tcp dport 853 ct state new ct direction original counter name "dot_rejected" reject' in filter_block
 
     # DoH leak prevention must be present (IPv4)
     assert (
-        'ip daddr { 1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220 } tcp dport 443 counter name "doh_rejected" reject'
+        'ip daddr { 1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220 } tcp dport 443 ct state new ct direction original counter name "doh_rejected" reject'
         in filter_block
     )
 
@@ -183,17 +183,17 @@ def test_ruleset_logic_content_ipv6(mock_ipv6, mock_run_nft, mock_run_string, mo
 
     # 5. Check DoH IPv6 block
     assert (
-        'ip6 daddr { 2606:4700:4700::1111, 2606:4700:4700::1001, 2001:4860:4860::8888, 2001:4860:4860::8844, 2620:fe::fe, 2620:fe::9, 2620:0:ccc::2, 2620:0:ccd::2 } tcp dport 443 counter name "doh_rejected" reject'
+        'ip6 daddr { 2606:4700:4700::1111, 2606:4700:4700::1001, 2001:4860:4860::8888, 2001:4860:4860::8844, 2620:fe::fe, 2620:fe::9, 2620:0:ccc::2, 2620:0:ccd::2 } tcp dport 443 ct state new ct direction original counter name "doh_rejected" reject'
         in ruleset
     )
 
 
 UNREDIRECTED_DNS_V4 = (
-    "meta l4proto { tcp, udp } ct direction original ct original proto-dst 53 ip daddr != 127.0.0.0/8 "
+    "meta l4proto { tcp, udp } ct state new ct direction original ct original proto-dst 53 ip daddr != 127.0.0.0/8 "
     'counter name "dns_unredirected_rejected" reject'
 )
 UNREDIRECTED_DNS_V6 = (
-    "meta l4proto { tcp, udp } ct direction original ct original proto-dst 53 ip6 daddr != ::1 "
+    "meta l4proto { tcp, udp } ct state new ct direction original ct original proto-dst 53 ip6 daddr != ::1 "
     'counter name "dns_unredirected_rejected" reject'
 )
 
@@ -641,7 +641,7 @@ class TestBuildRuleset:
         result = _build_ruleset(**_base_kwargs(ipv6_avail=False))
         assert "1.1.1.1" in result
         assert "8.8.8.8" in result
-        assert 'tcp dport 443 counter name "doh_rejected" reject' in result
+        assert 'tcp dport 443 ct state new ct direction original counter name "doh_rejected" reject' in result
 
     def test_doh_reject_ipv6_present_when_ipv6_enabled(self):
         result = _build_ruleset(**_base_kwargs(ipv6_avail=True))
@@ -653,7 +653,7 @@ class TestBuildRuleset:
 
     def test_dot_reject_always_present(self):
         result = _build_ruleset(**_base_kwargs())
-        assert 'tcp dport 853 counter name "dot_rejected" reject' in result
+        assert 'tcp dport 853 ct state new ct direction original counter name "dot_rejected" reject' in result
 
     def test_catchall_reject_present(self):
         result = _build_ruleset(**_base_kwargs())
@@ -1176,3 +1176,26 @@ def test_no_table_has_no_fingerprint(outcome) -> None:
     kwargs = {"side_effect": outcome} if isinstance(outcome, Exception) else {"return_value": outcome}
     with patch("ttp.firewall.runner.subprocess.run", **kwargs):
         assert table_fingerprint() is None
+
+
+def test_alarm_counters_count_only_new_outbound_connections():
+    """A flow from before `ttp start`, or a reply to an inbound packet, is no alarm."""
+    result = _build_ruleset(**_base_kwargs(tor_uid=110, ipv6_avail=True))
+    for line in result.splitlines():
+        if "counter name" in line and any(n in line for n in ("dot_rejected", "doh_rejected", "dns_unredirected")):
+            assert "ct state new ct direction original" in line, line
+    # UDP is never redirected: a QUIC datagram to a DoH address is plain cleartext.
+    assert 'udp dport 443 counter name "cleartext_rejected" reject' in result
+
+
+def test_only_tor_answers_from_its_ports_and_tcp_dns_port_is_refused():
+    """Tor's ports are unprivileged: another listener there gets nothing through."""
+    result = _build_ruleset(**_base_kwargs(tor_uid=110, ipv6_avail=True))
+    filter_out = result[result.index("chain filter_out") :]
+    guard = 'oifname "lo" meta l4proto { tcp, udp } th sport { 9041, 9054 } meta skuid != 110 drop'
+    tcp_dns = 'oifname "lo" tcp dport 9054 reject with tcp reset'
+    assert guard in filter_out
+    assert tcp_dns in filter_out
+    loopback = filter_out.index("ip daddr 127.0.0.0/8 accept")
+    assert filter_out.index(guard) < loopback
+    assert filter_out.index(tcp_dns) < loopback

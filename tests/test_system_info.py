@@ -219,3 +219,23 @@ def test_is_fedora_family_is_false_when_os_release_is_unreadable(tmp_path) -> No
         patch.object(type(release), "read_text", side_effect=OSError("permission denied")),
     ):
         assert system_info.is_fedora_family() is False
+
+
+@patch("ttp.system_info.subprocess.run")
+@patch("ttp.system_info.tor_control.get_controller", return_value=None)
+@patch(
+    "ttp.system_info.state.read_lock",
+    return_value={"bridges": ["obfs4 192.0.2.1:443 AAAA cert=secret"], "bridge_file": "/home/u/bridges.txt"},
+)
+@patch("ttp.tor_detect.detect_tor", return_value={"is_installed": True, "is_running": True, "is_configured": True})
+def test_collect_diagnostics_redacts_bridges(mock_detect, mock_read, mock_ctrl, mock_run):
+    """The report is posted in bug reports: no bridge line, address or file reaches it."""
+    mock_run.return_value = MagicMock(stdout="UseBridges 1\nBridge obfs4 192.0.2.1:443 AAAA cert=secret", returncode=0)
+
+    result = collect_diagnostics()
+
+    assert "Bridge <redacted>" in result["torrc"]
+    for key in ("torrc", "ttp_state"):
+        assert "192.0.2.1" not in result[key]
+        assert "cert=secret" not in result[key]
+    assert "bridges.txt" not in result["ttp_state"]

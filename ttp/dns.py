@@ -241,11 +241,14 @@ def restore_dns(backup: object) -> bool:
     else:
         logger.debug("DNS target %s is not mounted, skipping unmount", mount_target)
 
-    # 2. Handle systemd-resolved teardown second (so it reads the restored base resolv.conf)
-    if backup.get("systemd_resolved"):
-        try:
-            from ttp import dns_resolved
+    # 2. Handle systemd-resolved teardown second (so it reads the restored base resolv.conf).
+    # The drop-in on disk counts as much as the record: without a session record
+    # (`stop --restore-only`) it would otherwise keep all host DNS pointed at a
+    # DNSPort that nothing owns once the table is gone.
+    from ttp import dns_resolved
 
+    if backup.get("systemd_resolved") or dns_resolved.RESOLVED_CONF_FILE.exists():
+        try:
             dns_resolved.restore_resolved()
         except Exception as e:
             logger.warning("Failed to restore systemd-resolved: %s", e)

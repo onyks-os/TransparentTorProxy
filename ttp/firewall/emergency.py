@@ -78,6 +78,34 @@ def apply_teardown_lockdown(tor_uid: int | None = None) -> None:
         _log_teardown_failure("Teardown lockdown", e)
 
 
+def block_tor_ports(transport_port: int, dns_port: int) -> None:
+    """Reject loopback traffic to Tor's TransPort and DNSPort before Tor stops.
+
+    Both ports are unprivileged: once Tor has stopped, any local user can bind
+    them and receive what the redirect still sends there. Inserted at the top
+    of filter_out, so it holds until the table is destroyed, and also when the
+    teardown keeps the table.
+    """
+    ports = []
+    for value in (transport_port, dns_port):
+        port = int(value)
+        if not 0 < port < 65536:
+            raise ValueError(f"port out of range: {value!r}")
+        ports.append(str(port))
+    dports = ["{", ", ".join(ports), "}"]
+    try:
+        for proto, verdict in (("udp", ["reject"]), ("tcp", ["reject", "with", "tcp", "reset"])):
+            _run_nft(
+                [
+                    *("insert", "rule", "inet", "ttp", "filter_out"),
+                    *("oifname", "lo", "meta", "l4proto", proto, "th", "dport", *dports, *verdict),
+                ]
+            )
+        logger.warning("Tor's ports are blocked: redirected traffic is rejected.")
+    except Exception as e:
+        _log_teardown_failure("Tor port block", e)
+
+
 def apply_active_socket_slaughter() -> None:
     """Inject temporary reject rules at the top of the filter_out chain.
 

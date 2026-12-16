@@ -80,8 +80,17 @@ def is_port_listening_udp(port: int) -> bool:
 
 def get_uid_from_port(target_port: int) -> int | None:
     """Find the socket owner UID for target_port TCP_LISTEN from /proc/net/tcp."""
+    return _owner_of(target_port, ("/proc/net/tcp", "/proc/net/tcp6"), "0A")
+
+
+def get_uid_from_udp_port(target_port: int) -> int | None:
+    """Find the owner UID of the UDP socket bound to target_port from /proc/net/udp."""
+    return _owner_of(target_port, ("/proc/net/udp", "/proc/net/udp6"), "07")
+
+
+def _owner_of(target_port: int, proc_files: tuple[str, ...], socket_state: str) -> int | None:
     hex_port = f"{target_port:04X}"
-    for proc_file in ("/proc/net/tcp", "/proc/net/tcp6"):
+    for proc_file in proc_files:
         try:
             with open(proc_file) as f:
                 next(f)
@@ -89,7 +98,7 @@ def get_uid_from_port(target_port: int) -> int | None:
                     parts = line.split()
                     if len(parts) >= 8:
                         local_address = parts[1]
-                        if local_address.endswith(f":{hex_port}") and parts[3] == "0A":
+                        if local_address.endswith(f":{hex_port}") and parts[3] == socket_state:
                             return int(parts[7])
         except (FileNotFoundError, PermissionError):
             continue

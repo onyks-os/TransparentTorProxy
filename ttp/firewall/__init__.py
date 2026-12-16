@@ -21,6 +21,9 @@ from ttp.firewall.emergency import (
 from ttp.firewall.emergency import (
     apply_teardown_lockdown as apply_teardown_lockdown,
 )
+from ttp.firewall.emergency import (
+    block_tor_ports as block_tor_ports,
+)
 from ttp.firewall.redirected import (
     close_redirected_sockets as close_redirected_sockets,
 )
@@ -61,6 +64,7 @@ __all__ = [
     "apply_emergency_killswitch",
     "apply_rules",
     "apply_teardown_lockdown",
+    "block_tor_ports",
     "close_redirected_sockets",
     "destroy_rules",
     "pwd",
