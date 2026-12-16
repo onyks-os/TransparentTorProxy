@@ -14,6 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Security (audit, high): the release check that installs the package from
+  TestPyPI takes its dependencies from the hash-locked `requirements/runtime.txt`
+  and only TTP itself from TestPyPI, with `--no-deps`. Before, it resolved every
+  dependency across TestPyPI and PyPI at once, so a look-alike package
+  registered on TestPyPI ran in the release run.
+- Security (audit, high): TTP takes the Tor account from a running `tor`
+  process only when its owner is one of the distributions' Tor accounts
+  (`debian-tor`, `toranon`, `tor`, `_tor`), and managed Tor refuses any other
+  account. Any account can run the Tor binary, and its owner received the
+  root-made changes of Tor's directories. Those directories are now opened with
+  `O_NOFOLLOW` and changed through the descriptor, so a symlink that the Tor
+  account puts in their place is not followed.
+
 - The release workflow refuses a `v*` tag whose commit is not on `main`.
   Pushing a tag publishes to PyPI with no other gate, so a tag on a commit
   that skipped review and CI no longer builds, signs or publishes anything.
