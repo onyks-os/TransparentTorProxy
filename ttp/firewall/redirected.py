@@ -226,7 +226,9 @@ def transport_flows(sockets: list[Socket], ports: Collection[int], tor_uid: int 
     orphan, and its peer address names the application's socket. With
     *tor_uid*, only sockets that Tor's account owns count as Tor's: the port
     is unprivileged, and another account's socket there must not choose which
-    sockets root destroys.
+    sockets root destroys. The kernel reports UID 0 for an orphaned socket (one
+    that no process holds any more), and every Tor socket is an orphan once Tor
+    has exited, so UID 0 counts as Tor's too: root's own sockets are trusted.
     """
 
     tor = [
@@ -235,7 +237,7 @@ def transport_flows(sockets: list[Socket], ports: Collection[int], tor_uid: int 
         if _live(item)
         and item.local_port in ports
         and ipaddress.ip_address(item.local).is_loopback
-        and (tor_uid is None or item.uid == tor_uid)
+        and (tor_uid is None or item.uid in (tor_uid, 0))
     ]
     peers = {(item.family, item.remote, item.remote_port) for item in tor}
     flows = [Flow(item.family, item.local, item.local_port, item.remote, item.remote_port) for item in tor]
