@@ -88,7 +88,7 @@ Allow root processes to bypass Tor routing (not recommended, increases leak risk
 Do not bypass Tor routing for local subnets (RFC 1918 & Link-Local).
 .TP
 \fB\-\-watchdog\fR, \fB\-w\fR, \fB\-\-no\-watchdog\fR
-Start the background watchdog daemon to monitor session integrity.
+The watchdog is on by default and required. --no-watchdog is for debugging only: no continuous fault detection. --watchdog is deprecated (removed in 0.8.0).
 .TP
 \fB\-\-bypass\-user\fR \fIBYPASS_USER\fR
 System user(s) to bypass Tor routing.
@@ -145,7 +145,7 @@ Allow root processes to bypass Tor routing (not recommended, increases leak risk
 Do not bypass Tor routing for local subnets (RFC 1918 & Link-Local).
 .TP
 \fB\-\-watchdog\fR, \fB\-w\fR, \fB\-\-no\-watchdog\fR
-Start the background watchdog daemon to monitor session integrity.
+The watchdog is on by default and required. --no-watchdog is for debugging only: no continuous fault detection. --watchdog is deprecated (removed in 0.8.0).
 .TP
 \fB\-\-bypass\-user\fR \fIBYPASS_USER\fR
 System user(s) to bypass Tor routing.

@@ -67,6 +67,35 @@ __all__ = [
 ]
 
 
+def _select_watchdog(flag: bool | None, enabled: bool, external_daemon: bool) -> bool:
+    """The watchdog is part of the core: on unless it cannot run or is turned off for debugging.
+
+    *flag* is --watchdog/--no-watchdog (None when absent); *enabled* is the
+    resolved setting, which the flag already overrides. With --external-daemon
+    there is no managed ttp-tor service to supervise, so the watchdog cannot
+    run: that is reported, not silently skipped. An explicit --watchdog with
+    --external-daemon is still refused later as a configuration conflict.
+    """
+    if flag is True:
+        console.print(
+            f"{_PREFIX} [yellow]--watchdog is deprecated: the watchdog is on by default. "
+            "The option will be removed in 0.8.0.[/]"
+        )
+    if external_daemon and flag is None:
+        if enabled:
+            console.print(
+                f"{_PREFIX} [bold yellow]Watchdog unavailable with --external-daemon: it supervises the "
+                "managed ttp-tor service. This session has no continuous fault detection.[/]"
+            )
+        return False
+    if not enabled:
+        console.print(
+            f"{_PREFIX} [bold red]WARNING: watchdog turned off (debugging only). Nothing will notice a ruleset, "
+            "DNS overlay or Tor service that changes during this session. Do not use this for real traffic.[/]"
+        )
+    return enabled
+
+
 def _undo_rules_and_tor(external_daemon: bool, transport_port: int, dns_port: int) -> None:
     """Roll back a failed start: Tor's ports are blocked before Tor frees them.
 
@@ -123,7 +152,10 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
         None,
         "--watchdog/--no-watchdog",
         "-w",
-        help="Start the background watchdog daemon to monitor session integrity.",
+        help=(
+            "The watchdog is on by default and required. --no-watchdog is for debugging only: "
+            "no continuous fault detection. --watchdog is deprecated (removed in 0.8.0)."
+        ),
     ),
     bypass_user: Optional[list[str]] = typer.Option(
         None,
@@ -193,7 +225,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     except SettingsError as exc:
         _print_error("Invalid Configuration", str(exc))
         raise typer.Exit(code=1)
-    watchdog = selected.settings.watchdog.enabled
+    watchdog = _select_watchdog(watchdog, selected.settings.watchdog.enabled, external_daemon)
     vpn_policy = None
     if require_vpn is not None:
         from ttp.vpn import GUIDE, VPNError, inspect_profile
@@ -234,7 +266,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     if external_daemon and watchdog:
         _print_error(
             "Configuration Conflict",
-            "Watchdog daemon cannot be used in external-daemon mode as it relies on systemd.",
+            "The watchdog supervises the managed ttp-tor service: it cannot run with --external-daemon.",
         )
         raise typer.Exit(code=1)
 
@@ -530,7 +562,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
 
     console.print(f"{_PREFIX} [bold green]Session active; selected startup requirements satisfied.[/]")
     if not watchdog:
-        console.print(f"{_PREFIX} Watchdog not selected: no continuous fault detection or asynchronous fault alerts.")
+        console.print(f"{_PREFIX} [bold yellow]Watchdog off: no continuous fault detection or fault alerts.[/]")
     console.print(f"{_PREFIX} Use 'ttp stop' to terminate. 'ttp refresh' to change IP.")
     if ux.should_show_star_message():
         console.print("\n[dim]Thanks for using TTP! Starring the repo on GitHub helps the project grow.[/]")

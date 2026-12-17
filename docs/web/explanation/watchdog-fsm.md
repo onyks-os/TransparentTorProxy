@@ -2,9 +2,11 @@
 
 The watchdog is an optional background service that checks, while a session is
 running, that the session is still the one `ttp start` built, and contains it
-when it is not. Select it with `sudo ttp start --watchdog` or `watchdog.enabled =
-true` in `/etc/ttp/ttp.conf`; a [required-VPN session](../how-to/vpn.md) always
-uses it. Without it, nothing watches a running session.
+when it is not. It is part of TTP's core and starts with every session that uses
+the managed Tor service; a [required-VPN session](../how-to/vpn.md) cannot turn it
+off. `--no-watchdog` (or `watchdog.enabled = false` in `/etc/ttp/ttp.conf`) is for
+debugging only: `ttp start` warns that nothing then watches the running session.
+With `--external-daemon` it cannot run, and `ttp start` says so.
 
 Since 0.5.0 a requested watchdog is a requirement, not a best effort: it must
 show that it is evaluating, and a watchdog that stops, hangs or cannot evaluate

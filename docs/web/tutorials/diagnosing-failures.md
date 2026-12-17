@@ -160,7 +160,7 @@ Use the exact command and options that previously failed; record them locally,
 including whether this is managed or `--external-daemon` mode. For example:
 
 ```bash
-sudo ttp start --watchdog
+sudo ttp start
 start_rc=$?
 printf 'ttp start exit code: %s\n' "$start_rc"
 ```
