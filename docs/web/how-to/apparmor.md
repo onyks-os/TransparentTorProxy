@@ -124,7 +124,7 @@ limitation, not evidence of an AppArmor-free host.
   TTP does not claim or verify an AppArmor policy for it. Older running sessions
   without a recorded requirement are not retroactively declared confined.
 - Without the watchdog, `status` and monitor only observe; `check` acts when
-  explicitly invoked. Use `--watchdog` for continuous bounded supervision.
+  explicitly invoked. The watchdog, on by default, provides continuous bounded supervision.
   The required-VPN mode already mandates it.
 - A process label proves the profile name and enforcement mode at observation
   time. It does not attest the full policy contents, prevent every compromise,

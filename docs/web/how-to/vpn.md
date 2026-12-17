@@ -97,7 +97,7 @@ Then select that connection explicitly (replace the sample UUID):
 
 ```bash
 sudo ttp start --require-vpn 12345678-1234-4234-8234-123456789012 \
-  --watchdog --no-lan-bypass --no-ipv6
+  --no-lan-bypass --no-ipv6
 ```
 
 Omit `--no-ipv6` only when the selected VPN covers IPv6 as well. Add

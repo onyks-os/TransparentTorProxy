@@ -38,7 +38,7 @@ def config_file(tmp_path, monkeypatch):
 def test_absent_file_keeps_optional_features_off_and_approved_budgets(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "CONFIG_PATH", tmp_path / "absent")
     result = settings.load_settings()
-    assert not result.settings.watchdog.enabled
+    assert result.settings.watchdog.enabled, "the watchdog is core, on by default (#318)"
     assert not result.settings.notifications.enabled
     assert result.settings.watchdog.readiness_timeout == 30
     assert result.settings.watchdog.check_interval == 15

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The watchdog is part of TTP's core and is now on by default (#318):
+  `watchdog.enabled` defaults to `true`, and every session with the managed
+  Tor service starts it. `--no-watchdog` (or `enabled = false` in
+  `/etc/ttp/ttp.conf`) is for debugging only: `ttp start` prints a warning that
+  nothing supervises the session. `--watchdog` still works but is deprecated,
+  and is removed in 0.8.0. With `--external-daemon` there is no managed
+  service to supervise, so `ttp start` reports that the watchdog cannot run;
+  asking for it explicitly is still refused.
+
 - Security (audit, primitives): the runtime torrc is written as a new file,
   created exclusively and without following links, so a link planted in the
   Tor account's directory no longer receives root's write. `ttp diagnose`
