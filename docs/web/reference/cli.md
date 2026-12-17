@@ -75,7 +75,7 @@ Usage: ttp start [OPTIONS]
 | `--bridge` | | List[String] | `None` | One Tor bridge line; can be repeated. |
 | `--external-daemon` | | Flag | `False` | BYOD mode: use a Tor managed by the host instead of TTP's own instance. |
 | `--tor-uid` | | String | `None` | Numeric UID or user name of the host's Tor process in BYOD mode. |
-| `--no-ipv6` | | Flag | `False` | Drop all outgoing IPv6 instead of routing it through Tor. |
+| `--ipv6` / `--no-ipv6` | | Flag | blocked | IPv6 is blocked by default: all outgoing IPv6 is dropped. `--ipv6` routes it through Tor instead. `--no-ipv6` is deprecated (removed in 0.8.0). |
 | `--notifications` / `--no-notifications` | | Flag | `notifications.enabled` (off) | Send session events to the initiating user's desktop. Independent of the watchdog. |
 | `--notification-user` | | String | `notifications.user` | Desktop recipient. Required when root runs `ttp` directly rather than through `sudo`, unless `notifications.user` is set; needs notifications enabled. |
 | `--require-vpn` | | UUID | `None` | Require an active, full-tunnel NetworkManager WireGuard profile before Tor. Needs `--watchdog` and `--no-lan-bypass`, managed Tor, and no root, user or group bypass. See [VPN before Tor](../how-to/vpn.md). |

@@ -67,6 +67,16 @@ __all__ = [
 ]
 
 
+def _select_ipv6(flag: bool | None) -> bool:
+    """Return whether IPv6 is blocked: the default unless --ipv6 opts in (#319)."""
+    if flag is False:
+        console.print(
+            f"{_PREFIX} [yellow]--no-ipv6 is deprecated: IPv6 is blocked by default. "
+            "The option will be removed in 0.8.0.[/]"
+        )
+    return flag is not True
+
+
 def _undo_rules_and_tor(external_daemon: bool, transport_port: int, dns_port: int) -> None:
     """Roll back a failed start: Tor's ports are blocked before Tor frees them.
 
@@ -160,10 +170,13 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
         "--tor-uid",
         help="Specify the numeric UID or username of the Tor process manually in BYOD mode.",
     ),
-    no_ipv6: bool = typer.Option(
-        False,
-        "--no-ipv6",
-        help="Force disable all IPv6 traffic (drops outgoing IPv6 to prevent leaks).",
+    ipv6: Optional[bool] = typer.Option(
+        None,
+        "--ipv6/--no-ipv6",
+        help=(
+            "IPv6 is blocked by default (outgoing IPv6 is dropped). --ipv6 routes it through Tor instead. "
+            "--no-ipv6 is deprecated (removed in 0.8.0)."
+        ),
     ),
     notifications: Optional[bool] = typer.Option(
         None,
@@ -187,6 +200,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     """
     _require_root()
     require_systemd()
+    no_ipv6 = _select_ipv6(ipv6)
 
     try:
         selected = load_settings().select(watchdog=watchdog, notifications=notifications)
@@ -251,17 +265,13 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     from ttp import tor_detect
 
     ipv6_supported = tor_detect.is_ipv6_supported()
-    if no_ipv6:
-        if not ipv6_supported:
-            console.print(
-                f"{_PREFIX} [bold yellow]Warning: IPv6 is not supported by the system. "
-                "The --no-ipv6 flag is superfluous.[/bold yellow]"
-            )
-        else:
-            console.print(
-                f"{_PREFIX} IPv6 traffic will be dropped to prevent leaks (disabled via --no-ipv6), "
-                "even though the system supports IPv6."
-            )
+    if not no_ipv6 and not ipv6_supported:
+        console.print(
+            f"{_PREFIX} [bold yellow]Warning: IPv6 is not supported by the system. "
+            "The --ipv6 flag has no effect.[/bold yellow]"
+        )
+    elif no_ipv6 and ipv6_supported:
+        console.print(f"{_PREFIX} IPv6 is blocked (the default); use --ipv6 to route it through Tor.")
 
     check_session_state()
 

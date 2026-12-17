@@ -89,7 +89,7 @@ table inet ttp {
     chain filter_out {                     # filter: the kill-switch
         type filter hook output priority filter; policy accept;
         meta skuid <tor> accept
-        # --no-ipv6 / no IPv6 loopback: drop all IPv6 here, before any exemption
+        # IPv6 not selected (no --ipv6) / no IPv6 loopback: drop all IPv6 here, before any exemption
         # bypass users, groups and the ttp bypass cgroup accept here
         meta skuid <resolved> ip daddr != 127.0.0.1 drop
         # DNS whose original destination was port 53 but that is not headed

@@ -243,12 +243,12 @@ Select the underlay and tunnel families with `--topology`:
 
 | Topology | Underlay | WireGuard endpoint | Tunnel and TTP flag |
 | --- | --- | --- | --- |
-| `v4-v4` (default) | IPv4, DHCPv4 | IPv4 | IPv4, `--no-ipv6` |
-| `v4-dual` | IPv4, DHCPv4 | IPv4 | IPv4 and IPv6 |
-| `v6-v4` | IPv6, RA and stateful DHCPv6 | IPv6 | IPv4, `--no-ipv6` |
-| `v6-dual` | IPv6, RA and stateful DHCPv6 | IPv6 | IPv4 and IPv6 |
-| `dual-v4` | Both | IPv4 | IPv4, `--no-ipv6` |
-| `dual-dual` | Both | IPv6 | IPv4 and IPv6 |
+| `v4-v4` (default) | IPv4, DHCPv4 | IPv4 | IPv4, IPv6 blocked |
+| `v4-dual` | IPv4, DHCPv4 | IPv4 | IPv4 and IPv6, `--ipv6` |
+| `v6-v4` | IPv6, RA and stateful DHCPv6 | IPv6 | IPv4, IPv6 blocked |
+| `v6-dual` | IPv6, RA and stateful DHCPv6 | IPv6 | IPv4 and IPv6, `--ipv6` |
+| `dual-v4` | Both | IPv4 | IPv4, IPv6 blocked |
+| `dual-dual` | Both | IPv6 | IPv4 and IPv6, `--ipv6` |
 
 For an IPv6 underlay the observer additionally accepts exactly the VPN guard's
 IPv6 control exceptions: DHCPv6 546 → 547 and router/neighbor solicitation or
@@ -271,7 +271,7 @@ table has no NAT chain), the redirect still holds and Tor cannot forward. The
 harness opens redirected connections there and leaves them as orphaned sockets
 (timed-out HTTP clients and clients closing with unread data). It targets the
 families TTP redirects: IPv4, and IPv6 only with a dual-stack tunnel, since
-`--no-ipv6` drops IPv6 instead. Before explicit stop at least one orphan must
+IPv6 is otherwise blocked. Before explicit stop at least one orphan must
 still exist. After `ttp stop` it observes for 60 seconds: any packet to a canary
 or to a loopback destination on the physical link fails the run, because it
 belongs to a connection redirected during the session. Without the teardown's
