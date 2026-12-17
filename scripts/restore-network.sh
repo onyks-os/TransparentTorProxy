@@ -7,9 +7,9 @@
 # For when `sudo ttp stop --restore-only` cannot run (the Python environment is
 # broken, the package was removed, ...). It undoes what a session changes, with
 # plain shell tools and nothing from TTP itself:
-#   1. Stops the notifier, the watchdog, then TTP's own Tor (ttp-notify,
-#      ttp-watchdog, ttp-tor), and removes the unit files TTP wrote for them
-#      under /run/systemd/system.
+#   1. Stops the notifier and the watchdog before touching the table, then
+#      TTP's own Tor (ttp-notify, ttp-watchdog, ttp-tor), and removes the
+#      unit files TTP wrote for them under /run/systemd/system.
 #   1b. Closes the connections the session redirected to Tor, with `ss -K`,
 #      while the rules still hold them: once the table is gone, a socket left
 #      open would retransmit to its real destination outside Tor. If one cannot
@@ -55,6 +55,21 @@ export PATH="$TRUSTED_PATH"
 # much of the host as possible comes back; `failed` counts the failures.
 echo "[TTP-Emergency] Starting network recovery..."
 failed=0
+
+# 0a. The supervisors stop first, as in `ttp stop`: a running watchdog would
+# read the reject rules below as tampering and engage its killswitch, which
+# takes Tor's ends of the redirected connections before 1b can find them.
+if command -v systemctl >/dev/null 2>&1; then
+    for unit in ttp-notify ttp-watchdog; do
+        if systemctl is-active --quiet "$unit"; then
+            if systemctl stop "$unit"; then
+                echo "[TTP-Emergency] $unit stopped."
+            else
+                echo "[TTP-Emergency] Could not stop $unit."; failed=1
+            fi
+        fi
+    done
+fi
 
 # 0. Tor's ports are unprivileged: once it stops, any local user can bind them
 # and receive what the redirect still sends there. Reject every packet the
