@@ -51,7 +51,7 @@ TTP is a Linux system utility that transparently routes all TCP and DNS traffic 
 
     ---
 
-    Ensures zero IPv6 leaks through explicit dual-stack redirection rules or a hard outbound drop policy (`--no-ipv6`).
+    Ensures zero IPv6 leaks through explicit dual-stack redirection rules or a hard outbound drop policy (the default; `--ipv6` opts in to redirection).
 
 </div>
 

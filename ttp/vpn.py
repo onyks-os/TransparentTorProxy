@@ -160,7 +160,7 @@ def inspect_profile(profile_uuid: str, *, no_ipv6: bool, tor_uid: int = 0) -> VP
         address, port = endpoint(peer["endpoint"])
         allowed = {str(ipaddress.ip_network(item)) for item in peer["allowed-ips"]}
         if "0.0.0.0/0" not in allowed or (not no_ipv6 and "::/0" not in allowed):
-            raise VPNError("VPN must cover IPv4 and IPv6, or select --no-ipv6 explicitly")
+            raise VPNError("VPN must cover IPv4, and IPv6 too when --ipv6 is selected")
         active = []
         for candidate in _property(ROOT, NM, "ActiveConnections"):
             if _property(candidate, NM + ".Connection.Active", "Uuid") == profile_uuid:

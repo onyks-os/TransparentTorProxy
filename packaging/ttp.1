@@ -111,8 +111,8 @@ Run TTP in BYOD mode, delegating Tor lifecycle management to the host.
 \fB\-\-tor\-uid\fR \fITOR_UID\fR
 Specify the numeric UID or username of the Tor process manually in BYOD mode.
 .TP
-\fB\-\-no\-ipv6\fR
-Force disable all IPv6 traffic (drops outgoing IPv6 to prevent leaks).
+\fB\-\-ipv6\fR, \fB\-\-no\-ipv6\fR
+IPv6 is blocked by default (outgoing IPv6 is dropped). --ipv6 routes it through Tor instead. --no-ipv6 is deprecated (removed in 0.8.0).
 .TP
 \fB\-\-notifications\fR, \fB\-\-no\-notifications\fR
 Enable optional desktop notifications for the initiating user.
@@ -168,8 +168,8 @@ Run TTP in BYOD mode, delegating Tor lifecycle management to the host.
 \fB\-\-tor\-uid\fR \fITOR_UID\fR
 Specify the numeric UID or username of the Tor process manually in BYOD mode.
 .TP
-\fB\-\-no\-ipv6\fR
-Force disable all IPv6 traffic (drops outgoing IPv6 to prevent leaks).
+\fB\-\-ipv6\fR, \fB\-\-no\-ipv6\fR
+IPv6 is blocked by default (outgoing IPv6 is dropped). --ipv6 routes it through Tor instead. --no-ipv6 is deprecated (removed in 0.8.0).
 .TP
 \fB\-\-notifications\fR, \fB\-\-no\-notifications\fR
 Enable optional desktop notifications for the initiating user.

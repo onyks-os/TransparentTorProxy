@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- IPv6 is now blocked by default (#319): `ttp start` drops all outgoing IPv6,
+  as `--no-ipv6` did before. `--ipv6` opts in to routing IPv6 through Tor
+  (when the host has IPv6 loopback), and a `--require-vpn` session with
+  `--ipv6` needs a tunnel that covers IPv6. `--no-ipv6` still works but is
+  deprecated, and is removed in 0.8.0.
 - The watchdog is part of TTP's core and is now on by default (#318):
   `watchdog.enabled` defaults to `true`, and every session with the managed
   Tor service starts it. `--no-watchdog` (or `enabled = false` in

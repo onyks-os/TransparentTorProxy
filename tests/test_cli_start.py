@@ -1130,14 +1130,11 @@ def test_start_no_ipv6_unsupported(
     mock_nft_str,
     mock_base_start,
 ):
-    """Verify superfluous warning is printed when IPv6 is unsupported and --no-ipv6 is passed."""
-    result = runner.invoke(app, ["start", "--no-ipv6"])
+    """IPv6 is blocked by default (#319); --ipv6 on a host without IPv6 has no effect."""
+    result = runner.invoke(app, ["start", "--ipv6"])
     assert result.exit_code == 0, result.output
-    assert "superfluous" in result.output
-
-    ruleset = mock_nft_str.call_args[0][0]
-    assert "meta nfproto ipv6 drop" in ruleset
-    assert mock_write.call_args.kwargs["no_ipv6"] is True
+    assert "--ipv6 flag has no" in result.output
+    assert mock_write.call_args.kwargs["no_ipv6"] is False
 
 
 @patch("ttp.firewall.runner._run_nft_string")
@@ -1153,14 +1150,39 @@ def test_start_no_ipv6_supported(
     mock_nft_str,
     mock_base_start,
 ):
-    """Verify info message is printed when IPv6 is supported and --no-ipv6 is passed."""
-    result = runner.invoke(app, ["start", "--no-ipv6"])
+    """IPv6 is blocked by default (#319), with a pointer to --ipv6."""
+    result = runner.invoke(app, ["start"])
     assert result.exit_code == 0, result.output
-    assert "IPv6 traffic will be dropped" in result.output
+    assert "IPv6 is blocked (the default)" in result.output
+    assert "deprecated" not in result.output
 
     ruleset = mock_nft_str.call_args[0][0]
     assert "meta nfproto ipv6 drop" in ruleset
     assert mock_write.call_args.kwargs["no_ipv6"] is True
+
+
+@patch("ttp.firewall.runner._run_nft_string")
+@patch("ttp.firewall.runner._run_nft")
+@patch("ttp.firewall.runner.pwd.getpwnam", return_value=MagicMock(pw_uid=110))
+@patch("ttp.state.write_lock")
+@patch("ttp.tor_detect.is_ipv6_supported", return_value=True)
+@pytest.mark.parametrize("flag", ["--ipv6", "--no-ipv6"])
+def test_start_ipv6_opt_in_and_deprecated_no_ipv6(
+    mock_ipv6,
+    mock_write,
+    mock_pwd,
+    mock_run_nft,
+    mock_nft_str,
+    mock_base_start,
+    flag,
+):
+    """--ipv6 opts in to IPv6 through Tor; --no-ipv6 still blocks, with a deprecation notice."""
+    result = runner.invoke(app, ["start", flag])
+    assert result.exit_code == 0, result.output
+    blocked = flag == "--no-ipv6"
+    assert ("--no-ipv6 is deprecated" in result.output) is blocked
+    assert ("meta nfproto ipv6 drop" in mock_nft_str.call_args[0][0]) is blocked
+    assert mock_write.call_args.kwargs["no_ipv6"] is blocked
 
 
 # ---------------------------------------------------------------------------
