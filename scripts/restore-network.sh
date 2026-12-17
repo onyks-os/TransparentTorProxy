@@ -104,6 +104,9 @@ if command -v systemctl >/dev/null 2>&1; then
     if [ "$unit_files" -eq 1 ]; then
         systemctl daemon-reload || { echo "[TTP-Emergency] Could not reload systemd."; failed=1; }
     fi
+    # A watchdog stopped while its session was still live exits as failed, and
+    # systemd keeps listing a failed unit even without its file.
+    for unit in ttp-notify ttp-watchdog ttp-tor; do systemctl reset-failed "$unit" >/dev/null 2>&1; done
 fi
 
 # 1b. Redirected connections, found as ttp.firewall.redirected finds them:
