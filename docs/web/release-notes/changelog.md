@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   service to supervise, so `ttp start` reports that the watchdog cannot run;
   asking for it explicitly is still refused.
 
+- The reviewed locks keep typer below 0.29 (`requirements/caps.in`, #328).
+  typer 0.29.0 made Pydantic, with its compiled `pydantic-core`, a required
+  dependency, and every `ttp` command runs as root: the runtime lock no
+  longer contains Pydantic. `pyproject.toml` is unchanged, so distribution
+  packages are unaffected. typer fixes only its latest release; the cap
+  is lifted if an advisory affects typer <0.29 (see `DEPENDENCIES.md`).
+
 - Security (audit, primitives): the runtime torrc is written as a new file,
   created exclusively and without following links, so a link planted in the
   Tor account's directory no longer receives root's write. `ttp diagnose`

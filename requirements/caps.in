@@ -1,0 +1,9 @@
+# Upper bounds for our reviewed locks only, never in pyproject.toml: distributions
+# build against their own packages, and an upper bound there can make the .rpm
+# uninstallable (as rich>=15 once did). Each cap names its issue and exit condition.
+#
+# typer 0.29.0 made Pydantic (and its compiled pydantic-core) a required
+# dependency to validate CLI parameters (#328). typer supports only its latest
+# release, so 0.28 gets no fixes: lift this cap if an advisory affects typer <0.29,
+# if a supported Python needs 0.29+, or if we need a fix that only 0.29+ has.
+typer<0.29
