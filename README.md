@@ -57,7 +57,7 @@ No per-application setup needed - just `sudo ttp start` and **every connection**
 > **New in 0.5.0:** required watchdog readiness, typed session evidence and
 > optional desktop notifications. Read the
 > [operator guide](docs/web/how-to/session-observations.md) for independent
-> `--watchdog` / `--notifications` selection, configurable deadlines, exit codes
+> `--no-watchdog` / `--notifications` selection, configurable deadlines, exit codes
 > and explicit emergency termination.
 >
 > **VPN before Tor (new in 0.5.0):** see the [VPN guide](docs/web/how-to/vpn.md)
@@ -95,7 +95,7 @@ the session kept in `tmpfs`.
 
 ## Features
 
-* **Continuous integrity protection** (`--watchdog`) - a watchdog
+* **Continuous integrity protection** (on by default) - a watchdog
   compares the live `inet ttp` table, rule for rule,
   with the one the session applied, and watches Tor and the DNS overlay. It is
   woken by nftables and inotify events rather than polling, so a flushed or
@@ -299,7 +299,7 @@ flowchart LR
 1. **Atomic Firewall Redirection**: Generates and loads an isolated `inet ttp` nftables ruleset atomically: TCP is redirected to Tor's TransPort, DNS on port 53 to Tor's DNSPort, and every other packet is rejected.
 2. **DNS Bind-Mount Overlay**: Overlays `/etc/resolv.conf` with a volatile RAM-backed configuration via a kernel-level bind-mount to ensure DNS calls are resolved by Tor.
 3. **Tor Daemon Integration**: Configures, runs, and monitors an isolated Tor instance via volatile systemd services on non-standard ports to prevent port conflicts.
-4. **Session Watchdog** (`--watchdog`): An optional background daemon that verifies the session's integrity on every nftables or inotify event and every 15 seconds. It restarts a failed Tor once; anything else that is not intact - the table, the DNS overlay - engages a fail-closed emergency killswitch, which it holds until `ttp stop`.
+4. **Session Watchdog** (on by default; `--no-watchdog` only for debugging): A background daemon that verifies the session's integrity on every nftables or inotify event and every 15 seconds. It restarts a failed Tor once; anything else that is not intact - the table, the DNS overlay - engages a fail-closed emergency killswitch, which it holds until `ttp stop`.
 
 For a detailed walkthrough of the execution flows, system hooks, security boundaries, and modular components, please refer to the:
 

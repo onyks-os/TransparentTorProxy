@@ -39,7 +39,7 @@ TTP is a Linux system utility that transparently routes all TCP and DNS traffic 
 
     ---
 
-    With `--watchdog`, a background daemon driven by a finite state machine is woken by nftables and inotify events and compares the live table, rule for rule, with the one the session applied. A failed Tor is restarted; a changed table or DNS overlay engages an emergency killswitch, held until `ttp stop`.
+    A background watchdog, on by default, driven by a finite state machine is woken by nftables and inotify events and compares the live table, rule for rule, with the one the session applied. A failed Tor is restarted; a changed table or DNS overlay engages an emergency killswitch, held until `ttp stop`.
 
 - **Subnet and Process Exclusion**
 
@@ -61,7 +61,7 @@ TTP is a Linux system utility that transparently routes all TCP and DNS traffic 
 
 ```bash
 # Start a session, with the integrity watchdog
-sudo ttp start --watchdog
+sudo ttp start
 
 # Verify Tor circuit connectivity and public exit IP
 sudo ttp check

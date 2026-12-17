@@ -35,7 +35,8 @@ class SettingsError(TTPError):
 
 @dataclass(frozen=True)
 class WatchdogSettings:
-    enabled: bool = False
+    # Part of TTP's core (#318): on unless turned off for debugging.
+    enabled: bool = True
     readiness_timeout: float = 30
     heartbeat_interval: float = 5
     service_timeout: float = 30

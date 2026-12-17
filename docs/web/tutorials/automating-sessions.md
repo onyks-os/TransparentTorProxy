@@ -15,7 +15,7 @@ When executing TTP inside automated scripts or background daemons, use non-inter
 Example automated execution command:
 
 ```bash
-sudo ttp --quiet --log-format json start --watchdog
+sudo ttp --quiet --log-format json start
 ```
 
 ---
@@ -37,7 +37,7 @@ ACTION="$2"
 if [ "$IFACE" = "wlan0" ] || [ "$IFACE" = "eth0" ]; then
     case "$ACTION" in
         up)
-            /usr/local/bin/ttp --quiet start --watchdog
+            /usr/local/bin/ttp --quiet start
             ;;
         down)
             /usr/local/bin/ttp --quiet stop
@@ -73,7 +73,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/bin/ttp --quiet start --watchdog
+ExecStart=/usr/local/bin/ttp --quiet start
 ExecStop=/usr/local/bin/ttp --quiet stop
 # Tor bootstrap (180 s by default) plus verification (60 s) must fit.
 TimeoutStartSec=300
@@ -109,7 +109,7 @@ testing only for success. The code says what state the host is in:
 ```bash
 #!/bin/bash
 
-sudo ttp --quiet start --watchdog && status=0 || status=$?
+sudo ttp --quiet start && status=0 || status=$?
 
 case "$status" in
     0)  echo "Session active and Tor confirmed." ;;

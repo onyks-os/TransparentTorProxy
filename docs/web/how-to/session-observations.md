@@ -16,8 +16,8 @@ separate local evidence shown by status and monitor and checked by the watchdog.
 ## Select the capabilities you need
 
 ```bash
-sudo ttp start --watchdog
-sudo ttp start --watchdog --notifications
+sudo ttp start
+sudo ttp start --notifications
 sudo ttp start --notifications --no-watchdog
 ```
 

@@ -68,7 +68,7 @@ On systems running `firewalld`:
 
 1. `firewalld` manages its own `nftables` tables (`inet firewalld`).
 2. TTP attaches its hooks alongside `firewalld`.
-3. firewalld's reloads (`firewall-cmd --reload`) rebuild firewalld's own table. If anything does remove or alter TTP's table, the watchdog (when started with `--watchdog`) does not repair it: it engages the emergency killswitch and holds it until `sudo ttp stop`. Without the watchdog, nothing notices.
+3. firewalld's reloads (`firewall-cmd --reload`) rebuild firewalld's own table. If anything does remove or alter TTP's table, the watchdog (on by default) does not repair it: it engages the emergency killswitch and holds it until `sudo ttp stop`. With `--no-watchdog`, nothing notices.
 
 Verify coexistence using `sudo ttp status`:
 

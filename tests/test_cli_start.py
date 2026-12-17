@@ -66,6 +66,13 @@ def _mock_tmpfs_preflight():
 
 
 @pytest.fixture(autouse=True)
+def _mock_watchdog_start():
+    """The watchdog is on by default (#318); tests that exercise it patch it themselves."""
+    with patch("ttp.watchdog.start_watchdog"):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _mock_root_euid():
     """Most CLI commands require root; mock geteuid to 0 by default."""
     with patch("os.geteuid", return_value=0):
@@ -937,7 +944,48 @@ def test_start_external_daemon_watchdog_conflict():
     result = runner.invoke(app, ["start", "--external-daemon", "--watchdog"])
     assert result.exit_code == 1
     assert "Configuration Conflict" in result.output
-    assert "Watchdog daemon cannot be used in external-daemon mode" in result.output
+    assert "ttp-tor" in result.output
+    assert "--watchdog is deprecated" in result.output
+
+
+class TestWatchdogSelection:
+    """#318: the watchdog is part of the core, on unless it cannot run or is turned off for debugging."""
+
+    def test_on_by_default(self, capsys):
+        from ttp.commands.start import _select_watchdog
+
+        assert _select_watchdog(None, True, external_daemon=False) is True
+        assert "WARNING" not in capsys.readouterr().out
+
+    def test_explicit_watchdog_is_deprecated_but_still_on(self, capsys):
+        from ttp.commands.start import _select_watchdog
+
+        assert _select_watchdog(True, True, external_daemon=False) is True
+        assert "--watchdog is deprecated" in capsys.readouterr().out
+
+    def test_turning_it_off_is_debug_only_and_loud(self, capsys):
+        from ttp.commands.start import _select_watchdog
+
+        assert _select_watchdog(False, False, external_daemon=False) is False
+        out = capsys.readouterr().out
+        assert "WARNING: watchdog turned off (debugging only)" in out
+
+    def test_a_config_file_turning_it_off_gets_the_same_warning(self, capsys):
+        from ttp.commands.start import _select_watchdog
+
+        assert _select_watchdog(None, False, external_daemon=False) is False
+        assert "debugging only" in capsys.readouterr().out
+
+    def test_external_daemon_reports_that_it_cannot_run(self, capsys):
+        from ttp.commands.start import _select_watchdog
+
+        assert _select_watchdog(None, True, external_daemon=True) is False
+        assert "Watchdog unavailable with --external-daemon" in capsys.readouterr().out
+
+    def test_the_default_setting_is_on(self):
+        from ttp.settings import WatchdogSettings
+
+        assert WatchdogSettings().enabled is True
 
 
 @patch("ttp.commands.start._is_port_listening_tcp", return_value=False)
