@@ -1,5 +1,5 @@
 # The release verifier (verify-release.yml): Sigstore, and the tools
 # packaging/release.sh needs to rebuild a release. Hash-locked like the rest.
-sigstore==4.5.0
+sigstore==4.6.0
 twine
 cyclonedx-python-lib[json-validation]
