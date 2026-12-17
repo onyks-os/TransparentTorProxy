@@ -165,7 +165,8 @@ class Experiment:
         self.command(["nft", "-f", "-"], input="delete table inet ttp\n" + rules)
 
     def profile(self, profile):
-        argv = ["ttp", "start", "--no-watchdog", "--bootstrap-timeout", "300"]
+        # --ipv6: the experiment checks IPv6 virtual addresses too (#319 blocks IPv6 by default).
+        argv = ["ttp", "start", "--no-watchdog", "--ipv6", "--bootstrap-timeout", "300"]
         if profile == "strict":
             argv.append("--no-lan-bypass")
         self.command(argv)
