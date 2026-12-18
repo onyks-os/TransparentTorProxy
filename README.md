@@ -11,6 +11,8 @@ SPDX-License-Identifier: MIT
   TTP - Transparent Tor Proxy
 </h1> -->
 
+---
+
 <h4 align="center">A Linux CLI tool that transparently routes <b>all system traffic</b> through the Tor network using nftables.</h4>
 
 <p align="center">
