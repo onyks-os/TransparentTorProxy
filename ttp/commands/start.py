@@ -122,17 +122,21 @@ def _select_lan_bypass(lan_bypass: bool, no_lan_bypass: bool) -> None:
         )
 
 
-def refuse_cut_remote_session(*, lan_bypass: bool, ipv6_blocked: bool, owners_exempt: bool = False) -> None:
+def refuse_cut_remote_session(
+    *, lan_bypass: bool, ipv6_blocked: bool, root_exempt: bool = False, owners_exempt: bool = False
+) -> None:
     """Refuse to start inside a remote session the ruleset would cut; warn about the others (#329).
 
-    *owners_exempt* is set by --allow-root, --bypass-user and --bypass-group:
-    the replies of a server running as an exempted account still leave, and
-    which account owns a connection is not known here, so nothing is refused.
+    nft's ``meta skuid`` is the owner of the socket's file, fixed when the
+    socket is created: sshd accepts as root, so an SSH session survives only
+    with --allow-root (*root_exempt*), whatever account logged in. *owners_exempt*
+    (any of --allow-root, --bypass-user, --bypass-group) only softens the list
+    of other inbound connections: their server's account is not known here.
     """
     from ttp import remote_session
 
     peer = remote_session.remote_peer()
-    if peer is not None and not owners_exempt:
+    if peer is not None and not root_exempt:
         reason = remote_session.refusal(peer, lan_bypass=lan_bypass, ipv6_blocked=ipv6_blocked)
         if reason:
             _print_error("Remote Session Would Be Cut", reason)
@@ -360,6 +364,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     refuse_cut_remote_session(
         lan_bypass=lan_bypass,
         ipv6_blocked=no_ipv6,
+        root_exempt=allow_root,
         owners_exempt=bool(allow_root or bypass_user or bypass_group),
     )
     check_session_state()

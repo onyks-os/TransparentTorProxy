@@ -10,11 +10,11 @@ cleartext, a flow its own server started from outside: rejected.
 So ``ttp start`` refuses when it runs inside the remote session it would
 cut, and lists the other inbound connections it is about to cut.
 
-An accepted socket belongs to the account that owns the listening one, so
-with --allow-root, --bypass-user or --bypass-group the replies of a server
-running as that account still leave (sshd runs as root). The owner is not
-known here: with such an exemption the session is not refused, and the list
-says the connections may be cut.
+nft's ``meta skuid`` is the owner of the socket's file, set by the process
+that accepted the connection: sshd accepts as root, so an SSH session
+survives with --allow-root whatever account logged in, and --bypass-user or
+--bypass-group never keep it. For other servers the account is not known
+here, so with any such exemption the list says the connections may be cut.
 """
 
 from __future__ import annotations

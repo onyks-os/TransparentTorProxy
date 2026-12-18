@@ -1735,11 +1735,18 @@ class TestRemoteSessionPreflight:
         assert isinstance(result.exception, AssertionError)  # reached the next step
         assert "LAN bypass open" in result.output
 
-    def test_an_owner_bypass_is_not_refused_but_warned(self, peer):
+    def test_allow_root_keeps_ssh_because_sshd_accepts_as_root(self, peer):
         peer("203.0.113.7", inbound=[(22, "203.0.113.7", 50000)])
         result = self._start("--allow-root")
         assert isinstance(result.exception, AssertionError)
         assert "may be cut, unless their server runs as an exempted account" in " ".join(result.output.split())
+
+    def test_a_bypass_user_does_not_keep_ssh(self, peer, monkeypatch):
+        monkeypatch.setattr("ttp.commands._tor_setup.pwd.getpwnam", lambda name: types.SimpleNamespace(pw_uid=1000))
+        peer("203.0.113.7")
+        result = self._start("--bypass-user", "alice")
+        assert result.exit_code == 1
+        assert "Remote Session Would Be Cut" in result.output
 
     def test_other_inbound_connections_are_listed(self, peer):
         peer("127.0.0.1", inbound=[(8080, "192.168.1.9", 50000)])

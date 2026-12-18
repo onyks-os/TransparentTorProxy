@@ -28,9 +28,9 @@ inside an SSH session they would cut, before changing anything:
 
 - from a LAN address, add `--lan-bypass` (and `--ipv6` for an IPv6 peer) to keep it;
 - from a public address the session cannot be kept: start TTP from a local console;
-- with `--allow-root`, `--bypass-user` or `--bypass-group` the session is not
-  refused, because sshd's sockets belong to root and an exempted account's
-  replies still leave.
+- with `--allow-root` the session is not refused: sshd accepts connections as
+  root, so its replies are root's and leave directly. `--bypass-user` and
+  `--bypass-group` do not keep it, whichever account logged in.
 
 Other inbound TCP connections that the session would cut are listed as a warning.
 

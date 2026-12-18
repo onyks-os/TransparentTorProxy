@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so `ttp start` and `ttp restart` now refuse, before changing anything, to
   run inside an SSH session they would cut: one from the LAN is kept with
   `--lan-bypass`, one from a public address cannot be kept (that was already
-  true). With `--allow-root`, `--bypass-user` or `--bypass-group` there is no
-  refusal, since sshd's sockets belong to root. Other inbound TCP connections
+  true). With `--allow-root` there is no refusal, since sshd accepts as root;
+  `--bypass-user` and `--bypass-group` do not keep it. Other inbound TCP connections
   the session would cut are listed as a warning.
 - IPv6 is now blocked by default (#319): `ttp start` drops all outgoing IPv6,
   as `--no-ipv6` did before. `--ipv6` opts in to routing IPv6 through Tor

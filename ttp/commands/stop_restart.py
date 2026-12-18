@@ -93,6 +93,7 @@ def restart_command(**options: Any) -> None:
     refuse_cut_remote_session(
         lan_bypass=options["lan_bypass"],
         ipv6_blocked=options.get("ipv6") is not True,
+        root_exempt=bool(options.get("allow_root")),
         owners_exempt=bool(options.get("allow_root") or options.get("bypass_user") or options.get("bypass_group")),
     )
     if state.read_lock() is not None:
