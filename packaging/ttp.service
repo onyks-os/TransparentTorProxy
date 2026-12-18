@@ -37,9 +37,11 @@ SuccessExitStatus=3 9
 # This ensures the network is cleanly restored before the computer turns off.
 ExecStop=/usr/bin/ttp --quiet stop
 
-# If the stop command takes longer than 10 seconds (e.g., waiting for Tor to shut down gracefully),
-# systemd will forcefully kill it.
-TimeoutStopSec=10
+# `ttp stop` waits, one after the other, for the notifier (15 s by default), the
+# watchdog (42 s) and the managed Tor service (systemd's default, 90 s) to stop,
+# then removes the rules and restores DNS. Killed halfway, it would leave part of
+# the session in place, so the bound covers the worst case with a margin.
+TimeoutStopSec=180
 
 # The [Install] section defines how the service behaves when "enabled".
 [Install]

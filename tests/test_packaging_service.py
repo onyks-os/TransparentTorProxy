@@ -29,3 +29,13 @@ def test_the_unit_still_stops_through_ttp():
 
 def test_the_unit_points_at_the_documentation():
     assert _values("Documentation") == ["https://onyks-os.github.io/ttp/ man:ttp(1)"]
+
+
+def test_the_stop_timeout_covers_every_service_ttp_stop_waits_for():
+    """Killed halfway, `ttp stop` would leave part of the session in place."""
+    from ttp.settings import NotificationSettings, WatchdogSettings
+
+    watchdog = max(4 * WatchdogSettings().check_timeout + 2, 42)  # ttp/watchdog/service.py
+    tor = 90  # systemd's DefaultTimeoutStopSec: ttp-tor.service sets none
+    notifier = NotificationSettings().delivery_timeout
+    assert float(_values("TimeoutStopSec")[0]) >= notifier + watchdog + tor + 20
