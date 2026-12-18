@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The packaged `ttp.service` now allows `ttp stop` 180 seconds instead of 10
+  (`TimeoutStopSec`). `ttp stop` waits for the notifier, the watchdog and the
+  managed Tor service to stop, which can take over two minutes; `systemctl stop
+  ttp` used to kill it halfway and leave part of the session in place. The
+  unit in the automation tutorial uses the same value.
 - The LAN bypass is now off by default (#329): traffic to RFC 1918 and
   link-local networks goes through Tor like everything else, as
   `--no-lan-bypass` did before. `--lan-bypass` opens it again, with a warning

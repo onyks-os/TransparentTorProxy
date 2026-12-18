@@ -77,7 +77,8 @@ ExecStart=/usr/local/bin/ttp --quiet start
 ExecStop=/usr/local/bin/ttp --quiet stop
 # Tor bootstrap (180 s by default) plus verification (60 s) must fit.
 TimeoutStartSec=300
-TimeoutStopSec=30
+# `ttp stop` waits for the notifier, the watchdog and Tor to stop: as packaged.
+TimeoutStopSec=180
 
 [Install]
 WantedBy=multi-user.target
