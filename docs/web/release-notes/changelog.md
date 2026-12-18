@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The LAN bypass is now off by default (#329): traffic to RFC 1918 and
+  link-local networks goes through Tor like everything else, as
+  `--no-lan-bypass` did before. `--lan-bypass` opens it again, with a warning
+  that LAN traffic leaves in cleartext. `--no-lan-bypass` still works but is
+  deprecated, and is removed in 0.8.0. A `--require-vpn` session no longer
+  needs it. Replies to inbound connections leave only through an exemption,
+  so `ttp start` and `ttp restart` now refuse, before changing anything, to
+  run inside an SSH session they would cut: one from the LAN is kept with
+  `--lan-bypass`, one from a public address cannot be kept (that was already
+  true). With `--allow-root` there is no refusal, since sshd accepts as root;
+  `--bypass-user` and `--bypass-group` do not keep it. Other inbound TCP connections
+  the session would cut are listed as a warning.
 - IPv6 is now blocked by default (#319): `ttp start` drops all outgoing IPv6,
   as `--no-ipv6` did before. `--ipv6` opts in to routing IPv6 through Tor
   (when the host has IPv6 loopback), and a `--require-vpn` session with

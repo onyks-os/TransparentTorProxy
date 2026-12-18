@@ -106,6 +106,53 @@ def _select_watchdog(flag: bool | None, enabled: bool, external_daemon: bool) ->
     return enabled
 
 
+def _select_lan_bypass(lan_bypass: bool, no_lan_bypass: bool) -> None:
+    """The LAN bypass is closed by default (#329); --no-lan-bypass is deprecated."""
+    if lan_bypass and no_lan_bypass:
+        _print_error("Configuration Conflict", "--lan-bypass and --no-lan-bypass contradict each other.")
+        raise typer.Exit(code=2)
+    if no_lan_bypass:
+        console.print(
+            f"{_PREFIX} [yellow]--no-lan-bypass is deprecated: the LAN bypass is off by default. "
+            "The option will be removed in 0.8.0.[/]"
+        )
+    if lan_bypass:
+        console.print(
+            f"{_PREFIX} [bold yellow]LAN bypass open: traffic to local subnets leaves in cleartext, outside Tor.[/]"
+        )
+
+
+def refuse_cut_remote_session(
+    *, lan_bypass: bool, ipv6_blocked: bool, root_exempt: bool = False, owners_exempt: bool = False
+) -> None:
+    """Refuse to start inside a remote session the ruleset would cut; warn about the others (#329).
+
+    nft's ``meta skuid`` is the owner of the socket's file, fixed when the
+    socket is created: sshd accepts as root, so an SSH session survives only
+    with --allow-root (*root_exempt*), whatever account logged in. *owners_exempt*
+    (any of --allow-root, --bypass-user, --bypass-group) only softens the list
+    of other inbound connections: their server's account is not known here.
+    """
+    from ttp import remote_session
+
+    peer = remote_session.remote_peer()
+    if peer is not None and not root_exempt:
+        reason = remote_session.refusal(peer, lan_bypass=lan_bypass, ipv6_blocked=ipv6_blocked)
+        if reason:
+            _print_error("Remote Session Would Be Cut", reason)
+            raise typer.Exit(code=1)
+    cut = [
+        (port, address, peer_port)
+        for port, address, peer_port in remote_session.inbound_connections()
+        if not remote_session.survives(address, lan_bypass=lan_bypass, ipv6_blocked=ipv6_blocked)
+    ]
+    if cut:
+        listed = ", ".join(f"{address}:{peer_port} -> port {port}" for port, address, peer_port in cut[:10])
+        more = f" and {len(cut) - 10} more" if len(cut) > 10 else ""
+        verb = "may be cut, unless their server runs as an exempted account" if owners_exempt else "will be cut"
+        console.print(f"{_PREFIX} [bold yellow]Warning: these inbound connections {verb}: {listed}{more}.[/]")
+
+
 def _undo_rules_and_tor(external_daemon: bool, transport_port: int, dns_port: int) -> None:
     """Roll back a failed start: Tor's ports are blocked before Tor frees them.
 
@@ -153,10 +200,18 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
         "--allow-root",
         help="Allow root processes to bypass Tor routing (not recommended, increases leak risk).",
     ),
+    lan_bypass: bool = typer.Option(
+        False,
+        "--lan-bypass",
+        help=(
+            "Let traffic to local subnets (RFC 1918, link-local, ULA) bypass Tor, in cleartext. "
+            "Off by default; needed to keep inbound LAN sessions such as SSH."
+        ),
+    ),
     no_lan_bypass: bool = typer.Option(
         False,
         "--no-lan-bypass",
-        help="Do not bypass Tor routing for local subnets (RFC 1918 & Link-Local).",
+        help="Deprecated: the LAN bypass is off by default (removed in 0.8.0).",
     ),
     watchdog: Optional[bool] = typer.Option(
         None,
@@ -233,6 +288,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     _require_root()
     require_systemd()
     no_ipv6 = _select_ipv6(ipv6)
+    _select_lan_bypass(lan_bypass, no_lan_bypass)
 
     try:
         selected = load_settings().select(watchdog=watchdog, notifications=notifications)
@@ -245,9 +301,9 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
         from ttp.vpn import GUIDE, VPNError, inspect_profile
 
         try:
-            if not watchdog or external_daemon or allow_root or bypass_user or bypass_group or not no_lan_bypass:
+            if not watchdog or external_daemon or allow_root or bypass_user or bypass_group or lan_bypass:
                 raise VPNError(
-                    "VPN requires watchdog, managed Tor and --no-lan-bypass; root/user/group bypass is forbidden"
+                    "VPN requires watchdog and managed Tor; --lan-bypass and root/user/group bypass are forbidden"
                 )
             vpn_policy = inspect_profile(require_vpn, no_ipv6=no_ipv6)
         except Exception as exc:
@@ -305,6 +361,12 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     elif no_ipv6 and ipv6_supported:
         console.print(f"{_PREFIX} IPv6 is blocked (the default); use --ipv6 to route it through Tor.")
 
+    refuse_cut_remote_session(
+        lan_bypass=lan_bypass,
+        ipv6_blocked=no_ipv6,
+        root_exempt=allow_root,
+        owners_exempt=bool(allow_root or bypass_user or bypass_group),
+    )
     check_session_state()
 
     if allow_root:
@@ -363,8 +425,6 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
             **extra_setup,
         )
         tor_user = info.get("tor_user", "debian-tor")
-
-    lan_bypass = not no_lan_bypass
 
     # --- Step 2: Apply stateless firewall rules ---
     try:

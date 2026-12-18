@@ -119,8 +119,8 @@ comments included.
    Root is exempt only with `--allow-root`.
 2. **DNS**: UDP and TCP port 53 are redirected to Tor's DNSPort, *before* the LAN
    bypass, so a LAN resolver cannot receive a cleartext query.
-3. **LAN and loopback**: RFC 1918, link-local and loopback destinations are left
-   alone (`--no-lan-bypass` removes the LAN part).
+3. **LAN and loopback**: loopback destinations are left alone, and with
+   `--lan-bypass` RFC 1918 and link-local ones too (off by default).
 4. **TCP**: every remaining TCP connection is redirected to Tor's TransPort.
 5. **Kill-switch**: whatever reaches the bottom of `filter_out` is rejected - UDP,
    ICMP, raw sockets, and TCP that somehow escaped the redirect. TCP gets a reset

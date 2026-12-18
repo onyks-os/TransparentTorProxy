@@ -671,7 +671,7 @@ dns-search=~.;
             ipv6 = " --ipv6" if topology.tunnel6 else ""
             bridge_args = f" --use-bridges --bridge {shlex.quote(bridge_line)}" if bridge_line else ""
             start = (
-                f"ttp start --require-vpn {UUID} --watchdog --no-lan-bypass{ipv6} --bootstrap-timeout 300"
+                f"ttp start --require-vpn {UUID} --watchdog{ipv6} --bootstrap-timeout 300"
                 + bridge_args
             )
             # Force physical routing before/after protection for an honest leak control.

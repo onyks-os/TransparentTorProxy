@@ -66,7 +66,7 @@ Usage: ttp start [OPTIONS]
 | `--transport-port` | `-t` | Integer | `9041` | Port for Tor's TransPort redirect. |
 | `--dns-port` | `-d` | Integer | `9054` | Port for Tor's DNSPort redirect. |
 | `--allow-root` | | Flag | `False` | Let root's processes bypass Tor (increases leak risk). |
-| `--no-lan-bypass` | | Flag | `False` | Route local RFC 1918 and link-local subnets through Tor instead of bypassing them. |
+| `--lan-bypass` | | Flag | `False` | Leave local RFC 1918 and link-local subnets out of Tor, in cleartext. Off by default; `--no-lan-bypass` is deprecated (removed in 0.8.0). Over SSH, `ttp start` refuses to cut its own session: see [bypass basics](../tutorials/bypass-basics.md). |
 | `--watchdog` / `--no-watchdog` | `-w` | Flag | `watchdog.enabled` (on) | The watchdog is part of the core and on by default: it must become ready, or the start fails. `--no-watchdog` is for debugging only and prints a warning. `--watchdog` is deprecated (removed in 0.8.0). With `--external-daemon` the watchdog cannot run, and `ttp start` says so. |
 | `--bypass-user` | | List[String] | `None` | System user(s) whose traffic bypasses Tor. Repeat the option or separate names with commas. |
 | `--bypass-group` | | List[String] | `None` | System group(s) whose traffic bypasses Tor. Repeat the option or separate names with commas. |
@@ -78,7 +78,7 @@ Usage: ttp start [OPTIONS]
 | `--ipv6` / `--no-ipv6` | | Flag | blocked | IPv6 is blocked by default: all outgoing IPv6 is dropped. `--ipv6` routes it through Tor instead. `--no-ipv6` is deprecated (removed in 0.8.0). |
 | `--notifications` / `--no-notifications` | | Flag | `notifications.enabled` (off) | Send session events to the initiating user's desktop. Independent of the watchdog. |
 | `--notification-user` | | String | `notifications.user` | Desktop recipient. Required when root runs `ttp` directly rather than through `sudo`, unless `notifications.user` is set; needs notifications enabled. |
-| `--require-vpn` | | UUID | `None` | Require an active, full-tunnel NetworkManager WireGuard profile before Tor. Needs the watchdog (no `--no-watchdog`) and `--no-lan-bypass`, managed Tor, and no root, user or group bypass. See [VPN before Tor](../how-to/vpn.md). |
+| `--require-vpn` | | UUID | `None` | Require an active, full-tunnel NetworkManager WireGuard profile before Tor. Needs the watchdog (no `--no-watchdog`), no `--lan-bypass`, managed Tor, and no root, user or group bypass. See [VPN before Tor](../how-to/vpn.md). |
 
 The defaults for the watchdog and notifications come from the optional
 `/etc/ttp/ttp.conf`; an explicit flag overrides it. See

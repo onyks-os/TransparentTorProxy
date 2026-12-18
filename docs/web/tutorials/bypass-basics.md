@@ -6,23 +6,33 @@ This tutorial demonstrates how to exclude specific system users, groups, local n
 
 ## 1. Local Network Bypass (LAN Exclusion)
 
-By default, `sudo ttp start` leaves local networks out of Tor: the RFC 1918 ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, link-local `169.254.0.0/16`, and with IPv6 `fc00::/7` and `fe80::/10`. DNS is the exception: a query to a LAN resolver is still redirected to Tor.
+By default, local networks go through Tor like everything else: a printer or a NAS on the LAN cannot be reached during the session. `sudo ttp start --lan-bypass` leaves them out of Tor: the RFC 1918 ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, link-local `169.254.0.0/16`, and with IPv6 `fc00::/7` and `fe80::/10`. DNS is the exception: a query to a LAN resolver is still redirected to Tor.
 
-To check that the LAN is reachable:
+Traffic to those ranges leaves in cleartext, outside Tor, and `ttp start` warns about it. To check that the LAN is reachable:
 
 ```bash
-# Start TTP (LAN bypass is on by default)
-sudo ttp start
+# Start TTP with the LAN bypass open
+sudo ttp start --lan-bypass
 
 # Test local router or LAN service access
 ping -c 2 192.168.1.1
 ```
 
-To route local RFC 1918 subnets through Tor as well, pass `--no-lan-bypass`:
+`--no-lan-bypass` is deprecated: it repeats the default and will be removed in 0.8.0.
 
-```bash
-sudo ttp start --no-lan-bypass
-```
+### Starting TTP over SSH
+
+Replies to a connection that another host opened, such as an SSH session, leave
+only through an exemption. `ttp start` and `ttp restart` therefore refuse to run
+inside an SSH session they would cut, before changing anything:
+
+- from a LAN address, add `--lan-bypass` (and `--ipv6` for an IPv6 peer) to keep it;
+- from a public address the session cannot be kept: start TTP from a local console;
+- with `--allow-root` the session is not refused: sshd accepts connections as
+  root, so its replies are root's and leave directly. `--bypass-user` and
+  `--bypass-group` do not keep it, whichever account logged in.
+
+Other inbound TCP connections that the session would cut are listed as a warning.
 
 ---
 

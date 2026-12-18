@@ -42,7 +42,8 @@ mkdir -p "$OBS"
 FAILED=0
 
 HOOK=/usr/local/lib/ttp-l01/start_checkpoint.py
-START_OPTIONS="--watchdog --bootstrap-timeout 300"
+# --lan-bypass keeps the harness's SSH channel (QEMU's private address, #329).
+START_OPTIONS="--lan-bypass --bootstrap-timeout 300"
 
 # start_at <phase> <interrupt|fail|guest script> [log]: run `ttp start` with
 # the checkpoint; its output goes to start-<log>.log (default: the phase), its

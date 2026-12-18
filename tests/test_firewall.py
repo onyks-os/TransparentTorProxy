@@ -91,7 +91,7 @@ def test_apply_rules_failure_triggers_destroy(mock_run, mock_pwd, mock_lock_dir,
 def test_ruleset_logic_content(mock_ipv6, mock_run_nft, mock_run_string, mock_pwd):
     """Verify the generated ruleset string contains critical safety rules in order."""
     mock_pwd.return_value = MagicMock(pw_uid=110)
-    apply_rules(tor_user="debian-tor")
+    apply_rules(tor_user="debian-tor", lan_bypass=True)
 
     # Capture the ruleset string passed to _run_nft_string
     ruleset = mock_run_string.call_args[0][0]
@@ -163,7 +163,7 @@ def test_ruleset_logic_content(mock_ipv6, mock_run_nft, mock_run_string, mock_pw
 def test_ruleset_logic_content_ipv6(mock_ipv6, mock_run_nft, mock_run_string, mock_pwd):
     """Verify the generated ruleset string contains IPv6 redirection rules."""
     mock_pwd.return_value = MagicMock(pw_uid=110)
-    apply_rules(tor_user="debian-tor")
+    apply_rules(tor_user="debian-tor", lan_bypass=True)
 
     # Capture the ruleset string passed to _run_nft_string
     ruleset = mock_run_string.call_args[0][0]
@@ -216,7 +216,7 @@ def test_filter_out_rejects_dns_that_nat_output_did_not_redirect(ipv6: bool) -> 
         patch("ttp.firewall.runner._run_nft_string") as mock_run_string,
         patch("ttp.tor_detect.is_ipv6_supported", return_value=ipv6),
     ):
-        apply_rules(tor_user="debian-tor")
+        apply_rules(tor_user="debian-tor", lan_bypass=True)
     ruleset = mock_run_string.call_args[0][0]
     filter_block = ruleset.split("chain filter_out")[1].split("chain filter_forward")[0]
 

@@ -96,8 +96,7 @@ nmcli -f NAME,UUID,TYPE,DEVICE connection show --active
 Then select that connection explicitly (replace the sample UUID):
 
 ```bash
-sudo ttp start --require-vpn 12345678-1234-4234-8234-123456789012 \
-  --no-lan-bypass
+sudo ttp start --require-vpn 12345678-1234-4234-8234-123456789012
 ```
 
 IPv6 is blocked by default. Add `--ipv6` only when the selected VPN covers IPv6 as well. Add

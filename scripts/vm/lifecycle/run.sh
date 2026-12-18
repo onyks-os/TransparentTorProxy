@@ -67,7 +67,9 @@ probe_start() { # the probe runs as the unprivileged, non-bypassed login user
 # Nothing is measured while Tor bootstraps: a failed start should not have to
 # be ruled out of any verdict.
 ttp_start() {
-    if ! vm_ssh 'sudo ttp start --bootstrap-timeout 300 >/tmp/ttp-start.log 2>&1'; then
+    # --lan-bypass keeps the harness's SSH channel, which comes from QEMU's private
+    # address: with the LAN bypass closed (#329) TTP would cut it.
+    if ! vm_ssh 'sudo ttp start --lan-bypass --bootstrap-timeout 300 >/tmp/ttp-start.log 2>&1'; then
         vm_ssh 'cat /tmp/ttp-start.log; sudo journalctl -u ttp-tor --no-pager -n 60' \
             >"$VM_WORK/ttp-start-failure.txt" 2>&1 || true
         vm_log "ttp start failed; see ttp-start-failure.txt"

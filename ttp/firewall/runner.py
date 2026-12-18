@@ -184,7 +184,7 @@ def apply_rules(
     transport_port: int = 9041,
     dns_port: int = 9054,
     allow_root: bool = False,
-    lan_bypass: bool = True,
+    lan_bypass: bool = False,
     bypass_uids: list[int] | None = None,
     bypass_gids: list[int] | None = None,
     disable_ipv6: bool = False,

@@ -1693,3 +1693,82 @@ class TestVerifyExternalListeners:
     def test_another_or_unknown_owner_is_refused(self, tcp_owner, udp_owner):
         with pytest.raises(typer.Exit):
             self._run(tcp_owner, udp_owner)
+
+
+class TestRemoteSessionPreflight:
+    """#329: the LAN bypass is closed by default, and a start that would cut its own session is refused."""
+
+    @pytest.fixture
+    def peer(self, monkeypatch):
+        from ttp import remote_session
+
+        def set_peer(address, inbound=()):
+            monkeypatch.setattr(remote_session, "remote_peer", lambda: remote_session.RemotePeer(address, "test"))
+            monkeypatch.setattr(remote_session, "inbound_connections", lambda: list(inbound))
+
+        return set_peer
+
+    def _start(self, *flags):
+        with (
+            patch("ttp.commands.start.check_session_state", side_effect=AssertionError("passed the preflight")),
+            patch("ttp.commands.start.setup_managed_tor") as tor,
+        ):
+            result = runner.invoke(app, ["start", *flags])
+        tor.assert_not_called()
+        return result
+
+    def test_a_public_ssh_session_is_refused_before_anything_changes(self, peer):
+        peer("203.0.113.7")
+        result = self._start()
+        assert result.exit_code == 1
+        assert "Remote Session Would Be Cut" in result.output
+
+    def test_a_lan_ssh_session_is_refused_without_the_bypass(self, peer):
+        peer("192.168.1.9")
+        result = self._start()
+        assert result.exit_code == 1
+        assert "--lan-bypass" in result.output
+
+    def test_a_lan_ssh_session_is_kept_with_the_bypass(self, peer):
+        peer("192.168.1.9")
+        result = self._start("--lan-bypass")
+        assert isinstance(result.exception, AssertionError)  # reached the next step
+        assert "LAN bypass open" in result.output
+
+    def test_allow_root_keeps_ssh_because_sshd_accepts_as_root(self, peer):
+        peer("203.0.113.7", inbound=[(22, "203.0.113.7", 50000)])
+        result = self._start("--allow-root")
+        assert isinstance(result.exception, AssertionError)
+        assert "may be cut, unless their server runs as an exempted account" in " ".join(result.output.split())
+
+    def test_a_bypass_user_does_not_keep_ssh(self, peer, monkeypatch):
+        monkeypatch.setattr("ttp.commands._tor_setup.pwd.getpwnam", lambda name: types.SimpleNamespace(pw_uid=1000))
+        peer("203.0.113.7")
+        result = self._start("--bypass-user", "alice")
+        assert result.exit_code == 1
+        assert "Remote Session Would Be Cut" in result.output
+
+    def test_other_inbound_connections_are_listed(self, peer):
+        peer("127.0.0.1", inbound=[(8080, "192.168.1.9", 50000)])
+        result = self._start()
+        assert isinstance(result.exception, AssertionError)
+        assert "will be cut: 192.168.1.9:50000 -> port 8080" in " ".join(result.output.split())
+
+    def test_the_two_lan_options_contradict_each_other(self):
+        result = runner.invoke(app, ["start", "--lan-bypass", "--no-lan-bypass"])
+        assert result.exit_code == 2
+        assert "contradict" in result.output
+
+    def test_no_lan_bypass_is_deprecated(self):
+        from ttp.commands.start import _select_lan_bypass
+
+        with patch("ttp.commands.start.console") as console:
+            _select_lan_bypass(False, True)
+        assert "--no-lan-bypass is deprecated" in console.print.call_args[0][0]
+
+    def test_the_firewall_default_is_closed(self):
+        import inspect
+
+        from ttp.firewall.runner import apply_rules
+
+        assert inspect.signature(apply_rules).parameters["lan_bypass"].default is False

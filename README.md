@@ -123,10 +123,11 @@ the session kept in `tmpfs`.
 * **Split tunnelling** - exempt users or groups (`--bypass-user`,
   `--bypass-group`) with native nftables UID/GID matching, or run a single
   command outside Tor with `ttp bypass <cmd>` via a cgroups v2 slice.
-* **LAN preserved** - private and link-local subnets stay reachable, except
-  the [reserved Tor virtual ranges](docs/web/how-to/onion-addresses.md).
-  Onion mappings take precedence over LAN bypass; ordinary `fd00::/8` ULA
-  networks remain available.
+* **LAN closed by default** - private and link-local subnets go through Tor
+  too; `--lan-bypass` leaves them reachable, except the
+  [reserved Tor virtual ranges](docs/web/how-to/onion-addresses.md): onion
+  mappings take precedence over it. Over SSH, `ttp start` refuses to cut its
+  own session.
 * **Dual-stack, or no stack** - IPv6 is routed through Tor when loopback
   routing is available, and dropped outright when it is not. There is no third
   option where it leaks.

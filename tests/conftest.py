@@ -254,6 +254,21 @@ def no_kernel_socket_teardown(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def local_console_session(request, monkeypatch):
+    """`ttp start` tests run as if from a local console with no inbound connections (#329).
+
+    Otherwise a run over SSH, or on a host serving the LAN, would be refused or
+    warned by the remote-session preflight instead of testing what it meant to.
+    """
+    if request.node.get_closest_marker("real_remote_session"):
+        return
+    from ttp import remote_session
+
+    monkeypatch.setattr(remote_session, "remote_peer", lambda *a, **kw: None)
+    monkeypatch.setattr(remote_session, "inbound_connections", lambda *a, **kw: [])
+
+
+@pytest.fixture(autouse=True)
 def fresh_counter_baseline():
     """The watchdog remembers counter readings between checks; no test inherits another's."""
     from ttp.watchdog import integrity

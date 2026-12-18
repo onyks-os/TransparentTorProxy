@@ -167,8 +167,8 @@ class Experiment:
     def profile(self, profile):
         # --ipv6: the experiment checks IPv6 virtual addresses too (#319 blocks IPv6 by default).
         argv = ["ttp", "start", "--no-watchdog", "--ipv6", "--bootstrap-timeout", "300"]
-        if profile == "strict":
-            argv.append("--no-lan-bypass")
+        if profile == "lan":
+            argv.append("--lan-bypass")
         self.command(argv)
         with Controller.from_socket_file("/run/tor/ttp/control.sock") as controller:
             controller.authenticate()

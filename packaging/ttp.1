@@ -84,8 +84,11 @@ Port for Tor's DNSPort redirect. Default: 9054.
 \fB\-\-allow\-root\fR
 Allow root processes to bypass Tor routing (not recommended, increases leak risk).
 .TP
+\fB\-\-lan\-bypass\fR
+Let traffic to local subnets (RFC 1918, link-local, ULA) bypass Tor, in cleartext. Off by default; needed to keep inbound LAN sessions such as SSH.
+.TP
 \fB\-\-no\-lan\-bypass\fR
-Do not bypass Tor routing for local subnets (RFC 1918 & Link-Local).
+Deprecated: the LAN bypass is off by default (removed in 0.8.0).
 .TP
 \fB\-\-watchdog\fR, \fB\-w\fR, \fB\-\-no\-watchdog\fR
 The watchdog is on by default and required. --no-watchdog is for debugging only: no continuous fault detection. --watchdog is deprecated (removed in 0.8.0).
@@ -141,8 +144,11 @@ Port for Tor's DNSPort redirect. Default: 9054.
 \fB\-\-allow\-root\fR
 Allow root processes to bypass Tor routing (not recommended, increases leak risk).
 .TP
+\fB\-\-lan\-bypass\fR
+Let traffic to local subnets (RFC 1918, link-local, ULA) bypass Tor, in cleartext. Off by default; needed to keep inbound LAN sessions such as SSH.
+.TP
 \fB\-\-no\-lan\-bypass\fR
-Do not bypass Tor routing for local subnets (RFC 1918 & Link-Local).
+Deprecated: the LAN bypass is off by default (removed in 0.8.0).
 .TP
 \fB\-\-watchdog\fR, \fB\-w\fR, \fB\-\-no\-watchdog\fR
 The watchdog is on by default and required. --no-watchdog is for debugging only: no continuous fault detection. --watchdog is deprecated (removed in 0.8.0).
