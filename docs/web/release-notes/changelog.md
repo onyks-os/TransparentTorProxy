@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The LAN bypass is now off by default (#329): traffic to RFC 1918 and
+  link-local networks goes through Tor like everything else, as
+  `--no-lan-bypass` did before. `--lan-bypass` opens it again, with a warning
+  that LAN traffic leaves in cleartext. `--no-lan-bypass` still works but is
+  deprecated, and is removed in 0.8.0. A `--require-vpn` session no longer
+  needs it. Replies to inbound connections leave only through an exemption,
+  so `ttp start` and `ttp restart` now refuse, before changing anything, to
+  run inside an SSH session they would cut: one from the LAN is kept with
+  `--lan-bypass`, one from a public address cannot be kept (that was already
+  true). With `--allow-root`, `--bypass-user` or `--bypass-group` there is no
+  refusal, since sshd's sockets belong to root. Other inbound TCP connections
+  the session would cut are listed as a warning.
+- IPv6 is now blocked by default (#319): `ttp start` drops all outgoing IPv6,
+  as `--no-ipv6` did before. `--ipv6` opts in to routing IPv6 through Tor
+  (when the host has IPv6 loopback), and a `--require-vpn` session with
+  `--ipv6` needs a tunnel that covers IPv6. `--no-ipv6` still works but is
+  deprecated, and is removed in 0.8.0.
+- The watchdog is part of TTP's core and is now on by default (#318):
+  `watchdog.enabled` defaults to `true`, and every session with the managed
+  Tor service starts it. `--no-watchdog` (or `enabled = false` in
+  `/etc/ttp/ttp.conf`) is for debugging only: `ttp start` prints a warning that
+  nothing supervises the session. `--watchdog` still works but is deprecated,
+  and is removed in 0.8.0. With `--external-daemon` there is no managed
+  service to supervise, so `ttp start` reports that the watchdog cannot run;
+  asking for it explicitly is still refused.
+
 - The reviewed locks keep typer below 0.29 (`requirements/caps.in`, #328).
   typer 0.29.0 made Pydantic, with its compiled `pydantic-core`, a required
   dependency, and every `ttp` command runs as root: the runtime lock no

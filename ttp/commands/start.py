@@ -67,6 +67,44 @@ __all__ = [
 ]
 
 
+def _select_ipv6(flag: bool | None) -> bool:
+    """Return whether IPv6 is blocked: the default unless --ipv6 opts in (#319)."""
+    if flag is False:
+        console.print(
+            f"{_PREFIX} [yellow]--no-ipv6 is deprecated: IPv6 is blocked by default. "
+            "The option will be removed in 0.8.0.[/]"
+        )
+    return flag is not True
+
+
+def _select_watchdog(flag: bool | None, enabled: bool, external_daemon: bool) -> bool:
+    """The watchdog is part of the core: on unless it cannot run or is turned off for debugging.
+
+    *flag* is --watchdog/--no-watchdog (None when absent); *enabled* is the
+    resolved setting, which the flag already overrides. With --external-daemon
+    there is no managed ttp-tor service to supervise, so the watchdog cannot
+    run: that is reported, not silently skipped. An explicit --watchdog with
+    --external-daemon is still refused later as a configuration conflict.
+    """
+    if flag is True:
+        console.print(
+            f"{_PREFIX} [yellow]--watchdog is deprecated: the watchdog is on by default. "
+            "The option will be removed in 0.8.0.[/]"
+        )
+    if external_daemon and flag is None:
+        if enabled:
+            console.print(
+                f"{_PREFIX} [bold yellow]Watchdog unavailable with --external-daemon: it supervises the "
+                "managed ttp-tor service. This session has no continuous fault detection.[/]"
+            )
+        return False
+    if not enabled:
+        console.print(
+            f"{_PREFIX} [bold red]WARNING: watchdog turned off (debugging only). Nothing will notice a ruleset, "
+            "DNS overlay or Tor service that changes during this session. Do not use this for real traffic.[/]"
+        )
+    return enabled
+
 
 def _select_lan_bypass(lan_bypass: bool, no_lan_bypass: bool) -> None:
     """The LAN bypass is closed by default (#329); --no-lan-bypass is deprecated."""
@@ -80,17 +118,21 @@ def _select_lan_bypass(lan_bypass: bool, no_lan_bypass: bool) -> None:
         )
     if lan_bypass:
         console.print(
-            f"{_PREFIX} [bold yellow]LAN bypass open: traffic to local subnets leaves in cleartext, "
-            "outside Tor.[/]"
+            f"{_PREFIX} [bold yellow]LAN bypass open: traffic to local subnets leaves in cleartext, outside Tor.[/]"
         )
 
 
-def refuse_cut_remote_session(*, lan_bypass: bool, ipv6_blocked: bool) -> None:
-    """Refuse to start inside a remote session the ruleset would cut; warn about the others (#329)."""
+def refuse_cut_remote_session(*, lan_bypass: bool, ipv6_blocked: bool, owners_exempt: bool = False) -> None:
+    """Refuse to start inside a remote session the ruleset would cut; warn about the others (#329).
+
+    *owners_exempt* is set by --allow-root, --bypass-user and --bypass-group:
+    the replies of a server running as an exempted account still leave, and
+    which account owns a connection is not known here, so nothing is refused.
+    """
     from ttp import remote_session
 
     peer = remote_session.remote_peer()
-    if peer is not None:
+    if peer is not None and not owners_exempt:
         reason = remote_session.refusal(peer, lan_bypass=lan_bypass, ipv6_blocked=ipv6_blocked)
         if reason:
             _print_error("Remote Session Would Be Cut", reason)
@@ -103,9 +145,9 @@ def refuse_cut_remote_session(*, lan_bypass: bool, ipv6_blocked: bool) -> None:
     if cut:
         listed = ", ".join(f"{address}:{peer_port} -> port {port}" for port, address, peer_port in cut[:10])
         more = f" and {len(cut) - 10} more" if len(cut) > 10 else ""
-        console.print(
-            f"{_PREFIX} [bold yellow]Warning: these inbound connections will be cut: {listed}{more}.[/]"
-        )
+        verb = "may be cut, unless their server runs as an exempted account" if owners_exempt else "will be cut"
+        console.print(f"{_PREFIX} [bold yellow]Warning: these inbound connections {verb}: {listed}{more}.[/]")
+
 
 def _undo_rules_and_tor(external_daemon: bool, transport_port: int, dns_port: int) -> None:
     """Roll back a failed start: Tor's ports are blocked before Tor frees them.
@@ -171,7 +213,10 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
         None,
         "--watchdog/--no-watchdog",
         "-w",
-        help="Start the background watchdog daemon to monitor session integrity.",
+        help=(
+            "The watchdog is on by default and required. --no-watchdog is for debugging only: "
+            "no continuous fault detection. --watchdog is deprecated (removed in 0.8.0)."
+        ),
     ),
     bypass_user: Optional[list[str]] = typer.Option(
         None,
@@ -208,10 +253,13 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
         "--tor-uid",
         help="Specify the numeric UID or username of the Tor process manually in BYOD mode.",
     ),
-    no_ipv6: bool = typer.Option(
-        False,
-        "--no-ipv6",
-        help="Force disable all IPv6 traffic (drops outgoing IPv6 to prevent leaks).",
+    ipv6: Optional[bool] = typer.Option(
+        None,
+        "--ipv6/--no-ipv6",
+        help=(
+            "IPv6 is blocked by default (outgoing IPv6 is dropped). --ipv6 routes it through Tor instead. "
+            "--no-ipv6 is deprecated (removed in 0.8.0)."
+        ),
     ),
     notifications: Optional[bool] = typer.Option(
         None,
@@ -235,6 +283,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     """
     _require_root()
     require_systemd()
+    no_ipv6 = _select_ipv6(ipv6)
     _select_lan_bypass(lan_bypass, no_lan_bypass)
 
     try:
@@ -242,7 +291,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     except SettingsError as exc:
         _print_error("Invalid Configuration", str(exc))
         raise typer.Exit(code=1)
-    watchdog = selected.settings.watchdog.enabled
+    watchdog = _select_watchdog(watchdog, selected.settings.watchdog.enabled, external_daemon)
     vpn_policy = None
     if require_vpn is not None:
         from ttp.vpn import GUIDE, VPNError, inspect_profile
@@ -283,7 +332,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     if external_daemon and watchdog:
         _print_error(
             "Configuration Conflict",
-            "Watchdog daemon cannot be used in external-daemon mode as it relies on systemd.",
+            "The watchdog supervises the managed ttp-tor service: it cannot run with --external-daemon.",
         )
         raise typer.Exit(code=1)
 
@@ -300,19 +349,19 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     from ttp import tor_detect
 
     ipv6_supported = tor_detect.is_ipv6_supported()
-    if no_ipv6:
-        if not ipv6_supported:
-            console.print(
-                f"{_PREFIX} [bold yellow]Warning: IPv6 is not supported by the system. "
-                "The --no-ipv6 flag is superfluous.[/bold yellow]"
-            )
-        else:
-            console.print(
-                f"{_PREFIX} IPv6 traffic will be dropped to prevent leaks (disabled via --no-ipv6), "
-                "even though the system supports IPv6."
-            )
+    if not no_ipv6 and not ipv6_supported:
+        console.print(
+            f"{_PREFIX} [bold yellow]Warning: IPv6 is not supported by the system. "
+            "The --ipv6 flag has no effect.[/bold yellow]"
+        )
+    elif no_ipv6 and ipv6_supported:
+        console.print(f"{_PREFIX} IPv6 is blocked (the default); use --ipv6 to route it through Tor.")
 
-    refuse_cut_remote_session(lan_bypass=lan_bypass, ipv6_blocked=no_ipv6)
+    refuse_cut_remote_session(
+        lan_bypass=lan_bypass,
+        ipv6_blocked=no_ipv6,
+        owners_exempt=bool(allow_root or bypass_user or bypass_group),
+    )
     check_session_state()
 
     if allow_root:
@@ -578,7 +627,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
 
     console.print(f"{_PREFIX} [bold green]Session active; selected startup requirements satisfied.[/]")
     if not watchdog:
-        console.print(f"{_PREFIX} Watchdog not selected: no continuous fault detection or asynchronous fault alerts.")
+        console.print(f"{_PREFIX} [bold yellow]Watchdog off: no continuous fault detection or fault alerts.[/]")
     console.print(f"{_PREFIX} Use 'ttp stop' to terminate. 'ttp refresh' to change IP.")
     if ux.should_show_star_message():
         console.print("\n[dim]Thanks for using TTP! Starring the repo on GitHub helps the project grow.[/]")

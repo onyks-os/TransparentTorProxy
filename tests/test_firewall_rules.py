@@ -100,7 +100,7 @@ def test_filter_out_chain_ipv6_supported():
     ):
         mock_pwd.return_value = MagicMock(pw_uid=110)
 
-        apply_rules(tor_user="debian-tor")
+        apply_rules(tor_user="debian-tor", lan_bypass=True)
         ruleset = mock_run_string.call_args[0][0]
 
         assert "chain filter_out" in ruleset

@@ -99,7 +99,7 @@ beacon control-close
 MODES="stop restore-only restart"
 declare -A START_RC COUNT RC
 for mode in $MODES; do
-    START_RC[$mode]="$(vm_ssh "sudo ttp start --bootstrap-timeout 300 >/var/tmp/start-$mode.log 2>&1; echo \$?" | tail -1)"
+    START_RC[$mode]="$(vm_ssh "sudo ttp start --lan-bypass --bootstrap-timeout 300 >/var/tmp/start-$mode.log 2>&1; echo \$?" | tail -1)"
     beacon "$mode-open"
     sockets_start "$mode"
     sleep 5
@@ -107,7 +107,7 @@ for mode in $MODES; do
     case "$mode" in
     stop) cmd="ttp stop" ;;
     restore-only) cmd="ttp stop --restore-only" ;;
-    restart) cmd="ttp restart --bootstrap-timeout 300" ;;
+    restart) cmd="ttp restart --lan-bypass --bootstrap-timeout 300" ;;
     esac
     RC[$mode]="$(vm_ssh "sudo $cmd >/var/tmp/teardown-$mode.log 2>&1; echo \$?" | tail -1)"
     vm_ssh "cat /var/tmp/teardown-$mode.log" >"$VM_WORK/teardown-$mode.log" 2>&1 || true
@@ -119,7 +119,7 @@ for mode in $MODES; do
 done
 
 # --- ordering: nothing direct before the deliberate release --------------------
-ORDER_START="$(vm_ssh "sudo ttp start --bootstrap-timeout 300 >/var/tmp/start-ordered.log 2>&1; echo \$?" | tail -1)"
+ORDER_START="$(vm_ssh "sudo ttp start --lan-bypass --bootstrap-timeout 300 >/var/tmp/start-ordered.log 2>&1; echo \$?" | tail -1)"
 beacon ordered-open
 streams_start ordered
 sleep 5
@@ -137,7 +137,7 @@ INTERRUPTED="lockdown tor sockets release dns"
 declare -A ISTART ICOUNT IRC RERUN
 for phase in $INTERRUPTED; do
     name="interrupted-$phase"
-    ISTART[$phase]="$(vm_ssh "sudo ttp start --bootstrap-timeout 300 >/var/tmp/start-$name.log 2>&1; echo \$?" | tail -1)"
+    ISTART[$phase]="$(vm_ssh "sudo ttp start --lan-bypass --bootstrap-timeout 300 >/var/tmp/start-$name.log 2>&1; echo \$?" | tail -1)"
     beacon "$name-open"
     sockets_start "$name"
     sleep 5

@@ -220,10 +220,12 @@ def _build_ruleset(
         counter cleartext_rejected {{ }}
         counter dns_unredirected_rejected {{ }}
 
-        # nat prerouting: Handles redirection for incoming traffic from other network namespaces/interfaces
-        # (e.g., virtual interfaces for VMs or Docker containers).
-        # Hook: prerouting (runs before routing decisions are made for incoming packets).
-        # Invariant: Redirection rules mirror output chain to ensure gateway traffic is equally sandboxed.
+        # nat prerouting: kept for a future gateway mode (see ROADMAP); today it has no effect.
+        # It DNATs DNS and TCP arriving from other interfaces (VMs, containers) to Tor's loopback
+        # ports, but the kernel drops a packet from another interface addressed to loopback
+        # (route_localnet=0, which TTP never changes) and filter_in drops it even if that setting
+        # is on. So this traffic does not reach Tor and does not leave: it is lost. TTP is not a
+        # gateway, and nothing here should be read as sandboxing other machines' traffic.
         chain prerouting {{
             type nat hook prerouting priority dstnat; policy accept;
             # Redirect external DNS queries to local Tor DNSPort

@@ -58,7 +58,7 @@ class Topology:
     def describe(self) -> str:
         underlay = {(True, False): "IPv4", (False, True): "IPv6", (True, True): "dual-stack"}
         return f"{underlay[self.underlay4, self.underlay6]} underlay, IPv{6 if self.endpoint6 else 4} endpoint, " + (
-            "dual-stack tunnel" if self.tunnel6 else "IPv4 tunnel with --no-ipv6"
+            "dual-stack tunnel" if self.tunnel6 else "IPv4 tunnel, IPv6 blocked"
         )
 
 
@@ -668,10 +668,10 @@ dns-search=~.;
                 if missing:
                     raise RuntimeError(f"{name}: capture did not detect reachable direct canaries {missing}")
 
-            no_ipv6 = "" if topology.tunnel6 else " --no-ipv6"
+            ipv6 = " --ipv6" if topology.tunnel6 else ""
             bridge_args = f" --use-bridges --bridge {shlex.quote(bridge_line)}" if bridge_line else ""
             start = (
-                f"ttp start --require-vpn {UUID} --watchdog --no-lan-bypass{no_ipv6} --bootstrap-timeout 300"
+                f"ttp start --require-vpn {UUID} --watchdog{ipv6} --bootstrap-timeout 300"
                 + bridge_args
             )
             # Force physical routing before/after protection for an honest leak control.

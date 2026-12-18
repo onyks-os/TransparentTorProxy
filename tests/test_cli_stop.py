@@ -261,7 +261,7 @@ def test_restart_active_session(mock_read, mock_stop, mock_sleep, mock_start):
     assert kwargs["dns_port"] == 9054
     assert kwargs["allow_root"] is False
     assert kwargs["external_daemon"] is False
-    assert kwargs["no_ipv6"] is False
+    assert kwargs["ipv6"] is None
 
 
 @patch("ttp.commands.stop_restart.start_command", side_effect=typer.Exit(code=ExitCode.UNVERIFIED))
@@ -298,7 +298,7 @@ def test_restart_inactive_session(mock_read, mock_stop, mock_start):
     assert kwargs["dns_port"] == 9054
     assert kwargs["allow_root"] is False
     assert kwargs["external_daemon"] is False
-    assert kwargs["no_ipv6"] is False
+    assert kwargs["ipv6"] is None
 
 
 # check

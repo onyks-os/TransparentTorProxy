@@ -58,8 +58,8 @@ Most commands require root privileges (`sudo`). Exceptions are noted in the tabl
 | `--transport-port`, `-t` | `int` | `9041`   | Tor TransPort.                                                                                |
 | `--dns-port`, `-d`    | `int` | `9054`      | Tor DNSPort.                                                                                  |
 | `--allow-root`        | flag  | off         | Exempt root (`uid 0`) processes from Tor routing (allows direct internet for system updates). |
-| `--no-lan-bypass`     | flag  | off         | Disable LAN bypass: all RFC 1918 and link-local traffic is also routed through Tor.           |
-| `--no-ipv6`           | flag  | off         | Force disable all IPv6 traffic (drops outgoing IPv6 to prevent leaks).                        |
+| `--lan-bypass`        | flag  | off         | Leave RFC 1918 and link-local traffic out of Tor, in cleartext. `--no-lan-bypass` is deprecated. |
+| `--ipv6`/`--no-ipv6`  | flag  | blocked     | IPv6 is dropped by default; `--ipv6` routes it through Tor. `--no-ipv6` is deprecated.        |
 | `--watchdog/--no-watchdog`, `-w` | flag | config (off) | Require useful-progress supervision and startup readiness. |
 | `--bypass-user`       | `str` | —           | System users whose traffic bypasses Tor; repeat the option or separate names with commas.     |
 | `--bypass-group`      | `str` | —           | System groups whose traffic bypasses Tor; repeat the option or separate names with commas.    |
@@ -70,13 +70,13 @@ Most commands require root privileges (`sudo`). Exceptions are noted in the tabl
 | `--tor-uid`           | `str` | —           | UID or user name of the host's Tor process in BYOD mode.                                      |
 | `--notifications/--no-notifications` | flag | config (off) | Desktop notifications for the initiating user; independent of the watchdog. |
 | `--notification-user` | `str` | —           | Desktop recipient for a direct root invocation; requires notifications.                       |
-| `--require-vpn`       | UUID  | —           | Require an active full-tunnel NetworkManager WireGuard profile before Tor; needs `--watchdog`, `--no-lan-bypass`, managed Tor and no bypass. See the [VPN guide](web/how-to/vpn.md). |
+| `--require-vpn`       | UUID  | —           | Require an active full-tunnel NetworkManager WireGuard profile before Tor; needs the watchdog, no `--lan-bypass`, managed Tor and no bypass. See the [VPN guide](web/how-to/vpn.md). |
 
 ### 1.4 Configuration and exit codes
 
-`ttp start --require-vpn UUID --watchdog --no-lan-bypass` selects an already
+`ttp start --require-vpn UUID` selects an already
 active native NetworkManager WireGuard full tunnel, one peer and a stable
-numeric endpoint. Require full IPv6 coverage or explicit `--no-ipv6`. Root,
+numeric endpoint. Require full IPv6 coverage with `--ipv6`; IPv6 is otherwise blocked. Root,
 UID/GID, cgroup and LAN bypass, external Tor and restart are refused in this
 mode. See the [VPN requirements and recovery guide](web/how-to/vpn.md) before
 using it; its release qualification remains mandatory.
@@ -198,7 +198,7 @@ TTP creates a dedicated, isolated nftables table that does not interfere with an
 
 | Chain        | Hook         | Type     | Purpose                                                   |
 | :----------- | :----------- | :------- | :-------------------------------------------------------- |
-| `prerouting` | `prerouting` | `nat`    | Redirects DNS and TCP arriving from other interfaces to Tor's ports. Tor listens only on loopback, so that traffic does not reach Tor: TTP has no gateway mode yet ([roadmap](../ROADMAP.md#isolation-model--deferred-until-core-hardening-is-qualified)) |
+| `prerouting` | `prerouting` | `nat`    | Kept for a future gateway mode; **no effect today**. It DNATs DNS and TCP arriving from other interfaces to Tor's loopback ports, but the kernel (with `route_localnet=0`) and `filter_in` drop such packets, so that traffic neither reaches Tor nor leaves: TTP has no gateway mode yet ([roadmap](../ROADMAP.md#isolation-model--deferred-until-core-hardening-is-qualified)) |
 | `output`     | `output`     | `nat`    | Redirects local TCP and DNS to Tor ports                  |
 | `filter_out` | `output`     | `filter` | Kill-switch: drops/rejects traffic that bypasses Tor      |
 | `filter_forward` | `forward` | `filter` | `policy drop`: no traffic is forwarded around Tor     |
@@ -208,12 +208,12 @@ TTP creates a dedicated, isolated nftables table that does not interfere with an
 0. **Teardown Lockdown**: drop all outbound traffic except loopback and the Tor UID (inserted dynamically during the teardown sequence)
 0b. **Active Socket Slaughter**: TCP Reset (`meta l4proto tcp counter reject with tcp reset`) and UDP Port Unreachable (`meta l4proto udp counter reject`) rules (inserted dynamically at the start of final ruleset removal)
 1. Exempt the Tor process user (prevents routing loops)
-2. Drop all IPv6 (`meta nfproto ipv6 drop`) if IPv6 loopback is not supported or `--no-ipv6` is passed. Placed before every exemption below, because `meta skuid`/`skgid` and `socket cgroupv2` match both families
+2. Drop all IPv6 (`meta nfproto ipv6 drop`) if IPv6 loopback is not supported or `--ipv6` is not passed. Placed before every exemption below, because `meta skuid`/`skgid` and `socket cgroupv2` match both families
 3. Exempt bypass users/groups (`meta skuid`/`meta skgid`) and the `ttp bypass` cgroup
 4. Drop every packet from `systemd-resolved`'s UID not addressed to loopback (when resolved is active)
 5. Exempt root processes (if `--allow-root` is set)
 6. Reject DNS whose original destination was port 53 but that is not headed for Tor's DNSPort - a foreign NAT chain redirected it first. Counted as `dns_unredirected_rejected`; must precede the LAN bypass
-7. LAN bypass: accept RFC 1918, link-local and IPv6 unique-local/link-local destinations (`--no-lan-bypass` removes it)
+7. LAN bypass (only with `--lan-bypass`): accept RFC 1918, link-local and IPv6 unique-local/link-local destinations
 8. Accept loopback destinations, and destinations that are the host's own addresses (`fib daddr type local`)
 9. Reject `tcp dport 853` and known DoH resolver IPs on 443 (TCP and UDP). Defence in depth only: a non-bypassed connection has already been redirected to `127.0.0.1` by `nat output`, so these fire only if that redirect failed. Counted as `dot_rejected` / `doh_rejected`
 10. **Kill-Switch**: reject everything else - TCP with a reset, so a connection opened before `ttp start` ends at its next packet; all other protocols with ICMP. Counted as `cleartext_rejected`

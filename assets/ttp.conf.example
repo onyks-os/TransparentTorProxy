@@ -6,7 +6,9 @@
 # its matching enabled setting. Notifications never require a watchdog.
 
 [watchdog]
-# enabled = false
+# The watchdog is part of TTP's core. Setting this to false is for debugging only:
+# ttp start then warns that nothing supervises the session.
+# enabled = true
 # readiness_timeout = 30
 # heartbeat_interval = 5
 # service_timeout = 30

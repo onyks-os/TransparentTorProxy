@@ -77,7 +77,8 @@ vm_log "installed $(basename "$deb"); account: $(vm_ssh 'getent passwd ttp-watch
 vm_ssh 'test -x /usr/lib/polkit-1/polkitd' || { result FAIL "polkitd installed with the package" "absent"; exit 1; }
 result PASS "polkitd installed with the package" "/usr/lib/polkit-1/polkitd"
 
-vm_ssh 'sudo ttp start --watchdog --bootstrap-timeout 300' >"$VM_WORK/heal-start.log" 2>&1 ||
+# --lan-bypass keeps the harness's SSH channel (QEMU's private address, #329).
+vm_ssh 'sudo ttp start --lan-bypass --bootstrap-timeout 300' >"$VM_WORK/heal-start.log" 2>&1 ||
     { tail -20 "$VM_WORK/heal-start.log"; vm_log "ttp start failed"; exit 1; }
 deadline=$((SECONDS + 60))
 until [ "$(vm_ssh 'systemctl is-active ttp-watchdog' || true)" = active ]; do

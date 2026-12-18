@@ -21,7 +21,7 @@ and [Whonix's comparison](https://www.whonix.org/wiki/Tunnels).
 | VPN backend | Native NetworkManager WireGuard; already active before TTP |
 | Selection | Explicit NetworkManager connection UUID; no guessing by interface name |
 | Peers | Exactly one, with a numeric fixed IP and port |
-| Routing | Full IPv4 tunnel; full IPv6 tunnel or explicit `--no-ipv6` |
+| Routing | Full IPv4 tunnel; full IPv6 tunnel with `--ipv6`, else IPv6 blocked |
 | Physical underlay | Ordinary Ethernet/Wi-Fi, VM Ethernet or veth; VLAN, bridge, bond and other virtual underlays are refused in the initial implementation |
 | Supervision | Watchdog required; optional desktop notifications remain independent |
 | Service teardown | Unified cgroup v2; retain protection until the managed Tor cgroup is empty |
@@ -65,8 +65,8 @@ grep -iE '^(Endpoint|AllowedIPs)|^\[Peer\]' wg0.conf
   address, and write it in place of the name. If the provider later moves that
   address, the tunnel stops connecting and you repeat this step; TTP never
   falls back to the name.
-- **`AllowedIPs` is the full tunnel**: `0.0.0.0/0`, plus `::/0` unless you
-  will start with `--no-ipv6`. A list of networks is a split tunnel, which is
+- **`AllowedIPs` is the full tunnel**: `0.0.0.0/0`, plus `::/0` if you
+  will start with `--ipv6`. A list of networks is a split tunnel, which is
   refused.
 
 Import it, give it a WireGuard firewall mark (TTP requires a nonzero one, and
@@ -96,11 +96,10 @@ nmcli -f NAME,UUID,TYPE,DEVICE connection show --active
 Then select that connection explicitly (replace the sample UUID):
 
 ```bash
-sudo ttp start --require-vpn 12345678-1234-4234-8234-123456789012 \
-  --watchdog --no-lan-bypass --no-ipv6
+sudo ttp start --require-vpn 12345678-1234-4234-8234-123456789012
 ```
 
-Omit `--no-ipv6` only when the selected VPN covers IPv6 as well. Add
+IPv6 is blocked by default. Add `--ipv6` only when the selected VPN covers IPv6 as well. Add
 `--notifications` if you want optional desktop delivery. For direct root
 invocations, select a notification recipient as described in
 [Supervision and notifications](session-observations.md).

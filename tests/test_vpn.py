@@ -150,7 +150,13 @@ def test_uncertain_tor_stop_cannot_release_guard(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "flags", [[], ["--no-lan-bypass"], ["--watchdog"], ["--watchdog", "--no-lan-bypass", "--allow-root"]]
+    "flags",
+    [
+        ["--lan-bypass"],
+        ["--no-lan-bypass", "--no-watchdog"],
+        ["--watchdog"],
+        ["--watchdog", "--no-lan-bypass", "--allow-root"],
+    ],
 )
 def test_vpn_requirements_fail_before_network_mutation(flags, monkeypatch):
     monkeypatch.setattr("ttp.commands.start._require_root", lambda: None)

@@ -11,6 +11,8 @@ SPDX-License-Identifier: MIT
   TTP - Transparent Tor Proxy
 </h1> -->
 
+---
+
 <h4 align="center">A Linux CLI tool that transparently routes <b>all system traffic</b> through the Tor network using nftables.</h4>
 
 <p align="center">
@@ -27,12 +29,26 @@ SPDX-License-Identifier: MIT
 <p align="center">
   <a href="#features">Features</a> •
   <a href="#requirements">Requirements</a> •
+  <a href="#download">Download</a> •
   <a href="#installation">Installation</a> •
   <a href="#usage">Usage</a> •
   <a href="#how-it-works">How It Works</a> •
   <a href="#verification">Verification</a> •
   <a href="#contributing">Contribute</a>
 </p>
+
+---
+
+## Download
+
+| Distro | Download | Install |
+| --- | --- | --- |
+| Debian 13+ · Ubuntu 24.04+ | [![Download the .deb](https://img.shields.io/badge/Download-.deb-A81D33?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/onyks-os/TransparentTorProxy/releases/download/v0.5.2/transparent-tor-proxy_0.5.2_all.deb) | `sudo apt install ./transparent-tor-proxy_0.5.2_all.deb` |
+| Fedora 44 | [![Download the Fedora 44 .rpm](https://img.shields.io/badge/Download-.rpm-51A2DA?style=for-the-badge&logo=fedora&logoColor=white)](https://github.com/onyks-os/TransparentTorProxy/releases/download/v0.5.2/transparent-tor-proxy-0.5.2-1.fc44.noarch.rpm) | `sudo dnf install ./transparent-tor-proxy-0.5.2-1.fc44.noarch.rpm` |
+| Fedora 45 | [![Download the Fedora 45 .rpm](https://img.shields.io/badge/Download-.rpm-294172?style=for-the-badge&logo=fedora&logoColor=white)](https://github.com/onyks-os/TransparentTorProxy/releases/download/v0.5.2/transparent-tor-proxy-0.5.2-1.fc45.noarch.rpm) | `sudo dnf install ./transparent-tor-proxy-0.5.2-1.fc45.noarch.rpm` |
+| Arch Linux | [![Arch Linux AUR package](https://img.shields.io/badge/AUR-package-1793D1?style=for-the-badge&logo=archlinux&logoColor=white)](https://aur.archlinux.org/packages/transparent-tor-proxy) | `yay -S transparent-tor-proxy` |
+
+<sub>Signatures, checksums and SBOMs: [all release assets](https://github.com/onyks-os/TransparentTorProxy/releases/latest), checked with the [verification guide](docs/verification.md). Other methods (source install, pipx, PyPI): [Installation](#installation).</sub>
 
 ---
 
@@ -57,7 +73,7 @@ No per-application setup needed - just `sudo ttp start` and **every connection**
 > **New in 0.5.0:** required watchdog readiness, typed session evidence and
 > optional desktop notifications. Read the
 > [operator guide](docs/web/how-to/session-observations.md) for independent
-> `--watchdog` / `--notifications` selection, configurable deadlines, exit codes
+> `--no-watchdog` / `--notifications` selection, configurable deadlines, exit codes
 > and explicit emergency termination.
 >
 > **VPN before Tor (new in 0.5.0):** see the [VPN guide](docs/web/how-to/vpn.md)
@@ -95,7 +111,7 @@ the session kept in `tmpfs`.
 
 ## Features
 
-* **Continuous integrity protection** (`--watchdog`) - a watchdog
+* **Continuous integrity protection** (on by default) - a watchdog
   compares the live `inet ttp` table, rule for rule,
   with the one the session applied, and watches Tor and the DNS overlay. It is
   woken by nftables and inotify events rather than polling, so a flushed or
@@ -107,10 +123,11 @@ the session kept in `tmpfs`.
 * **Split tunnelling** - exempt users or groups (`--bypass-user`,
   `--bypass-group`) with native nftables UID/GID matching, or run a single
   command outside Tor with `ttp bypass <cmd>` via a cgroups v2 slice.
-* **LAN preserved** - private and link-local subnets stay reachable, except
-  the [reserved Tor virtual ranges](docs/web/how-to/onion-addresses.md).
-  Onion mappings take precedence over LAN bypass; ordinary `fd00::/8` ULA
-  networks remain available.
+* **LAN closed by default** - private and link-local subnets go through Tor
+  too; `--lan-bypass` leaves them reachable, except the
+  [reserved Tor virtual ranges](docs/web/how-to/onion-addresses.md): onion
+  mappings take precedence over it. Over SSH, `ttp start` refuses to cut its
+  own session.
 * **Dual-stack, or no stack** - IPv6 is routed through Tor when loopback
   routing is available, and dropped outright when it is not. There is no third
   option where it leaks.
@@ -141,10 +158,8 @@ Choose the method that best fits your needs. **Native packages are strongly reco
 
 Installing via native packages ensures that all system dependencies (`tor`, `nftables`) and kernel-level optimizations (SELinux) are managed by your OS package manager.
 
-Download the `.deb` or `.rpm` for the version you want from the [latest release](https://github.com/onyks-os/TransparentTorProxy/releases/latest) - the packages are release assets and are not checked into the repository - then install it:
+The [Download](#download) table above has the package and the install command for each distro. The packages are release assets and are not checked into the repository. Notes:
 
-* **Debian / Ubuntu**: `sudo apt install ./transparent-tor-proxy_0.5.2_all.deb`
-* **Fedora 44**: `sudo dnf install ./transparent-tor-proxy-0.5.2-1.fc44.noarch.rpm`
 * **Arch Linux (AUR)**: `yay -S transparent-tor-proxy`, or the equivalent
   command of another AUR helper. Thanks to Rafael Dominiquini, who packaged TTP
   for the [AUR](https://aur.archlinux.org/packages/transparent-tor-proxy) and
@@ -299,7 +314,7 @@ flowchart LR
 1. **Atomic Firewall Redirection**: Generates and loads an isolated `inet ttp` nftables ruleset atomically: TCP is redirected to Tor's TransPort, DNS on port 53 to Tor's DNSPort, and every other packet is rejected.
 2. **DNS Bind-Mount Overlay**: Overlays `/etc/resolv.conf` with a volatile RAM-backed configuration via a kernel-level bind-mount to ensure DNS calls are resolved by Tor.
 3. **Tor Daemon Integration**: Configures, runs, and monitors an isolated Tor instance via volatile systemd services on non-standard ports to prevent port conflicts.
-4. **Session Watchdog** (`--watchdog`): An optional background daemon that verifies the session's integrity on every nftables or inotify event and every 15 seconds. It restarts a failed Tor once; anything else that is not intact - the table, the DNS overlay - engages a fail-closed emergency killswitch, which it holds until `ttp stop`.
+4. **Session Watchdog** (on by default; `--no-watchdog` only for debugging): A background daemon that verifies the session's integrity on every nftables or inotify event and every 15 seconds. It restarts a failed Tor once; anything else that is not intact - the table, the DNS overlay - engages a fail-closed emergency killswitch, which it holds until `ttp stop`.
 
 For a detailed walkthrough of the execution flows, system hooks, security boundaries, and modular components, please refer to the:
 
@@ -322,7 +337,7 @@ TTP releases traffic only when asked to. Until then, a failure leaves it routed 
 >
 > * **Tor Browser**: Applications using an explicit SOCKS5 proxy will create a double Tor hop. Use a regular browser instead while TTP is active.
 > * **DNS-over-HTTPS (DoH)**: Browsers (Firefox, Chrome, Brave, Edge) may use DoH instead of the system resolver. For a process that is not bypassed this is not a leak: DoH is TCP, and all TCP goes through Tor. It does mean a DoH provider sees your queries (from a Tor exit), and some settings make name resolution fail rather than leak. Turning off **DoH / "Secure DNS"** in the browser keeps DNS on Tor's own resolver. What happens to each application-level resolver, and how to check yours: [Applications that resolve DNS on their own](docs/web/how-to/apps-with-own-dns.md).
-> * **IPv6**: Fully supported when available. TTP dynamically detects IPv6 loopback and routes IPv6 traffic through Tor. If the host lacks IPv6 loopback support OR if the `--no-ipv6` option is passed, TTP drops all outgoing IPv6 traffic to prevent leaks.
+> * **IPv6**: Blocked by default: TTP drops all outgoing IPv6 traffic. With `--ipv6`, TTP routes IPv6 traffic through Tor when the host has IPv6 loopback support, and still drops it otherwise.
 > * **Exit IP variation**: Different connections may show different exit IPs due to Tor stream isolation.
 > * **No protection across a reboot**: a session does not survive a reboot, and TTP has no start-at-boot mode. After a reboot TTP is not running and **all traffic is in cleartext**, from early in boot, until you run `ttp start` again. `sudo ttp status` says so (`No active session. Traffic is in cleartext.`), but nothing warns you on its own. This is measured, not assumed: see [section 4.3 of the security assessment](docs/security-assessment.md#43-lifecycle-transitions-what-is-measured-and-what-is-not).
 

@@ -4,7 +4,7 @@ Since the development version for 0.5.0, TTP reserves **10.192.0.0/10** and
 **fc00::/8** for its managed Tor's virtual addresses. They are synthetic
 destinations used for Tor name mappings, not ordinary LAN destinations.
 TCP traffic from non-exempt applications to these ranges is redirected to
-Tor's TransPort **before LAN exemptions**, even with the default LAN bypass.
+Tor's TransPort **before LAN exemptions**, even with `--lan-bypass`.
 Other unredirected traffic to these destinations is rejected before the LAN
 and local-address accepts. DNS retains its earlier interception rules.
 
@@ -28,10 +28,10 @@ Tor handoff. A timeout did not prevent the observed packets from escaping.
 - `10.192.0.0/10` is reserved for Tor. An ordinary LAN service in that range
   cannot be reached directly by a non-exempt application during the session.
 - IPv6 automapping now uses `fc00::/8`, the L=0 half of ULA. Locally assigned
-  ULA networks in `fd00::/8` retain their normal LAN bypass behavior. This is a
+  ULA networks in `fd00::/8` keep their normal behaviour under `--lan-bypass`. This is a
   TTP virtual-address choice, not an assignment of a real routed network.
-- Other private and link-local LAN exceptions remain as documented. Use
-  `--no-lan-bypass` to disable application LAN bypass generally.
+- Other private and link-local LAN exceptions apply only with `--lan-bypass`,
+  which is off by default.
 - Explicit Tor/UID/GID/cgroup/root exemptions retain their own semantics. An
   intentionally exempt application is not covered by the ordinary-actor claim.
 - Automap addresses are session-local. Close applications, stop TTP explicitly

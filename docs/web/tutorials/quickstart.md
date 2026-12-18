@@ -88,7 +88,7 @@ Upon execution, TTP performs the following automated steps:
 3. Overlays `/etc/resolv.conf` to direct system DNS to Tor's DNSPort (`127.0.0.1:9054` by default).
 4. Waits for Tor to bootstrap, then confirms through `check.torproject.org` that traffic actually exits through Tor.
 
-Add `--watchdog` to also start the background integrity watchdog.
+The background integrity watchdog starts with the session. `--no-watchdog` turns it off, for debugging only.
 
 `start` exits `0` when the session is up and verified, `3` when the session is up
 but the Tor check was inconclusive, and `1` when there is no session (the network

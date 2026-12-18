@@ -9,6 +9,12 @@ cleartext, a flow its own server started from outside: rejected.
 
 So ``ttp start`` refuses when it runs inside the remote session it would
 cut, and lists the other inbound connections it is about to cut.
+
+An accepted socket belongs to the account that owns the listening one, so
+with --allow-root, --bypass-user or --bypass-group the replies of a server
+running as that account still leave (sshd runs as root). The owner is not
+known here: with such an exemption the session is not refused, and the list
+says the connections may be cut.
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,15 +78,17 @@ def _peer_of(connection: str) -> str | None:
         return None
 
 
-def remote_peer(environ: dict[str, str] | None = None, pid: int | None = None, proc: Path = _PROC) -> RemotePeer | None:
+def remote_peer(
+    environ: Mapping[str, str] | None = None, pid: int | None = None, proc: Path = _PROC
+) -> RemotePeer | None:
     """Return the SSH peer this process runs under, or None for a local session.
 
     ``sudo`` usually drops ``SSH_CONNECTION``, so the ancestors are read too:
     their environment (root can read it) and whether one of them is sshd.
     """
-    environ = os.environ if environ is None else environ
-    if environ.get("SSH_CONNECTION"):
-        return RemotePeer(_peer_of(environ["SSH_CONNECTION"]), "SSH_CONNECTION")
+    connection = (os.environ if environ is None else environ).get("SSH_CONNECTION")
+    if connection:
+        return RemotePeer(_peer_of(connection), "SSH_CONNECTION")
     current = os.getpid() if pid is None else pid
     for _ in range(_MAX_DEPTH):
         if current <= 1:
@@ -164,8 +173,7 @@ def _address(hexed: str) -> str:
     # The kernel prints each 32-bit word in host byte order.
     if sys.byteorder == "little":
         raw = b"".join(raw[i : i + 4][::-1] for i in range(0, len(raw), 4))
-    packed = raw
-    return str(ipaddress.ip_address(packed))
+    return str(ipaddress.ip_address(raw))
 
 
 _LISTEN, _ESTABLISHED = "0A", "01"

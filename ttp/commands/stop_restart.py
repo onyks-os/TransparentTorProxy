@@ -90,8 +90,11 @@ def restart_command(**options: Any) -> None:
     from ttp.commands.start import refuse_cut_remote_session
 
     # Before the stop: a refusal after it would leave no session at all.
-    ipv6_blocked = options["no_ipv6"] if "no_ipv6" in options else not options.get("ipv6")
-    refuse_cut_remote_session(lan_bypass=options["lan_bypass"], ipv6_blocked=ipv6_blocked)
+    refuse_cut_remote_session(
+        lan_bypass=options["lan_bypass"],
+        ipv6_blocked=options.get("ipv6") is not True,
+        owners_exempt=bool(options.get("allow_root") or options.get("bypass_user") or options.get("bypass_group")),
+    )
     if state.read_lock() is not None:
         console.print(f"{_PREFIX} Stopping current session...")
         _do_stop()

@@ -89,7 +89,7 @@ table inet ttp {
     chain filter_out {                     # filter: the kill-switch
         type filter hook output priority filter; policy accept;
         meta skuid <tor> accept
-        # --no-ipv6 / no IPv6 loopback: drop all IPv6 here, before any exemption
+        # IPv6 not selected (no --ipv6) / no IPv6 loopback: drop all IPv6 here, before any exemption
         # bypass users, groups and the ttp bypass cgroup accept here
         meta skuid <resolved> ip daddr != 127.0.0.1 drop
         # DNS whose original destination was port 53 but that is not headed
@@ -119,8 +119,8 @@ comments included.
    Root is exempt only with `--allow-root`.
 2. **DNS**: UDP and TCP port 53 are redirected to Tor's DNSPort, *before* the LAN
    bypass, so a LAN resolver cannot receive a cleartext query.
-3. **LAN and loopback**: RFC 1918, link-local and loopback destinations are left
-   alone (`--no-lan-bypass` removes the LAN part).
+3. **LAN and loopback**: loopback destinations are left alone, and with
+   `--lan-bypass` RFC 1918 and link-local ones too (off by default).
 4. **TCP**: every remaining TCP connection is redirected to Tor's TransPort.
 5. **Kill-switch**: whatever reaches the bottom of `filter_out` is rejected - UDP,
    ICMP, raw sockets, and TCP that somehow escaped the redirect. TCP gets a reset

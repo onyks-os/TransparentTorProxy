@@ -39,19 +39,19 @@ TTP is a Linux system utility that transparently routes all TCP and DNS traffic 
 
     ---
 
-    With `--watchdog`, a background daemon driven by a finite state machine is woken by nftables and inotify events and compares the live table, rule for rule, with the one the session applied. A failed Tor is restarted; a changed table or DNS overlay engages an emergency killswitch, held until `ttp stop`.
+    A background watchdog, on by default, driven by a finite state machine is woken by nftables and inotify events and compares the live table, rule for rule, with the one the session applied. A failed Tor is restarted; a changed table or DNS overlay engages an emergency killswitch, held until `ttp stop`.
 
 - **Subnet and Process Exclusion**
 
     ---
 
-    Local networks (RFC 1918 and link-local) stay reachable by default (`--no-lan-bypass` routes them through Tor too), and users, groups or single commands can be exempted (`--bypass-user`, `--bypass-group`, `sudo ttp bypass`).
+    Local networks (RFC 1918 and link-local) go through Tor too by default; `--lan-bypass` leaves them reachable directly. Users, groups or single commands can be exempted (`--bypass-user`, `--bypass-group`, `sudo ttp bypass`).
 
 - **IPv6 Leak Prevention**
 
     ---
 
-    Ensures zero IPv6 leaks through explicit dual-stack redirection rules or a hard outbound drop policy (`--no-ipv6`).
+    Ensures zero IPv6 leaks through explicit dual-stack redirection rules or a hard outbound drop policy (the default; `--ipv6` opts in to redirection).
 
 </div>
 
@@ -61,7 +61,7 @@ TTP is a Linux system utility that transparently routes all TCP and DNS traffic 
 
 ```bash
 # Start a session, with the integrity watchdog
-sudo ttp start --watchdog
+sudo ttp start
 
 # Verify Tor circuit connectivity and public exit IP
 sudo ttp check

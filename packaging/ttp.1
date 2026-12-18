@@ -84,11 +84,14 @@ Port for Tor's DNSPort redirect. Default: 9054.
 \fB\-\-allow\-root\fR
 Allow root processes to bypass Tor routing (not recommended, increases leak risk).
 .TP
+\fB\-\-lan\-bypass\fR
+Let traffic to local subnets (RFC 1918, link-local, ULA) bypass Tor, in cleartext. Off by default; needed to keep inbound LAN sessions such as SSH.
+.TP
 \fB\-\-no\-lan\-bypass\fR
-Do not bypass Tor routing for local subnets (RFC 1918 & Link-Local).
+Deprecated: the LAN bypass is off by default (removed in 0.8.0).
 .TP
 \fB\-\-watchdog\fR, \fB\-w\fR, \fB\-\-no\-watchdog\fR
-Start the background watchdog daemon to monitor session integrity.
+The watchdog is on by default and required. --no-watchdog is for debugging only: no continuous fault detection. --watchdog is deprecated (removed in 0.8.0).
 .TP
 \fB\-\-bypass\-user\fR \fIBYPASS_USER\fR
 System user(s) to bypass Tor routing.
@@ -111,8 +114,8 @@ Run TTP in BYOD mode, delegating Tor lifecycle management to the host.
 \fB\-\-tor\-uid\fR \fITOR_UID\fR
 Specify the numeric UID or username of the Tor process manually in BYOD mode.
 .TP
-\fB\-\-no\-ipv6\fR
-Force disable all IPv6 traffic (drops outgoing IPv6 to prevent leaks).
+\fB\-\-ipv6\fR, \fB\-\-no\-ipv6\fR
+IPv6 is blocked by default (outgoing IPv6 is dropped). --ipv6 routes it through Tor instead. --no-ipv6 is deprecated (removed in 0.8.0).
 .TP
 \fB\-\-notifications\fR, \fB\-\-no\-notifications\fR
 Enable optional desktop notifications for the initiating user.
@@ -141,11 +144,14 @@ Port for Tor's DNSPort redirect. Default: 9054.
 \fB\-\-allow\-root\fR
 Allow root processes to bypass Tor routing (not recommended, increases leak risk).
 .TP
+\fB\-\-lan\-bypass\fR
+Let traffic to local subnets (RFC 1918, link-local, ULA) bypass Tor, in cleartext. Off by default; needed to keep inbound LAN sessions such as SSH.
+.TP
 \fB\-\-no\-lan\-bypass\fR
-Do not bypass Tor routing for local subnets (RFC 1918 & Link-Local).
+Deprecated: the LAN bypass is off by default (removed in 0.8.0).
 .TP
 \fB\-\-watchdog\fR, \fB\-w\fR, \fB\-\-no\-watchdog\fR
-Start the background watchdog daemon to monitor session integrity.
+The watchdog is on by default and required. --no-watchdog is for debugging only: no continuous fault detection. --watchdog is deprecated (removed in 0.8.0).
 .TP
 \fB\-\-bypass\-user\fR \fIBYPASS_USER\fR
 System user(s) to bypass Tor routing.
@@ -168,8 +174,8 @@ Run TTP in BYOD mode, delegating Tor lifecycle management to the host.
 \fB\-\-tor\-uid\fR \fITOR_UID\fR
 Specify the numeric UID or username of the Tor process manually in BYOD mode.
 .TP
-\fB\-\-no\-ipv6\fR
-Force disable all IPv6 traffic (drops outgoing IPv6 to prevent leaks).
+\fB\-\-ipv6\fR, \fB\-\-no\-ipv6\fR
+IPv6 is blocked by default (outgoing IPv6 is dropped). --ipv6 routes it through Tor instead. --no-ipv6 is deprecated (removed in 0.8.0).
 .TP
 \fB\-\-notifications\fR, \fB\-\-no\-notifications\fR
 Enable optional desktop notifications for the initiating user.

@@ -66,6 +66,13 @@ def _mock_tmpfs_preflight():
 
 
 @pytest.fixture(autouse=True)
+def _mock_watchdog_start():
+    """The watchdog is on by default (#318); tests that exercise it patch it themselves."""
+    with patch("ttp.watchdog.start_watchdog"):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _mock_root_euid():
     """Most CLI commands require root; mock geteuid to 0 by default."""
     with patch("os.geteuid", return_value=0):
@@ -937,7 +944,48 @@ def test_start_external_daemon_watchdog_conflict():
     result = runner.invoke(app, ["start", "--external-daemon", "--watchdog"])
     assert result.exit_code == 1
     assert "Configuration Conflict" in result.output
-    assert "Watchdog daemon cannot be used in external-daemon mode" in result.output
+    assert "ttp-tor" in result.output
+    assert "--watchdog is deprecated" in result.output
+
+
+class TestWatchdogSelection:
+    """#318: the watchdog is part of the core, on unless it cannot run or is turned off for debugging."""
+
+    def test_on_by_default(self, capsys):
+        from ttp.commands.start import _select_watchdog
+
+        assert _select_watchdog(None, True, external_daemon=False) is True
+        assert "WARNING" not in capsys.readouterr().out
+
+    def test_explicit_watchdog_is_deprecated_but_still_on(self, capsys):
+        from ttp.commands.start import _select_watchdog
+
+        assert _select_watchdog(True, True, external_daemon=False) is True
+        assert "--watchdog is deprecated" in capsys.readouterr().out
+
+    def test_turning_it_off_is_debug_only_and_loud(self, capsys):
+        from ttp.commands.start import _select_watchdog
+
+        assert _select_watchdog(False, False, external_daemon=False) is False
+        out = capsys.readouterr().out
+        assert "WARNING: watchdog turned off (debugging only)" in out
+
+    def test_a_config_file_turning_it_off_gets_the_same_warning(self, capsys):
+        from ttp.commands.start import _select_watchdog
+
+        assert _select_watchdog(None, False, external_daemon=False) is False
+        assert "debugging only" in capsys.readouterr().out
+
+    def test_external_daemon_reports_that_it_cannot_run(self, capsys):
+        from ttp.commands.start import _select_watchdog
+
+        assert _select_watchdog(None, True, external_daemon=True) is False
+        assert "Watchdog unavailable with --external-daemon" in capsys.readouterr().out
+
+    def test_the_default_setting_is_on(self):
+        from ttp.settings import WatchdogSettings
+
+        assert WatchdogSettings().enabled is True
 
 
 @patch("ttp.commands.start._is_port_listening_tcp", return_value=False)
@@ -1082,14 +1130,11 @@ def test_start_no_ipv6_unsupported(
     mock_nft_str,
     mock_base_start,
 ):
-    """Verify superfluous warning is printed when IPv6 is unsupported and --no-ipv6 is passed."""
-    result = runner.invoke(app, ["start", "--no-ipv6"])
+    """IPv6 is blocked by default (#319); --ipv6 on a host without IPv6 has no effect."""
+    result = runner.invoke(app, ["start", "--ipv6"])
     assert result.exit_code == 0, result.output
-    assert "superfluous" in result.output
-
-    ruleset = mock_nft_str.call_args[0][0]
-    assert "meta nfproto ipv6 drop" in ruleset
-    assert mock_write.call_args.kwargs["no_ipv6"] is True
+    assert "--ipv6 flag has no" in result.output
+    assert mock_write.call_args.kwargs["no_ipv6"] is False
 
 
 @patch("ttp.firewall.runner._run_nft_string")
@@ -1105,14 +1150,39 @@ def test_start_no_ipv6_supported(
     mock_nft_str,
     mock_base_start,
 ):
-    """Verify info message is printed when IPv6 is supported and --no-ipv6 is passed."""
-    result = runner.invoke(app, ["start", "--no-ipv6"])
+    """IPv6 is blocked by default (#319), with a pointer to --ipv6."""
+    result = runner.invoke(app, ["start"])
     assert result.exit_code == 0, result.output
-    assert "IPv6 traffic will be dropped" in result.output
+    assert "IPv6 is blocked (the default)" in result.output
+    assert "deprecated" not in result.output
 
     ruleset = mock_nft_str.call_args[0][0]
     assert "meta nfproto ipv6 drop" in ruleset
     assert mock_write.call_args.kwargs["no_ipv6"] is True
+
+
+@patch("ttp.firewall.runner._run_nft_string")
+@patch("ttp.firewall.runner._run_nft")
+@patch("ttp.firewall.runner.pwd.getpwnam", return_value=MagicMock(pw_uid=110))
+@patch("ttp.state.write_lock")
+@patch("ttp.tor_detect.is_ipv6_supported", return_value=True)
+@pytest.mark.parametrize("flag", ["--ipv6", "--no-ipv6"])
+def test_start_ipv6_opt_in_and_deprecated_no_ipv6(
+    mock_ipv6,
+    mock_write,
+    mock_pwd,
+    mock_run_nft,
+    mock_nft_str,
+    mock_base_start,
+    flag,
+):
+    """--ipv6 opts in to IPv6 through Tor; --no-ipv6 still blocks, with a deprecation notice."""
+    result = runner.invoke(app, ["start", flag])
+    assert result.exit_code == 0, result.output
+    blocked = flag == "--no-ipv6"
+    assert ("--no-ipv6 is deprecated" in result.output) is blocked
+    assert ("meta nfproto ipv6 drop" in mock_nft_str.call_args[0][0]) is blocked
+    assert mock_write.call_args.kwargs["no_ipv6"] is blocked
 
 
 # ---------------------------------------------------------------------------
@@ -1623,3 +1693,75 @@ class TestVerifyExternalListeners:
     def test_another_or_unknown_owner_is_refused(self, tcp_owner, udp_owner):
         with pytest.raises(typer.Exit):
             self._run(tcp_owner, udp_owner)
+
+
+class TestRemoteSessionPreflight:
+    """#329: the LAN bypass is closed by default, and a start that would cut its own session is refused."""
+
+    @pytest.fixture
+    def peer(self, monkeypatch):
+        from ttp import remote_session
+
+        def set_peer(address, inbound=()):
+            monkeypatch.setattr(remote_session, "remote_peer", lambda: remote_session.RemotePeer(address, "test"))
+            monkeypatch.setattr(remote_session, "inbound_connections", lambda: list(inbound))
+
+        return set_peer
+
+    def _start(self, *flags):
+        with (
+            patch("ttp.commands.start.check_session_state", side_effect=AssertionError("passed the preflight")),
+            patch("ttp.commands.start.setup_managed_tor") as tor,
+        ):
+            result = runner.invoke(app, ["start", *flags])
+        tor.assert_not_called()
+        return result
+
+    def test_a_public_ssh_session_is_refused_before_anything_changes(self, peer):
+        peer("203.0.113.7")
+        result = self._start()
+        assert result.exit_code == 1
+        assert "Remote Session Would Be Cut" in result.output
+
+    def test_a_lan_ssh_session_is_refused_without_the_bypass(self, peer):
+        peer("192.168.1.9")
+        result = self._start()
+        assert result.exit_code == 1
+        assert "--lan-bypass" in result.output
+
+    def test_a_lan_ssh_session_is_kept_with_the_bypass(self, peer):
+        peer("192.168.1.9")
+        result = self._start("--lan-bypass")
+        assert isinstance(result.exception, AssertionError)  # reached the next step
+        assert "LAN bypass open" in result.output
+
+    def test_an_owner_bypass_is_not_refused_but_warned(self, peer):
+        peer("203.0.113.7", inbound=[(22, "203.0.113.7", 50000)])
+        result = self._start("--allow-root")
+        assert isinstance(result.exception, AssertionError)
+        assert "may be cut, unless their server runs as an exempted account" in " ".join(result.output.split())
+
+    def test_other_inbound_connections_are_listed(self, peer):
+        peer("127.0.0.1", inbound=[(8080, "192.168.1.9", 50000)])
+        result = self._start()
+        assert isinstance(result.exception, AssertionError)
+        assert "will be cut: 192.168.1.9:50000 -> port 8080" in " ".join(result.output.split())
+
+    def test_the_two_lan_options_contradict_each_other(self):
+        result = runner.invoke(app, ["start", "--lan-bypass", "--no-lan-bypass"])
+        assert result.exit_code == 2
+        assert "contradict" in result.output
+
+    def test_no_lan_bypass_is_deprecated(self):
+        from ttp.commands.start import _select_lan_bypass
+
+        with patch("ttp.commands.start.console") as console:
+            _select_lan_bypass(False, True)
+        assert "--no-lan-bypass is deprecated" in console.print.call_args[0][0]
+
+    def test_the_firewall_default_is_closed(self):
+        import inspect
+
+        from ttp.firewall.runner import apply_rules
+
+        assert inspect.signature(apply_rules).parameters["lan_bypass"].default is False

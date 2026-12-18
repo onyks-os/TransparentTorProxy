@@ -91,6 +91,7 @@ markers = [
     "nse: marks tests that require root, NSE, and network namespace privileges",
     "real_binary_lookup: use the real ttp.paths resolver instead of the deterministic test stub",
     "real_redirected_sockets: exercise ttp.firewall.redirected instead of the no-op teardown stub",
+    "real_remote_session: exercise ttp.remote_session instead of the local-console stub",
     "quarantine(until, issue): a flaky test that may fail without failing the run until the date (#249)",
 ]
 # --strict-markers: a typo in a marker name silently deselects the test it was
@@ -163,14 +164,15 @@ filename = "packaging/ttp.1"
 search = "\"ttp {current_version}\""
 replace = "\"ttp {new_version}\""
 
-# One rule for both install lines: the .deb (transparent-tor-proxy_X_all.deb)
-# and the .rpm (transparent-tor-proxy-X-1.fc44.noarch.rpm). A second rule for the
-# same file was not applied on later bumps.
+# One rule for the install lines and the download buttons: the .deb
+# (transparent-tor-proxy_X_all.deb), the .rpm (transparent-tor-proxy-X-1.fc44.noarch.rpm)
+# and the release path (/download/vX/). A second rule for the same file was not
+# applied on later bumps.
 [[tool.bumpversion.files]]
 filename = "README.md"
 regex = true
-search = "transparent-tor-proxy(?P<sep>[_-]){current_version}(?P<rest>_all\\.deb|-1\\.)"
-replace = "transparent-tor-proxy\\g<sep>{new_version}\\g<rest>"
+search = "(?P<pre>transparent-tor-proxy[_-]|/download/v){current_version}(?P<rest>_all\\.deb|-1\\.|/)"
+replace = "\\g<pre>{new_version}\\g<rest>"
 
 [tool.ruff]
 target-version = "py312"
