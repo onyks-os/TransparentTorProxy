@@ -166,3 +166,15 @@ TTP enforces a strict zero-disk residue design policy. All operational data is s
 | `/run/tor/ttp/control.sock` | `tmpfs` | Unix domain socket for Tor's control interface. |
 
 Because all state resides under `/run`, any abrupt power loss or hard reboot automatically purges all runtime artifacts without manual intervention.
+
+### Recovery without a journal
+
+TTP keeps no journal of the changes it makes, and has no recovery unit at boot. It does not need either, because a session changes only objects it owns: its nftables tables, a bind mount over `/etc/resolv.conf` (the file underneath is never written), a systemd-resolved drop-in and its own units, all under `/run` or in the kernel. Two older exceptions are being removed: the SELinux relabel of TTP's ports ([#349](https://github.com/onyks-os/TransparentTorProxy/issues/349)) and the mode of an existing `resolved.conf.d` ([#346](https://github.com/onyks-os/TransparentTorProxy/issues/346)). Where a session would need to change something TTP does not own, it refuses and says what the administrator should change.
+
+What persists on purpose is not session state: the SELinux module, installed once and removed by `ttp uninstall`; Tor's data directory `/var/lib/tor/ttp`, which keeps the same entry guards; and two markers in `/var/lib/ttp`.
+
+- A start that fails, or is interrupted with Ctrl-C, undoes its own changes before it exits.
+- After a crash, `sudo ttp stop --restore-only` finds each of those objects on the host and removes it. It does not need the session record, and running it twice is harmless.
+- A reboot removes them all.
+
+A VPN guard or a latched emergency killswitch is the exception: it stays on purpose, so that the host remains closed rather than in cleartext, until you remove it. The reasoning, and the alternatives that were rejected, are in [ADR 0016](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0016-recovery-reads-the-host-not-a-journal.md).

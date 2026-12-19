@@ -34,3 +34,4 @@ Each ADR is formatted using the Markdown standard and named using a sequential I
 13. [0013-session-evidence-and-notifications.md](0013-session-evidence-and-notifications.md) — Session evidence, required supervision, emergency retention and optional desktop delivery.
 14. [0014-passive-monitor.md](0014-passive-monitor.md) — Passive terminal monitor and in-memory observation timeline.
 15. [0015-required-vpn-before-tor.md](0015-required-vpn-before-tor.md) — Required NetworkManager WireGuard path, mandatory supervision and retained kernel guard.
+16. [0016-recovery-reads-the-host-not-a-journal.md](0016-recovery-reads-the-host-not-a-journal.md) — Recovery removes what TTP owns, found on the host; no journal of changes and no recovery unit at boot.
