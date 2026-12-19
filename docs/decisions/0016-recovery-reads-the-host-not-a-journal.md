@@ -27,8 +27,28 @@ TTP is in a different position, because of what it changes:
 | `ttp-tor`, `ttp-watchdog`, `ttp-notify` units | `/run/systemd/system` | yes | no |
 | Session record, torrc, logs | `/run/ttp`, `/run/tor/ttp` | yes | no |
 
-TTP edits no object that belongs to someone else, and everything it creates
-lives in volatile memory (ADR 0001, ADR 0002).
+A few things persist on purpose. They are TTP's or Tor's own, and none of them
+is part of a session:
+
+| What persists | Where | Why | Removed by |
+| :--- | :--- | :--- | :--- |
+| SELinux module `ttp_tor_policy` | policy store | lets Tor bind TTP's ports under SELinux; it is added beside the host's modules and replaces none of them | `ttp uninstall` (`semodule -r`) |
+| Tor's data directory | `/var/lib/tor/ttp` | keeps the same entry guards across sessions, which is a protection | the user |
+| Markers: installed policy version, star notice | `/var/lib/ttp` | so the module is reinstalled only when it changes | `ttp uninstall` |
+
+Two session changes did not follow this when the ADR was written. Both touch
+an object TTP does not own, and both are to be removed, not recorded:
+
+* #349: every session relabelled the TransPort and DNSPort with
+  `semanage port`, a change written to the policy store that survives a
+  reboot. When a port already had a label, the label was replaced and then
+  deleted. The relabel is not needed: verified on Fedora 44, enforcing, Tor
+  binds both ports with the module alone.
+* #346: TTP changed the mode of a pre-existing
+  `/run/systemd/resolved.conf.d`.
+
+Once both are fixed, a session changes only objects TTP owns, all of them in
+volatile memory (ADR 0001, ADR 0002).
 
 ## Decision
 
@@ -50,18 +70,19 @@ from the host itself:
   killswitch (ADR 0013) stay in place until the user asks, so that the host
   remains closed rather than in cleartext.
 
-This holds as long as TTP keeps changing only objects it owns. A change to
-something TTP does not own, such as a mode, a file or a setting of the host,
-must be undone exactly. It needs this ADR revisited, not an exception in
-code. #346 is such a case: TTP changed the mode of a pre-existing
-`/run/systemd/resolved.conf.d`.
+This holds as long as TTP keeps changing only objects it owns. The rule that
+follows: when a session would need to change something TTP does not own, such
+as a mode, a file, a label or a setting of the host, TTP refuses and tells the
+administrator what to change, instead of changing it and remembering how it
+was. A change that cannot be avoided needs this ADR revisited, not an
+exception in code. #346 and #349 apply this rule.
 
 ### Alternatives Considered
 
 | Alternative | Why it was rejected |
 | :---------- | :------------------ |
-| Write-ahead journal of changes, undone in reverse | It is more exact only for changes to objects TTP does not own, and there are none. The journal can itself be lost or corrupt in the crash it is meant to survive, so a host-derived fallback would still be needed: two mechanisms instead of one. |
-| Recovery unit at boot, like `anonsurf-recovery.service` | Nothing TTP changes survives a reboot, so there is nothing for it to restore. |
+| Write-ahead journal of changes, undone in reverse | It is more exact only for changes to objects TTP does not own, and TTP is to make none (#346, #349). The journal can itself be lost or corrupt in the crash it is meant to survive, so a host-derived fallback would still be needed: two mechanisms instead of one. |
+| Recovery unit at boot, like `anonsurf-recovery.service` | No session change survives a reboot once #349 is fixed, so there is nothing for it to restore. What persists on purpose is not session state. |
 | Snapshot and restore host configuration (resolv.conf contents, per-link DNS) | It would write host files that TTP otherwise never touches, and a stale snapshot would overwrite later changes. The 0.5.x emergency script did this (`nameserver 1.1.1.1`) and was corrected in #291. |
 
 ## Consequences
@@ -72,7 +93,10 @@ code. #346 is such a case: TTP changed the mode of a pre-existing
     restore over newer changes.
 * **Cons**:
   * The invariant "TTP changes only objects it owns" has to be kept by review
-    and tests, and a violation is silent until found (#346).
+    and tests, and a violation is silent until found (#346, #349).
+  * Some hosts make TTP refuse where it used to adapt them: a port labelled
+    for another service, a `resolved.conf.d` that resolved cannot read. The
+    administrator makes the change by hand.
   * Restarting systemd-resolved is a brief interruption of name resolution.
     It was observed to keep per-link DNS from NetworkManager and from
     `resolvectl` (#346).
@@ -84,7 +108,8 @@ code. #346 is such a case: TTP changed the mode of a pre-existing
 
 * ADR 0001 (volatile core), ADR 0002 (DNS overlay), ADR 0013 (emergency
   retention), ADR 0015 (VPN guard).
-* #291 (emergency script aligned with `--restore-only`), #321, #346, #347.
+* #291 (emergency script aligned with `--restore-only`), #321, #346, #347,
+  #349.
 * AnonSurf: `sys-units/anonsurf-recovery.service` in ParrotSec/anonsurf.
 
 ## Verified by
