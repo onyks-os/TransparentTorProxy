@@ -55,18 +55,18 @@ volatile memory (ADR 0001, ADR 0002).
 We decided not to keep a journal of changes. Recovery derives what to remove
 from the host itself:
 
-- **A failing start undoes its own changes** at the point of failure, in
+* **A failing start undoes its own changes** at the point of failure, in
   reverse order, before it exits (`_undo_rules_and_tor`, `dns.restore_dns` in
   `ttp/commands/start.py`). An interrupted start does the same
   (`finish_interrupted_start` in `ttp/commands/lifecycle.py`). #321 makes this
   a single ordered apply path with rollback, with traffic blocked throughout.
-- **`ttp stop --restore-only`** is the manual recovery for what a crash left
+* **`ttp stop --restore-only`** is the manual recovery for what a crash left
   behind. It does not trust the session record, which may be missing or
   corrupt. It looks for each TTP-owned object above and removes the ones it
   finds (`restore_without_session`). Running it twice is harmless.
-- **A reboot removes everything**, because nothing above survives one. No
+* **A reboot removes everything**, because nothing above survives one. No
   recovery unit is needed at boot.
-- **Retained on purpose**: a VPN guard (ADR 0015) and a latched emergency
+* **Retained on purpose**: a VPN guard (ADR 0015) and a latched emergency
   killswitch (ADR 0013) stay in place until the user asks, so that the host
   remains closed rather than in cleartext.
 
