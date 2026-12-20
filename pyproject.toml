@@ -74,10 +74,15 @@ nse = [
     # 2.9.0, a reused trace id gave a stimulus another packet's verdict. Before
     # 3.0.0, the names TTP imports were not a declared API, PCAPAsserter.stop()
     # returned a list for a window its own report called incomplete, and an
-    # unknown on_wire read as False.
+    # unknown on_wire read as False. Before 3.1.0, the mock listener and the
+    # Scapy injection child ran as root without Python's isolated mode, and a
+    # ruleset with `include` made nft read and echo a host file as root.
+    # Before 3.2.0, the capture thread of the root process dissected the
+    # sandbox's traffic with Scapy, and a frame the network would not carry
+    # (a probe ID past the IP datagram's length) could count as the probe.
     # The upper bound is a real bound: 2.0.0 already rewrote
     # run_test_pipeline's signature once.
-    "network-sandbox-engine>=3.0.0,<4",
+    "network-sandbox-engine>=3.2.0,<4",
     "pyroute2",
 ]
 

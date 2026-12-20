@@ -138,7 +138,7 @@ What they assert and what they found is in section 4.3 of the
 
 ## The dependency, and why it is pinned hard
 
-`network-sandbox-engine>=3.0.0,<4`. The floor is not a preference.
+`network-sandbox-engine>=3.2.0,<4`. The floor is not a preference.
 
 Before 2.1.0 the engine's own test runner reported PASSED when its oracle had
 observed nothing, and its kernel trace monitor could stop reading mid-run without
@@ -172,7 +172,12 @@ kernel derives a trace id from the packet buffer's address, which is soon
 reused, so another packet's `DROP` could be counted as the stimulus's. Before 3.0.0
 the names the suite imports were not a declared API, `PCAPAsserter.stop()`
 returned a list for a window its own report called incomplete, and a fact the
-capture could not vouch for was `None`, which reads as `False`. A green result from an engine below
+capture could not vouch for was `None`, which reads as `False`. Before 3.1.0
+NSE's mock listener and Scapy injection child ran as root without Python's
+isolated mode, so a module in the working directory could shadow NSE or the
+standard library in a root process. Before 3.2.0 the root capture thread
+dissected the sandbox's own traffic with Scapy, and a probe ID found past the
+IP datagram's length still counted as the probe. A green result from an engine below
 the floor would not have been evidence of
 anything - the same defect as the one described at the top of this page, one
 layer down. TTP refuses to run this suite against an older engine rather than
