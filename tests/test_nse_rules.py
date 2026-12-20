@@ -105,10 +105,13 @@ IS_ROOT = os.geteuid() == 0
 #: stops reading another packet's verdict as a stimulus's when the kernel reuses
 #: its trace id. 3.0.0 declares the public API every import here uses, and
 #: ``PCAPAsserter.stop()`` refuses a window its own report calls incomplete
-#: or cannot vouch for. 2.6.0 to 2.8.0 add only what the VM observers use; one floor is
+#: or cannot vouch for. 3.1.0 runs NSE's root helper processes in Python's
+#: isolated mode and refuses an nft ``include``. 3.2.0 stops dissecting the
+#: sandbox's traffic with Scapy in the root capture thread and stops counting
+#: a frame the network would not carry as the probe. 2.6.0 to 2.8.0 add only what the VM observers use; one floor is
 #: stated for the whole ``nse`` extra (tests/test_nse_version_floor.py). Verdicts from an older engine are not
 #: evidence, so refuse to produce them.
-MIN_NSE_VERSION = (3, 0, 0)
+MIN_NSE_VERSION = (3, 2, 0)
 
 
 def _nse_version() -> tuple[int, ...]:

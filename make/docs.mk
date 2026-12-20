@@ -33,12 +33,13 @@ docs-sync: ## Mirror the root CHANGELOG into the documentation site
 	@echo "==> [$(PROJECT_SHORT)] Syncing CHANGELOG into the docs site..."
 	@# `sed -e '1,/^# Changelog$$/d'` leaves the blank line that followed the
 	@# heading, which lands next to the one echoed here and trips markdownlint's
-	@# MD012. `cat -s` squeezes runs of blank lines to one.
+	@# MD012. The awk squeezes runs of empty lines to one; `cat -s` did, but its
+	@# output differed between the GitHub runner and a local Fedora (#350).
 	@{ \
 		echo "# Release Notes & Changelog"; \
 		echo ""; \
 		sed -e '1,/^# Changelog$$/d' CHANGELOG.md; \
-	} | cat -s > docs/web/release-notes/changelog.md
+	} | awk '!(empty && $$0 == "") { print } { empty = ($$0 == "") }' > docs/web/release-notes/changelog.md
 
 adr: ## Scaffold a new ADR — make adr TITLE="Short decision title"
 	@if [ -z "$(TITLE)" ]; then \

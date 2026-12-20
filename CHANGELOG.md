@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `nse` extra requires `network-sandbox-engine>=3.2.0,<4`, and the
+  zero-leak suite refuses an older engine. NSE 3.1.0 runs its root helper
+  processes in Python's isolated mode and refuses an nft `include`; 3.2.0
+  no longer dissects the sandbox's traffic with Scapy in the root capture
+  thread, and no longer counts a frame the network would not carry as the
+  probe. The CI lock moves to 3.2.0.
 - The packaged `ttp.service` now allows `ttp stop` 180 seconds instead of 10
   (`TimeoutStopSec`). `ttp stop` waits for the notifier, the watchdog and the
   managed Tor service to stop, which can take over two minutes; `systemctl stop
