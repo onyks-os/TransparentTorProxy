@@ -172,8 +172,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # Create the GitHub Release and upload its assets
-      id-token: write   # Sigstore keyless signing
+      contents: write      # Create the GitHub Release and upload its assets
+      id-token: write      # Sigstore keyless signing
+      attestations: write  # SLSA build provenance (#306)
     # No checkout and no project code: this job holds the OIDC token, so it
     # only signs and uploads the bytes the build job tested.
     steps:
@@ -193,6 +194,20 @@ jobs:
             release/*.whl
             release/*.tar.gz
             release/SHA256SUMS.txt
+            release/*.cdx.json
+
+      # The Sigstore bundles say who signed; the provenance says how and from
+      # what (an in-toto SLSA statement), the format `gh attestation verify`,
+      # slsa-verifier and policy controllers read. The bundles stay: they are
+      # what 0.5.x users verify.
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release/*.deb
+            release/*.rpm
+            release/*.whl
+            release/*.tar.gz
             release/*.cdx.json
 
       - name: Create GitHub Release

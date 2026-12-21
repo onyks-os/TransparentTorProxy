@@ -35,7 +35,7 @@ def test_the_build_job_cannot_sign_or_write():
 def test_the_signing_job_runs_no_project_code():
     job = _jobs()["sign-and-release"]
     assert job["needs"] == "build"
-    assert job["permissions"] == {"contents": "write", "id-token": "write"}
+    assert job["permissions"] == {"contents": "write", "id-token": "write", "attestations": "write"}
     for step in job["steps"]:
         assert not step.get("uses", "").startswith(FORBIDDEN_ACTIONS), step["name"]
         assert not any(marker in step.get("run", "") for marker in FORBIDDEN_COMMANDS), step["name"]
@@ -52,3 +52,13 @@ def test_the_signing_job_signs_what_the_build_tested():
     assert any(uses.startswith("actions/upload-artifact@") for uses in build)
     assert sign[0]["uses"].startswith("actions/download-artifact@")
     assert sign[0]["with"]["name"] == "release-files"
+
+
+def test_the_release_attests_build_provenance_for_every_package():
+    steps = _jobs()["sign-and-release"]["steps"]
+    attest = [step for step in steps if step.get("uses", "").startswith("actions/attest-build-provenance@")]
+    assert len(attest) == 1
+    subjects = set(attest[0]["with"]["subject-path"].split())
+    assert subjects == {"release/*.deb", "release/*.rpm", "release/*.whl", "release/*.tar.gz", "release/*.cdx.json"}
+    names = [step["name"] for step in steps]
+    assert names.index(attest[0]["name"]) < names.index("Create GitHub Release")

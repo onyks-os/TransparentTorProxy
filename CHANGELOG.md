@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Release: every `.deb`, `.rpm`, wheel, sdist and SBOM gets a SLSA build
+  provenance attestation (`actions/attest-build-provenance`) from the signing
+  job, alongside the Sigstore bundles. `scripts/verify-release.sh` checks it
+  with `gh attestation verify`, bound to the release workflow and tag, for
+  0.6.0 and later; `docs/verification.md` shows the command (#306).
 - Release: the project's code (lint, tests, packaging, smoke tests, release
   notes) now runs in a `build` job with read-only permissions; a separate
   `sign-and-release` job, which runs no project code, alone holds the Sigstore
