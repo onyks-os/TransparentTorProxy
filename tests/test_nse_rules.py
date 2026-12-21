@@ -44,7 +44,7 @@ import shutil
 import socket
 import subprocess
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -1440,7 +1440,7 @@ TOR_CANARY_PORT = 9998
 
 
 @contextlib.contextmanager
-def ttp_nft_inside(ns_name: str) -> Iterator[None]:
+def ttp_nft_inside(ns_name: str) -> Generator[None, None, None]:
     """Send TTP's own ``nft`` invocations into *ns_name* instead of this host.
 
     The teardown path does not build a ruleset string the way ``apply_rules``
