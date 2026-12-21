@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A `ttp start` that fails or is interrupted before it records its session now
+  ends by saying what it left on the host, read from the host rather than from
+  a session record (#347): either that no TTP firewall table, DNS overlay, Tor
+  service or watchdog is in place, or each component still there (the `inet
+  ttp` table, the VPN guard, the DNS overlay, the systemd-resolved drop-in,
+  `ttp-tor.service`, the watchdog), why it stayed, and `sudo ttp stop
+  --restore-only` to remove it. A component that could not be checked is
+  listed, never assumed absent. `ttp stop --restore-only` ends with the same
+  summary. Exit codes are unchanged.
 - The `nse` extra requires `network-sandbox-engine>=3.2.0,<4`, and the
   zero-leak suite refuses an older engine. NSE 3.1.0 runs its root helper
   processes in Python's isolated mode and refuses an nft `include`; 3.2.0
