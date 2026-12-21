@@ -474,7 +474,7 @@ Building system packages is handled by scripts in the `packaging/` directory:
 * `build_python.sh`: Builds the wheel and sdist in a throwaway venv installed from `build-requirements.txt` with `--require-hashes`; every artifact containing the wheel is built through it.
 * `make_sbom.py` / `validate_sbom.py`: Write a CycloneDX SBOM beside each artifact, read from the artifact, and validate it against the official schema.
 * Reproducibility: every timestamp comes from `SOURCE_DATE_EPOCH` (the commit's), and `scripts/check-reproducible.sh` builds twice and requires identical bytes.
-* `smoke_test.sh`: Installs a built .deb or .rpm, or builds and installs the PKGBUILD, in a clean container, and checks that the CLI runs, the watchdog imports and teardown imports. CI runs it on every push; the release job runs it before signing.
+* `smoke_test.sh`: Installs a built .deb or .rpm, or builds and installs the PKGBUILD, in a clean container, and checks that the CLI runs, the watchdog imports and teardown imports. CI runs it on every push; the release build job runs it before handing the files to the signing job.
 * `PKGBUILD`: Arch build recipe for the checkout it sits in (`cd packaging && makepkg -si`).
 
 ---

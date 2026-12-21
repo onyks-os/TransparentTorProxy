@@ -5,18 +5,20 @@ on:
     tags:
       - 'v*'
 
-# Declared per job instead of globally: only `release` needs to write to the repo,
-# and each publishing job gets its own OIDC token scoped to its own environment.
+# Declared per job instead of globally. `build` runs the project's code (lint,
+# tests, packaging) with read-only permissions; `sign-and-release` alone can
+# mint a Sigstore token and write the Release, and it runs no project code
+# (#305, SLSA Build L3: the build cannot reach the signing material). Each
+# publishing job gets its own OIDC token scoped to its own environment.
 permissions:
   contents: read
 
 jobs:
-  release:
-    name: Build, Sign, and Publish Release
+  build:
+    name: Build and test the release
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # Create the GitHub Release and upload its assets
-      id-token: write   # Sigstore keyless signing
+      contents: read
 
     steps:
       - name: Checkout repository
@@ -118,18 +120,6 @@ jobs:
           TTP_RPM_PUBLIC_KEY="$(compgen -G 'packaging/*-fc45-rpm-key.asc')" \
             packaging/smoke_test.sh packaging/*.fc45.noarch.rpm
 
-      - name: Sign packages with Sigstore
-        uses: sigstore/gh-action-sigstore-python@790bc6befb9d733738f18d8f895854b453640ec9 # v3.5.0
-        with:
-          inputs: |
-            packaging/*.deb
-            packaging/*.rpm
-            packaging/*-fc45-rpm-key.asc
-            packaging/*.whl
-            packaging/*.tar.gz
-            packaging/SHA256SUMS.txt
-            packaging/*.cdx.json
-
       # The release body is the curated CHANGELOG section, which is how the notes
       # for v0.4.5 and earlier were written. GitHub's generate_release_notes lists
       # merged pull requests instead: on this repository, where work lands as direct
@@ -160,19 +150,64 @@ jobs:
           echo "----- release notes -----"
           cat RELEASE_NOTES.md
 
+      # The signing job runs no project code, so everything it publishes is
+      # produced here: the packages, the RPM key, the SBOMs and the notes.
+      - name: Stage the release files for signing
+        run: |
+          mkdir -p release
+          cp packaging/*.deb packaging/*.rpm packaging/*-fc45-rpm-key.asc packaging/*.whl \
+             packaging/*.tar.gz packaging/SHA256SUMS.txt packaging/*.cdx.json RELEASE_NOTES.md release/
+          ls -la release/
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-files
+          path: release/
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-and-release:
+    name: Sign and publish the GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # Create the GitHub Release and upload its assets
+      id-token: write   # Sigstore keyless signing
+    # No checkout and no project code: this job holds the OIDC token, so it
+    # only signs and uploads the bytes the build job tested.
+    steps:
+      - name: Download the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-files
+          path: release/
+
+      - name: Sign packages with Sigstore
+        uses: sigstore/gh-action-sigstore-python@790bc6befb9d733738f18d8f895854b453640ec9 # v3.5.0
+        with:
+          inputs: |
+            release/*.deb
+            release/*.rpm
+            release/*-fc45-rpm-key.asc
+            release/*.whl
+            release/*.tar.gz
+            release/SHA256SUMS.txt
+            release/*.cdx.json
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: |
-            packaging/*.deb
-            packaging/*.rpm
-            packaging/*-fc45-rpm-key.asc
-            packaging/*.whl
-            packaging/*.tar.gz
-            packaging/SHA256SUMS.txt
-            packaging/*.sigstore*
-            packaging/*.cdx.json
-          body_path: RELEASE_NOTES.md
+            release/*.deb
+            release/*.rpm
+            release/*-fc45-rpm-key.asc
+            release/*.whl
+            release/*.tar.gz
+            release/SHA256SUMS.txt
+            release/*.sigstore*
+            release/*.cdx.json
+          body_path: release/RELEASE_NOTES.md
           generate_release_notes: false
 
       # Hand the *signed* wheel and sdist to the publishing jobs. They must upload
@@ -182,7 +217,7 @@ jobs:
       - name: Stage Python distributions for publication
         run: |
           mkdir -p dist_publish
-          cp packaging/*.whl packaging/*.tar.gz dist_publish/
+          cp release/*.whl release/*.tar.gz dist_publish/
           ls -la dist_publish/
 
       - name: Upload distributions as a workflow artifact
@@ -201,7 +236,7 @@ jobs:
 
   publish-testpypi:
     name: Publish to TestPyPI
-    needs: release
+    needs: sign-and-release
     runs-on: ubuntu-latest
     environment:
       name: testpypi

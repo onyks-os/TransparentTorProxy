@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Release: the project's code (lint, tests, packaging, smoke tests, release
+  notes) now runs in a `build` job with read-only permissions; a separate
+  `sign-and-release` job, which runs no project code, alone holds the Sigstore
+  OIDC token and `contents: write`, and signs the exact files the build
+  tested. The Fedora 45 RPM is still signed in the build job with its per-
+  release key, which carries no identity (#305).
 - The three `@contextmanager` functions annotated `-> Iterator` are annotated
   `-> Generator[T, None, None]`, the overload typeshed has not deprecated, and
   a test keeps `-> Iterator` and `-> AsyncIterator` off context managers in
