@@ -89,6 +89,7 @@ def get_uid_from_udp_port(target_port: int) -> int | None:
 
 
 def _owner_of(target_port: int, proc_files: tuple[str, ...], socket_state: str) -> int | None:
+    """Return the uid owning a socket on *target_port* in *socket_state* (hex, e.g. ``0A`` LISTEN), read from *proc_files*; ``None`` if none."""
     hex_port = f"{target_port:04X}"
     for proc_file in proc_files:
         try:

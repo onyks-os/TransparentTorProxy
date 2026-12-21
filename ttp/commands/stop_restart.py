@@ -1,3 +1,5 @@
+"""``ttp stop`` (including ``--restore-only``, which needs no session record) and ``ttp restart``."""
+
 from __future__ import annotations
 
 import inspect

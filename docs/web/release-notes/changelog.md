@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Every module, class and function in `ttp/` now has a docstring saying what
+  it does, what it returns and when it raises, so an editor hover is enough to
+  use it; ruff's `D1` rules keep it that way for `ttp/` (#352).
 - The three `@contextmanager` functions annotated `-> Iterator` are annotated
   `-> Generator[T, None, None]`, the overload typeshed has not deprecated, and
   a test keeps `-> Iterator` and `-> AsyncIterator` off context managers in

@@ -1,3 +1,5 @@
+"""Commands about the running session: ``ttp refresh``, ``ttp status``, ``ttp check`` and ``ttp check-leak``."""
+
 from __future__ import annotations
 
 import subprocess

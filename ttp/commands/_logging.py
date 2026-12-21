@@ -26,6 +26,7 @@ class JSONFormatter(logging.Formatter):
     """Format log records as single-line JSON objects."""
 
     def format(self, record: logging.LogRecord) -> str:
+        """Format *record* as one JSON object: timestamp, level, logger, message and any exception."""
         import json
         from datetime import datetime
 
@@ -47,6 +48,7 @@ class JournalFormatter(logging.Formatter):
     _PRIORITY = {logging.DEBUG: 7, logging.INFO: 6, logging.WARNING: 4, logging.ERROR: 3, logging.CRITICAL: 2}
 
     def format(self, record: logging.LogRecord) -> str:
+        """Prefix each line of *record* with its syslog priority (``<3>`` error ... ``<7>`` debug) for journald."""
         priority = self._PRIORITY.get(record.levelno, 6)
         return "\n".join(f"<{priority}>{line}" for line in super().format(record).splitlines() or [""])
 

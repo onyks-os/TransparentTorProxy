@@ -1,3 +1,5 @@
+"""Administrative commands: ``ttp diagnose``, ``ttp uninstall``, ``ttp logs`` and ``ttp bypass``."""
+
 from __future__ import annotations
 
 import os
