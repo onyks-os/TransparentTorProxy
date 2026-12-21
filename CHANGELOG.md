@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The three `@contextmanager` functions annotated `-> Iterator` are annotated
+  `-> Generator[T, None, None]`, the overload typeshed has not deprecated, and
+  a test keeps `-> Iterator` and `-> AsyncIterator` off context managers in
+  `ttp/`, `scripts/` and `tests/` (#345). Nothing changes at runtime.
 - The `nse` extra requires `network-sandbox-engine>=3.2.0,<4`, and the
   zero-leak suite refuses an older engine. NSE 3.1.0 runs its root helper
   processes in Python's isolated mode and refuses an nft `include`; 3.2.0
@@ -181,6 +185,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   have left a `tor_port_t` label on 9041/tcp or 9054/udp: `semanage port -d -p
   tcp 9041` (and `-p udp 9054`) removes it. TTP does not, since it cannot tell
   its own label from the administrator's.
+- `ttp start` no longer changes the mode of an existing
+  `/run/systemd/resolved.conf.d` to 0755 and leaves it so after `ttp stop`
+  (#346). A directory TTP creates is made 0755 and is removed on stop when it
+  is left empty. An existing one keeps its mode; if systemd-resolved cannot
+  read it, `ttp start` refuses before changing anything and names the `chmod`
+  that fixes it, since resolved would otherwise ignore TTP's DNS settings.
 - `scripts/restore-network.sh` left behind what `ttp stop` removes (#295):
   the unit files of `ttp-tor` and `ttp-watchdog` under
   `/run/systemd/system`, the DNS overlay's source `/run/ttp/resolv.conf` and
