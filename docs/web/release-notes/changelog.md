@@ -170,6 +170,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ttp start` no longer changes the mode of an existing
+  `/run/systemd/resolved.conf.d` to 0755 and leaves it so after `ttp stop`
+  (#346). A directory TTP creates is made 0755 and is removed on stop when it
+  is left empty. An existing one keeps its mode; if systemd-resolved cannot
+  read it, `ttp start` refuses before changing anything and names the `chmod`
+  that fixes it, since resolved would otherwise ignore TTP's DNS settings.
 - `scripts/restore-network.sh` left behind what `ttp stop` removes (#295):
   the unit files of `ttp-tor` and `ttp-watchdog` under
   `/run/systemd/system`, the DNS overlay's source `/run/ttp/resolv.conf` and
