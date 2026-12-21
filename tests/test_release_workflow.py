@@ -13,10 +13,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 try:
     import yaml
 except ImportError:  # Python 3.13 installs the free-threading fork (requirements/ci.txt)
-    import yaml_ft as yaml  # type: ignore[no-redef]
+    # The oldest/latest dependency jobs install the runtime only; the main
+    # unit-test jobs have PyYAML and run these tests.
+    yaml = pytest.importorskip("yaml_ft")  # type: ignore[no-redef]
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
 # What would run the project's code: its checkout, its toolchain, its scripts.
