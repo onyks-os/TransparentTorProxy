@@ -57,7 +57,8 @@ def test_resolved_dropin_is_readable_and_removal_restores_configuration(tmp_path
     original = "[Resolve]\nDNSSEC=yes\nDNS=9.9.9.9\n"
     persistent.write_text(original)
     if existing:
-        directory.mkdir(mode=0o700)
+        directory.mkdir()
+        directory.chmod(0o755)
         dropin.touch(mode=0o600)
     monkeypatch.setattr(dns_resolved, "RESOLVED_CONF_DIR", directory)
     monkeypatch.setattr(dns_resolved, "RESOLVED_CONF_FILE", dropin)
@@ -84,4 +85,77 @@ def test_resolved_dropin_is_readable_and_removal_restores_configuration(tmp_path
     assert "DNSSEC=no\n" in restarts[0]
     assert restarts[1] is None
     assert not dropin.exists()
+    assert not directory.exists()  # empty once TTP's drop-in is gone
     assert persistent.read_text() == original
+
+
+def _resolved_dirs(tmp_path, monkeypatch):
+    directory = tmp_path / "resolved.conf.d"
+    monkeypatch.setattr(dns_resolved, "RESOLVED_CONF_DIR", directory)
+    monkeypatch.setattr(dns_resolved, "RESOLVED_CONF_FILE", directory / "ttp.conf")
+    return directory
+
+
+def _apply_and_restore():
+    with (
+        patch.object(dns_resolved, "is_resolved_active", return_value=True),
+        patch.object(dns_resolved.subprocess, "run"),
+    ):
+        assert dns_resolved.apply_resolved(9054)
+        dns_resolved.restore_resolved()
+
+
+@pytest.mark.parametrize("mode", [0o755, 0o775, 0o705])
+def test_an_existing_directory_keeps_its_mode_and_its_other_dropins(tmp_path, monkeypatch, mode):
+    """#346: TTP used to chmod an existing directory to 0755 and never put it back."""
+    directory = _resolved_dirs(tmp_path, monkeypatch)
+    directory.mkdir()
+    directory.chmod(mode)
+    other = directory / "vpn.conf"
+    other.write_text("[Resolve]\nDNS=192.0.2.53\n")
+    _apply_and_restore()
+    assert stat.S_IMODE(directory.stat().st_mode) == mode
+    assert other.read_text() == "[Resolve]\nDNS=192.0.2.53\n"
+    assert sorted(p.name for p in directory.iterdir()) == ["vpn.conf"]
+
+
+def test_an_existing_directory_resolved_cannot_read_refuses_before_changing_anything(tmp_path, monkeypatch):
+    directory = _resolved_dirs(tmp_path, monkeypatch)
+    directory.mkdir()
+    directory.chmod(0o700)
+    with (
+        patch.object(dns_resolved, "is_resolved_active", return_value=True),
+        patch.object(dns_resolved.subprocess, "run") as run,
+        pytest.raises(dns_resolved.DNSError, match=r"chmod 0755"),
+    ):
+        dns_resolved.apply_resolved(9054)
+    run.assert_not_called()  # resolved was not restarted
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    assert list(directory.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("mode", "owner", "group", "readable"),
+    [
+        (0o700, True, False, True),  # owned by resolved's user
+        (0o770, False, True, True),  # resolved's group
+        (0o750, False, True, True),
+        (0o700, False, True, False),  # group without access
+        (0o750, False, False, False),  # neither: only "other" counts
+        (0o701, False, False, False),  # execute without list is not enough
+    ],
+)
+def test_resolved_readability_follows_owner_group_and_other_bits(tmp_path, mode, owner, group, readable):
+    account = type("Account", (), {"pw_uid": 4242, "pw_gid": 4343})()
+    info = os.stat_result((stat.S_IFDIR | mode, 0, 0, 2, 4242 if owner else 0, 4343 if group else 0, 0, 0, 0, 0))
+    with patch("pwd.getpwnam", return_value=account):
+        assert dns_resolved._resolved_can_read(info) is readable
+
+
+def test_without_the_resolved_account_only_other_bits_count():
+    info = os.stat_result((stat.S_IFDIR | 0o750, 0, 0, 2, 0, 0, 0, 0, 0, 0))
+    with patch("pwd.getpwnam", side_effect=KeyError("systemd-resolve")):
+        assert dns_resolved._resolved_can_read(info) is False
+    info = os.stat_result((stat.S_IFDIR | 0o755, 0, 0, 2, 0, 0, 0, 0, 0, 0))
+    with patch("pwd.getpwnam", side_effect=KeyError("systemd-resolve")):
+        assert dns_resolved._resolved_can_read(info) is True
