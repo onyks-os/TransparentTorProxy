@@ -166,6 +166,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ttp stop` now waits for the watchdog unit to finish stopping (its
+  `TimeoutStopSec` plus 10 seconds) instead of 10 seconds, and `ttp start`
+  refuses to start a watchdog while the previous session's is still stopping
+  (#255). The next start rewrites the watchdog unit with its own session ID,
+  so an old watchdog still deactivating could run its stop hook with the new
+  session's ID and latch an emergency in a session that had no fault.
 - `scripts/restore-network.sh` left behind what `ttp stop` removes (#295):
   the unit files of `ttp-tor` and `ttp-watchdog` under
   `/run/systemd/system`, the DNS overlay's source `/run/ttp/resolv.conf` and
