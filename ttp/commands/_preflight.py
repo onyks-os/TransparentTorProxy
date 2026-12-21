@@ -28,7 +28,12 @@ def require_dnssec_compatibility() -> None:
 
 
 def validate_ports(transport_port: int, dns_port: int, external_daemon: bool) -> None:
-    """Validate port ranges, equality, and availability/listening status."""
+    """Validate the ports before anything changes, exiting with code 1 on the first problem.
+
+    Checks the range (1024-65535) and that the two ports differ. For the
+    managed Tor, also that both are free and that SELinux lets Tor bind them
+    (#349); for an external daemon, that it already listens on both.
+    """
     from ttp.commands import start as start_mod
 
     if not (1024 <= transport_port <= 65535):
@@ -60,6 +65,16 @@ def validate_ports(transport_port: int, dns_port: int, external_daemon: bool) ->
                     f"The {name} port {port} is already in use by another process.",
                 )
                 raise typer.Exit(code=1)
+        # Before anything changes: a port labelled for another service would
+        # make the managed Tor fail to bind it after the rules are in place.
+        from ttp.exceptions import TorError
+        from ttp.selinux import check_port_labels
+
+        try:
+            check_port_labels(transport_port, dns_port)
+        except TorError as exc:
+            _print_error("SELinux Port Label", str(exc))
+            raise typer.Exit(code=1) from None
     else:
         if not start_mod._is_port_listening_tcp(transport_port) or not start_mod._is_port_listening_udp(dns_port):
             _print_error(

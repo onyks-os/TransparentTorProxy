@@ -129,10 +129,6 @@ def do_stop() -> None:
 
         console.print(f"{_PREFIX} Stopping Tor service...")
         tor_install.stop_tor_service()
-        tor_install.unlabel_ports_selinux(
-            lock.get("transport_port", 9041),
-            lock.get("dns_port", 9054),
-        )
 
     console.print(f"{_PREFIX} Executing active socket slaughter (Zero-Leak teardown)...")
     firewall.apply_active_socket_slaughter()
@@ -259,10 +255,6 @@ def restore_without_session() -> dict[str, Any] | None:
 
     lock = state.read_lock()
     if lock:
-        tor_install.unlabel_ports_selinux(
-            lock.get("transport_port", 9041),
-            lock.get("dns_port", 9054),
-        )
         dns.restore_dns(lock.get("dns_backup"))
     else:
         dns.restore_dns(None)
