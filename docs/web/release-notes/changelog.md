@@ -170,6 +170,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Fedora 44 RPM build and its test image pin a base image digest that
+  registry.fedoraproject.org still serves (#230): the registry stopped serving
+  the old one, so the Fedora 44 RPM could not be built.
 - `scripts/restore-network.sh` left behind what `ttp stop` removes (#295):
   the unit files of `ttp-tor` and `ttp-watchdog` under
   `/run/systemd/system`, the DNS overlay's source `/run/ttp/resolv.conf` and
