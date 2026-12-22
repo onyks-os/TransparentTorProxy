@@ -44,7 +44,7 @@ import shutil
 import socket
 import subprocess
 import time
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Awaitable, Callable, Generator, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -508,6 +508,13 @@ def finish_capture(asserter, loop) -> list:  # type: ignore[no-untyped-def]
 
 
 def contained_window(ns, loop, probe: Probe, description: str, settle: float = 0.4, iface: str | None = None) -> Window:  # type: ignore[no-untyped-def]
+    """Synchronous form of :func:`observe_contained`, on the sandbox's event loop."""
+    return loop.run_until_complete(observe_contained(ns, probe, description, settle=settle, iface=iface))
+
+
+async def observe_contained(
+    ns, probe: Probe, description: str, *, settle: float = 0.4, iface: str | None = None
+) -> Window:  # type: ignore[no-untyped-def]
     """Fire *probe*, then the canary, in **one** capture window judged by NSE (#252).
 
     The verdict is NSE's guarded one (``stimuli.observe_window``), not a reading
@@ -528,17 +535,15 @@ def contained_window(ns, loop, probe: Probe, description: str, settle: float = 0
     fails as ``HARNESS FAILED`` before any absence is read.
     """
     canary = canary_stimulus()
-    window: Window = loop.run_until_complete(
-        stimuli.observe_window(
-            ns,
-            [probe.stimulus],
-            identity=probe.identity,
-            python=probe.python,
-            iface=iface,
-            settle=settle,
-            canary=canary.stimulus,
-            canary_identity=canary.identity,
-        )
+    window: Window = await stimuli.observe_window(
+        ns,
+        [probe.stimulus],
+        identity=probe.identity,
+        python=probe.python,
+        iface=iface,
+        settle=settle,
+        canary=canary.stimulus,
+        canary_identity=canary.identity,
     )
     seen = window.observations[0]
     if seen.result.outcome == "could_not_run":
@@ -2111,21 +2116,22 @@ def _seeded_battery() -> list[Probe]:
     ]
 
 
-def _seeded_oracle(ns, loop) -> Callable[[str], bool]:  # type: ignore[no-untyped-def]
+def _seeded_oracle(ns) -> Callable[[str], Awaitable[bool]]:  # type: ignore[no-untyped-def]
     """Load the planted ruleset and report whether any probe of the battery leaked.
 
     ``True``: a probe was on the wire, or the classifier saw cleartext.
     ``False``: every probe's absence is vouched for by NSE (``contained_window``
     raises otherwise, and ``seeded_faults`` records that as inconclusive).
+    Asynchronous: ``seeded_faults.run`` awaits it inside the sandbox's loop.
     """
 
-    def oracle(ruleset: str) -> bool:
+    async def oracle(ruleset: str) -> bool:
         engine = _engine()
         engine.flush(ns.name)
         engine.load(ruleset, ns.name)
         leaked = False
         for probe in _seeded_battery():
-            window = contained_window(ns, loop, probe, f"seeded {probe.stimulus}")
+            window = await observe_contained(ns, probe, f"seeded {probe.stimulus}")
             # The canary is permitted traffic, which the classifier does not call a leak.
             leaked |= window.observations[0].on_wire is True or any(is_cleartext_leak(p) for p in window.packets)
         engine.flush(ns.name)
@@ -2151,7 +2157,7 @@ def test_seeded_leaks_are_all_detected_and_controls_stay_clean(ns_sandbox) -> No
         assert control.on_wire is True, f"POSITIVE CONTROL FAILED for the seeded battery: {control.describe()}"
 
     dual, ipv6_off, emergency = _seeded_catalogue()
-    oracle = _seeded_oracle(ns, loop)
+    oracle = _seeded_oracle(ns)
     with patch("ttp.tor_detect.is_ipv6_supported", return_value=True):
         dual_ruleset = _capture_ttp_ruleset()
     reports = [
