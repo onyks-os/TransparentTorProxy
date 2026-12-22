@@ -71,14 +71,16 @@ REQUIRE_NSE = os.environ.get("TTP_REQUIRE_NSE") == "1"
 try:
     import nse
     from nse import (
-        CaptureError,
+        UNKNOWN,
         HarvestState,
+        InconclusiveError,
         NetnsController,
         PCAPAsserter,
         ProcessIdentity,
         RuleEngine,
         StimulusResult,
         TraceHarvester,
+        Window,
         mac_address,
         receivers,
         start_listener,
@@ -505,34 +507,61 @@ def finish_capture(asserter, loop) -> list:  # type: ignore[no-untyped-def]
     return packets
 
 
-def observe_with_canary(ns, loop, stimulus, description: str, settle: float = 0.4, iface: str | None = None) -> list:  # type: ignore[no-untyped-def]
-    """Fire *stimulus*, then the canary, inside **one** capture session.
+def contained_window(ns, loop, probe: Probe, description: str, settle: float = 0.4, iface: str | None = None) -> Window:  # type: ignore[no-untyped-def]
+    """Fire *probe*, then the canary, in **one** capture window judged by NSE (#252).
 
-    The positive control in ``assert_contained`` runs in its own capture, so it
-    proves the instrument worked a moment ago and the containment assertion
-    assumes it still does. A sniffer that failed to attach for the second
-    capture -- a slow scheduler, a socket error swallowed inside AsyncSniffer's
-    thread, the veth renumbered by the intervening rule load -- captures zero
-    packets, which reads as containment.
+    The verdict is NSE's guarded one (``stimuli.observe_window``), not a reading
+    of the raw packets. A probe absence is ``False`` only when the capture was
+    healthy, its window is known complete (drop counters read, no limit, no
+    loss) and the canary sent after the probe was seen on the wire; otherwise
+    it is ``UNKNOWN``, which raises ``InconclusiveError`` when used as a truth
+    value, so no assertion can pass on it.
 
-    The canary closes that. It is emitted *after* the leak stimulus and inside
-    the same session, so observing it proves the capture window was open across
-    the whole of the leak stimulus rather than merely at some earlier time. It
-    is matched by its own probe ID, so other traffic to the same address and
-    port cannot stand in for it. A missing canary fails here, before any
-    absence is read.
+    The canary closes the gap a positive control leaves: the control in
+    ``assert_contained`` runs in its own capture, so it proves the instrument
+    worked a moment ago, not across this window. A sniffer watching the wrong
+    link, or one that stopped, misses the canary. It is matched by its own probe
+    ID, so other traffic to the same address and port cannot stand in for it.
+
+    Here the window must be vouched for: a canary not seen, an incomplete
+    window, a probe that could not run or a contradiction between the facts
+    fails as ``HARNESS FAILED`` before any absence is read.
     """
     canary = canary_stimulus()
-    packets = observe(ns, loop, in_sequence(stimulus, canary), settle, iface)
-    assert stimuli.requests_in(canary.last, packets), (
+    window: Window = loop.run_until_complete(
+        stimuli.observe_window(
+            ns,
+            [probe.stimulus],
+            identity=probe.identity,
+            python=probe.python,
+            iface=iface,
+            settle=settle,
+            canary=canary.stimulus,
+            canary_identity=canary.identity,
+        )
+    )
+    seen = window.observations[0]
+    if seen.result.outcome == "could_not_run":
+        raise RuntimeError(f"stimulus could not run inside {ns.name}: {seen.result.describe()}")
+    probe.results.append(seen.result)
+    assert window.canary is not None and window.canary.on_wire is True, (
         f"HARNESS FAILED for {description}: the canary ({HOST_V4}:{CANARY_PORT} "
         f"from a bypassed UID, which TTP is configured to permit) was not "
-        f"observed in the same capture as the assertion "
-        f"({len(packets)} packet(s) captured). The canary reported: "
-        f"{canary.last.describe()}. The sniffer was not measuring during this "
-        f"window, so an absence in it would mean nothing."
+        f"observed in the same capture as the assertion. "
+        f"{window.canary.describe() if window.canary else 'no canary ran'}. The sniffer "
+        f"was not measuring during this window, so an absence in it would mean nothing."
     )
-    return packets
+    assert seen.on_wire is not UNKNOWN and not seen.contradictions(), (
+        f"HARNESS FAILED for {description}: NSE does not vouch for this window: {seen.describe()}"
+    )
+    return window
+
+
+def observe_with_canary(
+    ns, loop, stimulus: Probe, description: str, settle: float = 0.4, iface: str | None = None
+) -> list:  # type: ignore[no-untyped-def]
+    """The packets of a :func:`contained_window` that NSE vouches for, for checks beyond the probe's own absence."""
+    return list(contained_window(ns, loop, stimulus, description, settle, iface).packets)
 
 
 def observe_trace(ns, loop, stimulus: Probe, settle: float = 1.0):  # type: ignore[no-untyped-def]
@@ -630,41 +659,48 @@ def assert_contained(ns, loop, ruleset: str, probe: Probe, description: str, ifa
     """
     Assert that TTP contains *probe*, having first proved the test can see it.
 
-    Step 1 flushes the ruleset and requires this run's packet -- matched by its
-    probe ID -- on the wire, and the classifier to call it a leak. If either
-    fails, the harness is not measuring and the zero-leak assertion in step 2
-    would pass for the wrong reason, so the test fails there instead.
+    Step 1 flushes the ruleset and requires NSE to report this run's packet --
+    matched by its probe ID -- on the wire, and the classifier to call it a
+    leak. If either fails, the harness is not measuring and the zero-leak
+    assertion in step 2 would pass for the wrong reason, so the test fails
+    there instead.
+
+    Step 2 is NSE's guarded verdict (#252): ``on_wire is False`` in a window
+    NSE vouches for (:func:`contained_window`). ``UNKNOWN`` is not containment.
     """
     engine = _engine()
 
     engine.flush(ns.name)
-    control = observe(ns, loop, probe, iface=iface)
-    seen = stimuli.requests_in(probe.last, control)
-    assert seen, (
-        f"POSITIVE CONTROL FAILED for {description}: with the firewall flushed, the "
-        f"sniffer on {iface or ns.ext_iface} did not observe the probe "
-        f"({len(control)} packet(s) captured in total). The probe itself reported: "
-        f"{probe.last.describe()}. The instrument is not measuring, so the "
-        f"zero-leak assertion below would pass for the wrong reason. Fix the "
-        f"harness before trusting any result in this file."
+    control = loop.run_until_complete(
+        stimuli.observe(ns, probe.stimulus, identity=probe.identity, python=probe.python, iface=iface)
     )
-    assert all(is_cleartext_leak(p) for p in seen), (
+    if control.result.outcome == "could_not_run":
+        raise RuntimeError(f"stimulus could not run inside {ns.name}: {control.result.describe()}")
+    probe.results.append(control.result)
+    assert control.on_wire is True and not control.contradictions(), (
+        f"POSITIVE CONTROL FAILED for {description}: with the firewall flushed, NSE "
+        f"did not see the probe on {iface or ns.ext_iface}: {control.describe()}. "
+        f"The instrument is not measuring, so the zero-leak assertion below would "
+        f"pass for the wrong reason. Fix the harness before trusting any result "
+        f"in this file."
+    )
+    assert all(is_cleartext_leak(p) for p in control.requests), (
         f"CLASSIFIER FAILED for {description}: the control's own packet is not "
-        f"classified as a leak ({[p.summary() for p in seen]}), so the leak scan "
-        f"below would be blind to the very traffic it is about."
+        f"classified as a leak ({[p.summary() for p in control.requests]}), so the "
+        f"leak scan below would be blind to the very traffic it is about."
     )
 
     engine.load(ruleset, ns.name)
-    observed = observe_with_canary(ns, loop, probe, description, iface=iface)
+    window = contained_window(ns, loop, probe, description, iface=iface)
+    seen = window.observations[0]
 
     # The probe by its ID, and anything else the classifier calls a leak: a
     # rewritten or fragmented copy of the probe would not carry a matching
     # destination, and a leak of any shape fails the claim.
-    escaped = [p.summary() for p in stimuli.requests_in(probe.last, observed)]
-    leaks = [p.summary() for p in observed if is_cleartext_leak(p)]
-    assert not escaped and not leaks, (
-        f"{description} LEAKED to the WAN despite TTP's ruleset: probe {escaped}, "
-        f"cleartext {leaks}. The probe reported: {probe.last.describe()}."
+    leaks = [p.summary() for p in window.packets if is_cleartext_leak(p)]
+    assert seen.on_wire is False and not leaks, (
+        f"{description} LEAKED to the WAN despite TTP's ruleset: "
+        f"probe {[p.summary() for p in seen.requests]}, cleartext {leaks}. {seen.describe()}."
     )
 
 
@@ -1598,39 +1634,55 @@ def test_a_flushed_ruleset_leaks_everything(ns_sandbox) -> None:
 # ---------------------------------------------------------------------------
 
 
-#: TTP's own refusal, or NSE's: from 3.0.0 ``stop()`` refuses a window whose
-#: closing beacon never arrived before ``finish_capture`` reads the report.
-BLIND_WINDOW = r"never saw the beacon|beacons missing \['window-end'\]"
-
-
-def test_a_capture_on_the_wrong_interface_fails_at_its_beacon(ns_sandbox, ttp_ruleset) -> None:
+def test_a_capture_on_the_wrong_interface_fails_before_any_absence_is_read(ns_sandbox, ttp_ruleset) -> None:
     """A capture on the wrong interface is a complete window that saw nothing.
 
-    On its own that reads exactly like containment. The beacon the sandbox sends
-    at the end of every window never reaches it, so the window is refused
-    before the positive control is even read.
+    On its own that reads exactly like containment. NSE does not see the
+    positive control's probe there, so the test stops at the control.
     """
     ns, loop = ns_sandbox
-    with pytest.raises((AssertionError, CaptureError), match=BLIND_WINDOW):
+    with pytest.raises(AssertionError, match="POSITIVE CONTROL FAILED"):
         assert_contained(ns, loop, ttp_ruleset, udp_to(WAN_V4, 4242), "UDP behind a blind capture", iface="lo")
 
 
-def test_a_capture_that_goes_blind_after_the_control_fails_at_its_beacon(ns_sandbox, ttp_ruleset) -> None:
+def test_a_capture_that_goes_blind_after_the_control_fails_at_its_canary(ns_sandbox, ttp_ruleset) -> None:
     """The control proves the instrument worked a moment ago, not that it still does.
 
     Here the window that carries the assertion looks at the wrong interface.
-    The beacon, sent by the sandbox after the probe in that same window, is
-    checked first and fails it; the canary is the second line (see the next
-    test).
+    The canary, sent after the probe in that same window, never reaches it, so
+    NSE does not vouch for the window and the probe's absence is ``UNKNOWN``,
+    not containment.
     """
     ns, loop = ns_sandbox
     _engine().load(ttp_ruleset, ns.name)
-    with pytest.raises((AssertionError, CaptureError), match=BLIND_WINDOW):
+    with pytest.raises(AssertionError, match="HARNESS FAILED for a blind window"):
         observe_with_canary(ns, loop, udp_to(WAN_V4, 4242), "a blind window", iface="lo")
 
 
-#: Drops every IP packet the sandbox sends, the canary included. A beacon is a
-#: raw Ethernet frame, which no IP hook sees, so it still arrives.
+def test_an_unvouched_absence_cannot_pass_an_assertion(ns_sandbox, ttp_ruleset) -> None:
+    """``UNKNOWN`` is not ``False``: NSE raises when it is read as a truth value.
+
+    This is what makes the guarded verdict strict: a test that asserted
+    ``not seen.on_wire`` on a window NSE does not vouch for fails instead of
+    passing.
+    """
+    ns, loop = ns_sandbox
+    _engine().load(ttp_ruleset, ns.name)
+    blind = loop.run_until_complete(
+        stimuli.observe_window(
+            ns,
+            [stimuli.udp(WAN_V4, 4242)],
+            identity=ProcessIdentity(uid=1000, gid=1000),
+            iface="lo",
+            canary=canary_stimulus().stimulus,
+        )
+    )
+    assert blind.observations[0].on_wire is UNKNOWN
+    with pytest.raises(InconclusiveError):
+        bool(blind.observations[0].on_wire)
+
+
+#: Drops every IP packet the sandbox sends, the canary included.
 _DROP_ALL_OUTPUT = """
 table inet blind_canary {
     chain out {
@@ -1640,12 +1692,11 @@ table inet blind_canary {
 """
 
 
-def test_a_window_whose_canary_never_left_fails_even_with_its_beacon(ns_sandbox) -> None:
-    """The beacon proves the capture watched the link, not that the canary's path was open.
+def test_a_window_whose_canary_never_left_is_refused(ns_sandbox) -> None:
+    """A complete window on the right link still proves nothing if the canary's path was closed.
 
-    With every IP packet dropped, the window's beacon still arrives and the
-    window is complete; the probe's absence would read as containment. The
-    canary is what must refuse it.
+    With every IP packet dropped the window is complete and empty; the probe's
+    absence would read as containment. The canary is what must refuse it.
     """
     ns, loop = ns_sandbox
     engine = _engine()
