@@ -245,6 +245,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The watchdog's own internal failures are now injected in a dedicated chaos
+  VM job (`internal-faults`): an integrity check that hangs, a closed nftables
+  netlink socket, an inotify watch on resolv.conf that is lost and cannot come
+  back, a failed readback of the rules, and a watchdog restart over an
+  emergency latch. Each must end in the killswitch under continuous NSE
+  observation, and the restart must not reopen the latch. The faults are an
+  in-memory test module (`tests/watchdog_faults`) that only that guest loads
+  through a systemd drop-in. The released package has no fault hook (#218).
 - The NSE suite takes `nse.mac_address` when NSE has it and falls back to
   the private `_get_mac_address` of NSE 2.x, which NSE 3.0.0 removes (#252).
 - The VPN VM job stops a session whose managed Tor survives (#220): the
