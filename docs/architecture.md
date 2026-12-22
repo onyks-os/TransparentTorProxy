@@ -110,6 +110,9 @@ When started in Bring Your Own Daemon (BYOD) mode, TTP delegates Tor lifecycle m
 >
 > [!IMPORTANT]
 > **Worst-case (kill -9):** The rules and DNS overlay stay, fail-closed; `sudo ttp stop` (or `--restore-only`) removes them.
+>
+> [!IMPORTANT]
+> **Interrupted stop (contract):** a `ttp stop` interrupted after any of its phases (lockdown, Tor, sockets, release, DNS) promises four things. It does not exit 0. `ttp check` claims no protection afterwards: the session is not verified through Tor and the command exits non-zero. Until the rules are released, the `inet ttp` table stays and the host stays contained. Running `ttp stop` again completes and leaves no table, no DNS overlay, no managed Tor and no session record. No frame of a live application socket reaches the wire in cleartext at any point. Anything else an interrupted stop leaves, such as a stopped Tor or a remaining lock, is unspecified; the second stop clears it. The *Teardown with live sockets* VM job (`scripts/vm/lifecycle/teardown.sh`) checks every clause after each phase.
 
 ### 2.3 Flow - `refresh`
 
