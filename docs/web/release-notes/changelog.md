@@ -240,6 +240,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The startup VM job (L01) runs on `nse.vm` too. Commands go over the guest
+  agent, so sessions start with the default options instead of `--lan-bypass`,
+  which only kept the harness's SSH channel open. Two seeded faults now show
+  its checks can fail: a hole in the first barrier must be reported as a leak,
+  and a live session must not pass the "nothing left" check.
+  `scripts/vm/lifecycle/startup.sh` is now `startup.py`, on a shared
+  `scenario.py` (#222, #245).
 - The onion automap VM job (E01) is the first scenario driven by NSE's
   `nse.vm`: one Python process controls the guest over the guest agent and
   captures with QEMU's `filter-dump` between beacons, and a capture window NSE

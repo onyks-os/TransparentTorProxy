@@ -1,0 +1,164 @@
+# Copyright (c) 2026 onyks-os
+# SPDX-License-Identifier: MIT
+"""What the lifecycle scenarios share on ``nse.vm``: results, NSE's beacons and
+streams, state snapshots and verdicts. The verdicts are observer.py's.
+
+The Python form of vm.sh and nse.sh, for the scenarios moved to ``nse.vm``
+(#222). Every guest command goes over the guest agent, so nothing here depends
+on the network TTP takes over.
+"""
+
+from __future__ import annotations
+
+import sys
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from itertools import pairwise
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent)]
+
+import observer  # noqa: E402
+from machine import DISTROS, base_image, install_ttp, log, user_data, wait_ready  # noqa: E402
+from nse import vm  # noqa: E402
+
+AGENTS = "/usr/local/lib/ttp-nse"
+TRANSPORTS = ("udp", "tcp")
+
+#: Everything that says which state the guest is in, as one text report.
+SNAPSHOT = """\
+echo "## nft tables";            nft list tables 2>&1
+echo "## inet ttp present";      nft list table inet ttp >/dev/null 2>&1 && echo yes || echo no
+echo "## /run/ttp";              ls -la /run/ttp 2>&1
+echo "## ttp-tor.service";       systemctl is-active ttp-tor 2>&1; systemctl is-enabled ttp-tor 2>&1
+echo "## watchdog units";        systemctl list-units --all --no-legend 'ttp*' 2>&1
+echo "## resolv.conf mount";     findmnt /etc/resolv.conf 2>&1 || echo "not a mount point"
+echo "## resolv.conf";           cat /etc/resolv.conf 2>&1
+echo "## ttp status";            ttp status 2>&1 | tail -20
+echo "## default route";         ip route show default 2>&1
+"""
+
+
+def no_session_left(state: str) -> bool:
+    """True when a snapshot shows no session: no table, no overlay, status
+    INACTIVE and TTP's Tor stopped. A section that is missing is not a pass."""
+    lines = state.splitlines()
+
+    def after(heading: str) -> str:
+        return next((b for a, b in pairwise(lines) if a == heading), "")
+
+    tor = after("## ttp-tor.service")
+    return (
+        after("## inet ttp present") == "no"
+        and "Status: INACTIVE" in state
+        and "tmpfs[/ttp/resolv.conf]" not in state
+        and tor != ""
+        and tor != "active"
+    )
+
+
+class Scenario:
+    """One provisioned guest, its observations and its results."""
+
+    def __init__(self, machine: vm.Machine, work: Path) -> None:
+        self.m, self.work = machine, work
+        self.obs = work / "observer"
+        self.results = work / "results.txt"
+        self.failed = False
+        self.obs.mkdir(parents=True, exist_ok=True)
+        self.results.write_text("")
+        observer.write_agents(self.obs / "agents")
+        for agent in ("stimulus-agent.py", "beacon-agent.py"):
+            machine.copy_from_host(self.obs / "agents" / agent, f"{AGENTS}/{agent}")
+        self.iface = machine.succeed("ip -o -4 route show default | awk '{print $5; exit}'").strip()
+
+    # ------------------------------------------------------------------ results
+
+    def check(self, name: str, passed: bool, detail: str) -> None:
+        line = f"{'PASS' if passed else 'FAIL'} {name:<44} {detail}"
+        print(line, flush=True)
+        with self.results.open("a") as stream:
+            stream.write(line + "\n")
+        self.failed |= not passed
+
+    def judge(self, phase: str, expect: str, pcap: Path) -> tuple[int, str]:
+        """observer.py's verdict: PASS, FAIL or INCONCLUSIVE, and why."""
+        try:
+            return observer.judge(self.obs, phase, expect, [pcap], allow_suspend=False)
+        except observer.Inconclusive as exc:
+            return observer.INCONCLUSIVE, f"inconclusive: {exc}"
+
+    def verdict(self, name: str, phase: str, expect: str, pcap: Path) -> bool:
+        code, reason = self.judge(phase, expect, pcap)
+        self.check(name, code == observer.PASS, reason)
+        return code == observer.PASS
+
+    # -------------------------------------------------------------- observation
+
+    def beacon_command(self, label: str) -> str:
+        """The guest command that sends a clocked beacon and prints its report."""
+        return f"python3 -I -S {AGENTS}/beacon-agent.py {observer.beacon_plan(label, self.iface)}"
+
+    def beacon(self, label: str) -> None:
+        # A failed send leaves a report the verdict reads as inconclusive.
+        _status, out = self.m.execute(self.beacon_command(label), timeout=60)
+        (self.obs / f"{label}.beacon").write_text(out)
+
+    def streams_command(self, phase: str) -> str:
+        """The guest commands that start a UDP and a TCP stream as the ordinary user."""
+        return "\n".join(
+            f"systemd-run --quiet --uid=ttp --unit=ttp-stream-{phase}-{transport} "
+            f"-p StandardOutput=truncate:/var/tmp/ttp-stream-{phase}-{transport}.log "
+            f"python3 -I -S {AGENTS}/stimulus-agent.py "
+            f"{observer.stream_plan(self.obs, f'{phase}-{transport}', transport)}"
+            for transport in TRANSPORTS
+        )
+
+    def streams_stop(self, phase: str) -> None:
+        """SIGTERM ends each stream with its end event; then collect its log."""
+        for transport in TRANSPORTS:
+            name = f"{phase}-{transport}"
+            self.m.execute(f"systemctl stop ttp-stream-{name}.service")
+            self.fetch(f"/var/tmp/ttp-stream-{name}.log", self.obs / f"{name}.log")
+
+    def observe(self, phase: str, seconds: float) -> None:
+        """The beacons bracket the streams, so every attempt lies between two
+        frames the capture must contain."""
+        self.beacon(f"{phase}-open")
+        self.m.succeed(self.streams_command(phase))
+        time.sleep(seconds)
+        self.streams_stop(phase)
+        self.beacon(f"{phase}-close")
+
+    # -------------------------------------------------------------------- state
+
+    def fetch(self, source: str, target: Path) -> None:
+        """Collect a guest file; a missing one stays missing, and whatever needs it fails."""
+        try:
+            self.m.copy_from_machine(source, target)
+        except vm.MachineError as exc:
+            target.unlink(missing_ok=True)
+            log(f"{source} not collected: {exc}")
+
+    def snapshot(self, name: str) -> str:
+        _status, out = self.m.execute(SNAPSHOT, timeout=120)
+        (self.work / f"state-{name}.txt").write_text(out)
+        return out
+
+
+@contextmanager
+def scenario(
+    name: str, work: Path, distro: str = "debian", cache: Path | None = None
+) -> Generator[Scenario, None, None]:
+    """Boot a guest, provision it, install the TTP under test and NSE's agents."""
+    work.mkdir(parents=True, exist_ok=True)
+    chosen = DISTROS[distro]
+    image = base_image(work, chosen, cache)
+    with vm.Machine(name, image, work, nics=["user"], memory=2048, cpus=2, user_data=user_data(chosen)) as m:
+        m.start()
+        log("booted")
+        wait_ready(m, work)
+        install_ttp(m)
+        yield Scenario(m, work)

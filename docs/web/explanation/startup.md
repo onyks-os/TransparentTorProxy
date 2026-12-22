@@ -14,7 +14,7 @@ measures against.
 
 **Status:** each failure and interruption outcome below has a unit test
 (`tests/test_cli_start.py`). The interruptions are also measured from outside a
-VM (`scripts/vm/lifecycle/startup.sh`, the *Startup interrupted at each phase*
+VM (`scripts/vm/lifecycle/startup.py`, the *Startup interrupted at each phase*
 job of `.github/workflows/lifecycle.yml`). Start is interrupted with SIGTERM
 right after each phase's call returns (Tor, rules, DNS, session record,
 watchdog, verification). It must exit `1` and leave no table, overlay, Tor or
