@@ -240,6 +240,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Zero-leak suite: the verdict is NSE's guarded one (`stimuli.observe_window`
+  with a canary). A probe's absence counts only when NSE vouches for the
+  window (healthy capture, window known complete, canary seen); otherwise it
+  is `UNKNOWN` and the test fails. The positive control uses
+  `stimuli.observe`. TTP's own window-end beacon check is gone: the canary in
+  the same window already covered a capture on the wrong link or one that
+  stopped (#252).
 - The NSE suite takes `nse.mac_address` when NSE has it and falls back to
   the private `_get_mac_address` of NSE 2.x, which NSE 3.0.0 removes (#252).
 - The VPN VM job stops a session whose managed Tor survives (#220): the
