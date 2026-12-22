@@ -227,22 +227,40 @@ def observe_session() -> dict[str, Any]:  # noqa: C901 - capped by #253; may not
     return report
 
 
+def _nothing_to_verify(lock: dict[str, Any] | None) -> Diagnostic | None:
+    """Why no probe may run at all: a retained VPN guard, or a session being stopped."""
+    if lock is None:
+        from ttp.vpn_guard import INTENT
+
+        if not INTENT.exists():
+            return None
+        return Diagnostic(
+            ExitCode.VPN_UNAVAILABLE,
+            "vpn.startup_retained",
+            "vpn",
+            "check",
+            "Recover retained VPN startup protection before requesting a probe",
+        )
+    if lock.get("phase") != "stopping":
+        return None
+    # No emergency is ever requested for a session being stopped, so the checks
+    # that rely on one would come back empty and read as success.
+    return Diagnostic(
+        ExitCode.ERROR,
+        "session.stopping",
+        "session",
+        "check",
+        "A 'ttp stop' is running or was interrupted: nothing is verified. Run 'sudo ttp stop' to complete it",
+    )
+
+
 def check_session() -> tuple[Verification, Result]:
     from ttp.probe import verify_session
 
     lock = state.read_lock(strict=True)
-    if lock is None:
-        from ttp.vpn_guard import INTENT
-
-        if INTENT.exists():
-            cause = Diagnostic(
-                ExitCode.VPN_UNAVAILABLE,
-                "vpn.startup_retained",
-                "vpn",
-                "check",
-                "Recover retained VPN startup protection before requesting a probe",
-            )
-            return Verification(VerificationState.NOT_RUN, cause.reason), Result((cause,))
+    blocked = _nothing_to_verify(lock)
+    if blocked is not None:
+        return Verification(VerificationState.NOT_RUN, blocked.reason), Result((blocked,))
     settings = session_settings(lock) if lock else load_settings().settings
     if lock and lock.get("session_id") and emergency_latched(lock):
         verification = Verification(VerificationState.NOT_RUN, "session.emergency_latched")
