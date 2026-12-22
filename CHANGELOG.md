@@ -245,6 +245,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The onion automap VM job (E01) is the first scenario driven by NSE's
+  `nse.vm`: one Python process controls the guest over the guest agent and
+  captures with QEMU's `filter-dump` between beacons, and a capture window NSE
+  cannot vouch for fails the job. `scripts/vm/automap/run.sh` is now `run.py`,
+  on a shared `scripts/vm/machine.py` that holds the pinned images and
+  checksums, the cloud-init, the provisioning wait and the TTP install (#222).
 - Zero-leak suite: the verdict is NSE's guarded one (`stimuli.observe_window`
   with a canary). A probe's absence counts only when NSE vouches for the
   window (healthy capture, window known complete, canary seen); otherwise it
