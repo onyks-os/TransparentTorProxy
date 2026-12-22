@@ -162,3 +162,11 @@ def test_every_package_that_ships_the_polkit_rule_depends_on_polkitd():
     assert POLKIT_DAEMON["deb"] in _deb_depends(), "the .deb ships the polkit rule but does not depend on polkitd"
     assert POLKIT_DAEMON["rpm"] in _spec_requires(), "the .rpm ships the polkit rule but does not require polkit"
     assert POLKIT_DAEMON["arch"] in _arch_depends(), "the PKGBUILD ships the polkit rule but does not depend on polkit"
+
+
+def test_the_deb_does_not_copy_the_builders_file_modes() -> None:
+    """A plain ``cp`` keeps a 0640 source as it is, whatever the umask: polkitd
+    then cannot read the watchdog's rule, and the watchdog cannot restart Tor."""
+    script = (Path(__file__).resolve().parents[1] / "packaging" / "build_deb.sh").read_text()
+    copies = [line for line in script.splitlines() if line.startswith("cp ") and '"$BUILD_DIR/' in line]
+    assert copies == []

@@ -162,7 +162,7 @@ virtio-serial, independently of SSH and the guest's firewall. Failure to retriev
 the result remains an error; it never counts as containment.
 
 Both install TTP with pip, so no `ttp-watchdog` account exists and the watchdog
-runs as root. `scripts/vm/lifecycle/heal.sh <package.deb>` installs the `.deb`
+runs as root. `scripts/vm/lifecycle/heal.py <package.deb>` installs the `.deb`
 instead, as a user would. In that setup the watchdog runs as `ttp-watchdog` and
 restarts Tor through polkit. The script runs three checks:
 
@@ -176,7 +176,7 @@ Tor from a refused restart; this scenario can:
 
 ```bash
 packaging/build_deb.sh
-VM_WORK=~/.cache/ttp-heal-vm scripts/vm/lifecycle/heal.sh packaging/transparent-tor-proxy_*_all.deb
+VM_WORK=~/.cache/ttp-heal-vm scripts/vm/lifecycle/heal.py packaging/transparent-tor-proxy_*_all.deb
 ```
 
 These scripts run in CI from `.github/workflows/lifecycle.yml`. See

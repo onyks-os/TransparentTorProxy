@@ -175,6 +175,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `.deb` built with a restrictive umask (027) from files checked out under
+  it shipped the watchdog's polkit rule as 0640. polkitd could not read it, so
+  the watchdog could not restart Tor and engaged the killswitch.
+  `build_deb.sh` now installs its data files as 0644. Found by the heal VM job
+  run locally.
 - `ttp start` no longer changes the mode of an existing
   `/run/systemd/resolved.conf.d` to 0755 and leaves it so after `ttp stop`
   (#346). A directory TTP creates is made 0755 and is removed on stop when it
@@ -245,6 +250,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The teardown (L02) and packaged-heal VM jobs run on `nse.vm`, over the guest
+  agent, with TTP's default options instead of `--lan-bypass`. Teardown gains
+  a seeded fault: the table deleted under live sockets must put their frames
+  on the wire. `teardown.sh` and `heal.sh` are now `teardown.py` and `heal.py`
+  (#222, #245).
 - The startup VM job (L01) runs on `nse.vm` too. Commands go over the guest
   agent, so sessions start with the default options instead of `--lan-bypass`,
   which only kept the harness's SSH channel open. Two seeded faults now show

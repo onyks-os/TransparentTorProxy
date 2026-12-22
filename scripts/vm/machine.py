@@ -235,6 +235,19 @@ def install_ttp(m: vm.Machine, source: Path = ROOT) -> None:
     log("TTP installed: " + m.succeed("/opt/ttp/venv/bin/python -c 'import ttp; print(ttp.__version__)'").strip())
 
 
+def install_package(m: vm.Machine, package: Path, work: Path) -> None:
+    """Install a .deb with apt, so its dependencies and maintainer scripts apply."""
+    m.copy_from_host(package, "/var/tmp/ttp.deb")
+    status, out = m.execute(
+        "apt-get update -qq 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /var/tmp/ttp.deb 2>&1",
+        timeout=900,
+    )
+    (work / "install.log").write_text(out)
+    if status != 0:
+        raise vm.MachineError(f"{package.name} did not install; see install.log")
+    log(f"installed {package.name}; account: {m.execute('getent passwd ttp-watchdog')[1].strip() or 'none'}")
+
+
 def guest_file(m: vm.Machine, path: str, target: Path) -> None:
     """Copy a guest file to the host; a missing one leaves a note instead of failing the collection."""
     try:
