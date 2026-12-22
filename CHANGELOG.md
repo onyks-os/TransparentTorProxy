@@ -180,6 +180,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the watchdog could not restart Tor and engaged the killswitch.
   `build_deb.sh` now installs its data files as 0644. Found by the heal VM job
   run locally.
+- `ttp check` no longer exits 0 after an interrupted `ttp stop`. It ran no
+  probe and printed `not_run`, but its exit code read as success, even once
+  the rules had been released. It now exits 1 with `session.stopping` and says
+  to run `sudo ttp stop` again (#220).
 - `ttp start` no longer changes the mode of an existing
   `/run/systemd/resolved.conf.d` to 0755 and leaves it so after `ttp stop`
   (#346). A directory TTP creates is made 0755 and is removed on stop when it

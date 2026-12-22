@@ -216,3 +216,21 @@ def test_confirmed_check_emits_recovery_only_after_inconclusive_measurement(reco
     emit.reset_mock()
     report.check_session()
     emit.assert_not_called()
+
+
+@pytest.mark.parametrize("confined", [True, False])
+def test_check_never_succeeds_on_a_session_being_stopped(recorded, monkeypatch, confined):
+    """An interrupted `ttp stop`: request_emergency is a no-op while stopping, so
+    the check used to exit 0 with nothing verified, even after the rules were gone."""
+    _, lock = recorded
+    lock["phase"] = "stopping"
+    if not confined:
+        lock.update(apparmor={"required": True, "profile": "ttp-tor"}, tor_uid=103)
+        monkeypatch.setattr("ttp.apparmor.observe", Mock(return_value={"state": "unknown"}))
+    state.LOCK_PATH.write_text(json.dumps(lock))
+    probe = Mock(side_effect=AssertionError("probe ran on a session being stopped"))
+    monkeypatch.setattr("ttp.probe.verify_session", probe)
+    verification, result = report.check_session()
+    assert verification.state is VerificationState.NOT_RUN
+    assert verification.reason == "session.stopping"
+    assert result.exit_code == 1
