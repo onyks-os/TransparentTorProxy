@@ -628,7 +628,7 @@ class TestDnsResolved:
         res = dns_resolved.apply_resolved(dns_port=9054, disable_ipv6=False)
 
         assert res is True
-        mock_dir.mkdir.assert_called_once_with(parents=True, exist_ok=True)
+        mock_dir.mkdir.assert_called_once_with(parents=True)
         # Verify writing configuration with IPv6
         content = mock_file.write_text.call_args[0][0]
         assert "DNS=127.0.0.1:9054 [::1]:9054" in content

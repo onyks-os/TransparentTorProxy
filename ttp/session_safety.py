@@ -24,10 +24,20 @@ STOP_ADVICE = "Close sensitive applications before running 'sudo ttp stop'; they
 
 
 def _failure(reason: str, message: str) -> Diagnostic:
+    """Return a ``CONTAINMENT_UNCONFIRMED`` diagnostic of the session's containment step."""
     return Diagnostic(ExitCode.CONTAINMENT_UNCONFIRMED, reason, "session", "contain", message)
 
 
 def emergency_latched(lock: dict[str, Any], *, store: RecordStore | None = None) -> bool:
+    """Return True if an emergency has been latched for the session in *lock*.
+
+    A latch is never cleared by recovery, only by ending the session.
+
+    Raises
+    ------
+    StateError
+        If the lock has no session identity or the latch record is invalid.
+    """
     session_id = lock.get("session_id")
     if not isinstance(session_id, str) or not session_id:
         raise StateError("Session identity is missing")

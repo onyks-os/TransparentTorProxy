@@ -15,7 +15,6 @@ from ttp import apparmor
 from ttp.exceptions import TorError
 from ttp.paths import resolve, resolve_optional
 from ttp.redact import redact_bridge_data
-from ttp.selinux import label_ports_selinux
 from ttp.tor_config import TOR_CACHE_DIR, TOR_RUNTIME_DIR, generate_torrc
 
 # Volatile systemd unit for TTP's dedicated Tor instance.
@@ -201,7 +200,6 @@ def start_tor_service(
         bridges=bridges,
         disable_ipv6=disable_ipv6,
     )
-    label_ports_selinux(transport_port, dns_port)
     confinement = apparmor.prepare()
     if confinement is None:
         _write_service_unit(tor_user)

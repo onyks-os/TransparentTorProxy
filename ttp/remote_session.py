@@ -46,6 +46,7 @@ class RemotePeer:
 
 
 def _status(pid: int, proc: Path) -> tuple[str, int] | None:
+    """Return the process name and parent PID of *pid* from ``/proc``, or ``None`` if it cannot be read."""
     try:
         text = (proc / str(pid) / "status").read_text()
     except OSError:
@@ -58,6 +59,7 @@ def _status(pid: int, proc: Path) -> tuple[str, int] | None:
 
 
 def _ssh_connection(pid: int, proc: Path) -> str | None:
+    """Return the ``SSH_CONNECTION`` value from the environment of *pid*, or ``None`` if absent or unreadable."""
     try:
         raw = (proc / str(pid) / "environ").read_bytes()
     except OSError:
@@ -69,6 +71,7 @@ def _ssh_connection(pid: int, proc: Path) -> str | None:
 
 
 def _peer_of(connection: str) -> str | None:
+    """Return the client address (first field) of an ``SSH_CONNECTION`` value, without any ``%scope``; ``None`` if not an IP."""
     parts = connection.split()
     if not parts:
         return None
@@ -107,11 +110,13 @@ def remote_peer(
 
 
 def is_lan(address: str) -> bool:
+    """Return True if *address* is in one of the networks the LAN bypass exempts (RFC 1918, link-local, ULA)."""
     ip = ipaddress.ip_address(address)
     return any(ip.version == net.version and ip in net for net in LAN_NETWORKS)
 
 
 def is_loopback(address: str) -> bool:
+    """Return True if *address* is a loopback address."""
     return ipaddress.ip_address(address).is_loopback
 
 
@@ -169,6 +174,7 @@ def _sockets(path: Path) -> list[tuple[str, int, str, int, str]]:
 
 
 def _address(hexed: str) -> str:
+    """Decode an address from ``/proc/net/tcp*`` hex, where the kernel prints each 32-bit word in host byte order."""
     raw = bytes.fromhex(hexed)
     # The kernel prints each 32-bit word in host byte order.
     if sys.byteorder == "little":

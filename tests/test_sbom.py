@@ -175,4 +175,4 @@ def test_the_release_publishes_and_signs_the_per_artifact_sboms():
     workflow = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     assert "cdxgen" not in workflow
     assert workflow.count("packaging/*.cdx.json") >= 2  # validated and staged by the build
-    assert workflow.count("release/*.cdx.json") >= 2  # signed and published
+    assert workflow.count("release/*.cdx.json") == 3  # signed, attested and published
