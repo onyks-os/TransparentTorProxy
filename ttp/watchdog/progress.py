@@ -30,6 +30,7 @@ def bounded_check(operation: Callable[[], T], timeout: float) -> T:
     """
 
     def expire(signum: int, frame: FrameType | None) -> NoReturn:
+        """SIGALRM handler: abort the running check by raising :class:`CheckDeadline`."""
         raise CheckDeadline()
 
     previous = signal.signal(signal.SIGALRM, expire)
@@ -42,6 +43,14 @@ def bounded_check(operation: Callable[[], T], timeout: float) -> T:
 
 
 def notify_progress(*, ready: bool = False) -> None:
+    """Tell systemd the watchdog is making progress (``WATCHDOG=1``), and also ready on the first call (``READY=1``).
+
+    Raises
+    ------
+    StateError
+        If ``NOTIFY_SOCKET`` is missing or not a filesystem or abstract socket:
+        supervision without systemd's watchdog would not be detected if it hung.
+    """
     address = os.environ.get("NOTIFY_SOCKET", "")
     if not address or address[0] not in ("/", "@"):
         raise StateError("A systemd notification socket is required for supervision")

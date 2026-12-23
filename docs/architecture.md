@@ -294,7 +294,7 @@ External verification has its own total budget after bootstrap. The guide covers
 Handles security policies and dynamic labeling for system integration under SELinux (active in Enforcing mode on Fedora/RHEL):
 
 * **Custom Tor Policy Module**: Compiles (`checkmodule` / `semodule_package`) and installs (`semodule -i`) the custom `ttp_tor_policy` to allow standard Tor processes to operate with TTP's customized features. It also allows the `init_t` → `tor_t` transition under `NoNewPrivileges` (`nnp_transition`), without which the sandboxed `ttp-tor.service` would start Tor in the wrong domain.
-* **Dynamic Port Labeling**: Dynamically maps custom user-selected TransPort and DNSPort to `tor_port_t` on startup via `semanage port -a` (or modifies existing ones using `-m`), and unregisters them on teardown via `semanage port -d` to avoid system configuration pollution.
+* **Port labels, checked not changed**: before anything changes, `ttp start` reads `semanage port -l` (when present) and refuses a TransPort or DNSPort whose label Tor may not bind, naming the port, the label and `--transport-port` / `--dns-port`. Unlabelled ports (`unreserved_port_t`) and `tor_port_t` are accepted; the module grants both. TTP never runs `semanage port -a/-m/-d`: a port label is written to the policy store, outlives the session and belongs to whoever set it (#349, ADR 0016).
 * **Policy revision tracking**: `semodule` reports which modules are loaded but not at which version — the version column was dropped from `semodule -l` years ago, and `--list-modules=full` adds a priority and a language rather than a revision. So *presence* is asked of the kernel (`is_selinux_module_installed`) and *currency* is answered against a stamp TTP writes itself, `/var/lib/ttp/selinux-policy-version`, compared with the `module ttp_tor_policy X.Y;` line of the shipped `.te`. Both halves are required: the stamp alone would miss a module an administrator removed with `semodule -r`, and the kernel alone cannot distinguish an outdated policy from a current one. A missing or unreadable stamp reads as "not current", which costs one recompile — the opposite error would leave Tor unable to bind its DNSPort.
 
 ### 3.11 `ux.py`
@@ -474,7 +474,7 @@ Building system packages is handled by scripts in the `packaging/` directory:
 * `build_python.sh`: Builds the wheel and sdist in a throwaway venv installed from `build-requirements.txt` with `--require-hashes`; every artifact containing the wheel is built through it.
 * `make_sbom.py` / `validate_sbom.py`: Write a CycloneDX SBOM beside each artifact, read from the artifact, and validate it against the official schema.
 * Reproducibility: every timestamp comes from `SOURCE_DATE_EPOCH` (the commit's), and `scripts/check-reproducible.sh` builds twice and requires identical bytes.
-* `smoke_test.sh`: Installs a built .deb or .rpm, or builds and installs the PKGBUILD, in a clean container, and checks that the CLI runs, the watchdog imports and teardown imports. CI runs it on every push; the release job runs it before signing.
+* `smoke_test.sh`: Installs a built .deb or .rpm, or builds and installs the PKGBUILD, in a clean container, and checks that the CLI runs, the watchdog imports and teardown imports. CI runs it on every push; the release build job runs it before handing the files to the signing job.
 * `PKGBUILD`: Arch build recipe for the checkout it sits in (`cd packaging && makepkg -si`).
 
 ---

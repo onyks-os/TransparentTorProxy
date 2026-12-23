@@ -37,6 +37,7 @@ class EventSubscriptions:
     """A netlink socket on the nftables group and inotify watches on /etc/resolv.conf."""
 
     def __init__(self) -> None:
+        """Start with no subscriptions open; :meth:`open` creates the netlink socket and inotify watches."""
         self.netlink_socket: socket.socket | None = None
         self.inotify_fd: int = -1
         self.wd_real: int = -1

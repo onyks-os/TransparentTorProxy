@@ -22,6 +22,8 @@ from ttp.session_report import UNASSESSED_HEALTH
 
 @dataclass(frozen=True)
 class MonitorEvent:
+    """One line of ``ttp monitor``'s event log: when, and what changed."""
+
     at: datetime
     message: str
 
@@ -41,6 +43,7 @@ class MonitorView:
     _previous_count: int | None = None
 
     def _record(self, at: datetime, message: str) -> None:
+        """Append an event at time *at* to the log shown under the status panel."""
         self.events.append(MonitorEvent(at, message))
 
     def unavailable(self, at: datetime, reason: str) -> None:
@@ -103,6 +106,7 @@ class MonitorView:
         self._seen_sample = True
 
     def _record_changes(self, old: dict[str, Any], new: dict[str, Any], at: datetime) -> None:
+        """Compare two status snapshots and log an event for each field that changed."""
         if old.get("apparmor") != new.get("apparmor"):
             self._record(at, f"Tor AppArmor: {new.get('apparmor', {}).get('state', 'unknown')}")
         old_vpn, new_vpn = old.get("vpn", {}), new.get("vpn", {})
@@ -153,6 +157,7 @@ class MonitorView:
 
 
 def _age(value: object) -> str:
+    """Format an observation age in seconds as ``"12s ago"``, or ``"age unknown"`` if it is not a finite non-negative number."""
     if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
         return f"{value:.0f}s ago"
     return "age unknown"
@@ -161,6 +166,7 @@ def _age(value: object) -> str:
 def _text(value: object, *, style: str = "") -> Text:
     # Rich Text does not interpret markup, but raw terminal control characters
     # in observed error strings would still reach the operator's terminal.
+    """Return *value* as Rich ``Text`` with control characters replaced by ``?``, so observed strings cannot drive the terminal."""
     safe = "".join("?" if unicodedata.category(char).startswith("C") else char for char in str(value))
     return Text(safe, style=style)
 
