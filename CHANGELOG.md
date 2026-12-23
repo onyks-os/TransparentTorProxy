@@ -184,6 +184,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ttp stop` now waits for the watchdog unit to finish stopping (its
+  `TimeoutStopSec` plus 10 seconds) instead of 10 seconds, and `ttp start`
+  refuses to start a watchdog while the previous session's is still stopping
+  (#255). The next start rewrites the watchdog unit with its own session ID,
+  so an old watchdog still deactivating could run its stop hook with the new
+  session's ID and latch an emergency in a session that had no fault.
 - `ttp start` no longer relabels its TransPort and DNSPort with `semanage
   port`, and `ttp stop` no longer deletes the label (#349). The relabel was a
   change to the SELinux policy store that outlived the session, and it
