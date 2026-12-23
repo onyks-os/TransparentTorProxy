@@ -170,6 +170,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ttp start` no longer relabels its TransPort and DNSPort with `semanage
+  port`, and `ttp stop` no longer deletes the label (#349). The relabel was a
+  change to the SELinux policy store that outlived the session, and it
+  destroyed a label the port had before; TTP's policy module already lets Tor
+  bind unlabelled ports. Before changing anything, `ttp start` now refuses a
+  port whose label Tor may not bind, and names the port, its label and the
+  option to choose another. A session an older TTP did not stop cleanly can
+  have left a `tor_port_t` label on 9041/tcp or 9054/udp: `semanage port -d -p
+  tcp 9041` (and `-p udp 9054`) removes it. TTP does not, since it cannot tell
+  its own label from the administrator's.
 - `ttp start` no longer changes the mode of an existing
   `/run/systemd/resolved.conf.d` to 0755 and leaves it so after `ttp stop`
   (#346). A directory TTP creates is made 0755 and is removed on stop when it
