@@ -14,11 +14,10 @@ require {
 allow tor_t unreserved_port_t:tcp_socket name_bind;
 allow tor_t unreserved_port_t:udp_socket name_bind;
 
-# label_ports_selinux relabels TTP's TransPort and DNSPort to tor_port_t, which
-# takes them *out* of unreserved_port_t and so out of the two grants above. The
-# base Fedora policy lets tor_t bind a tor_port_t TCP socket but not a UDP one,
-# so without these rules the DNSPort bind is denied, Tor exits while parsing its
-# config, and the control socket that "ttp start" waits on never appears.
+# A port the administrator labelled tor_port_t is not unreserved_port_t, so the
+# two grants above do not cover it. The base Fedora policy lets tor_t bind a
+# tor_port_t TCP socket but not a UDP one; these rules cover both. TTP itself
+# never labels a port (#349).
 allow tor_t tor_port_t:tcp_socket name_bind;
 allow tor_t tor_port_t:udp_socket name_bind;
 

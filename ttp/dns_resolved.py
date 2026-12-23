@@ -11,6 +11,8 @@ DNS configuration upon session teardown.
 from __future__ import annotations
 
 import logging
+import os
+import stat
 import subprocess
 from pathlib import Path
 
@@ -21,6 +23,59 @@ logger = logging.getLogger("ttp")
 
 RESOLVED_CONF_DIR = Path("/run/systemd/resolved.conf.d")
 RESOLVED_CONF_FILE = RESOLVED_CONF_DIR / "ttp.conf"
+#: The account systemd-resolved runs as; it must be able to read the drop-in directory.
+RESOLVED_USER = "systemd-resolve"
+
+
+def _resolved_can_read(info: os.stat_result) -> bool:
+    """Return True if systemd-resolved's service user can list and enter a directory with *info*.
+
+    The user is looked up by name. When the account does not exist (resolved
+    runs under ``DynamicUser=`` or another name), only the "other" bits count,
+    because nothing else is known about the user it will run as.
+    """
+    import pwd
+
+    try:
+        account = pwd.getpwnam(RESOLVED_USER)
+    except KeyError:
+        account = None
+    mode = stat.S_IMODE(info.st_mode)
+    if account is not None and info.st_uid == account.pw_uid:
+        return mode & 0o500 == 0o500
+    if account is not None and info.st_gid == account.pw_gid:
+        return mode & 0o050 == 0o050
+    return mode & 0o005 == 0o005
+
+
+def _prepare_directory() -> None:
+    """Make sure the drop-in directory exists and systemd-resolved can read it.
+
+    A directory TTP creates gets mode 0755. A directory that already exists
+    belongs to the administrator or another tool: its mode is left alone
+    (#346), because a mode TTP changed would have to be remembered and put
+    back, which ADR 0016 avoids. If resolved cannot read it, TTP's drop-in
+    would be ignored and DNS would not go to Tor, so the start is refused with
+    the command that fixes it.
+
+    Raises
+    ------
+    DNSError
+        If the existing directory is not readable by systemd-resolved.
+    """
+    try:
+        RESOLVED_CONF_DIR.mkdir(parents=True)
+    except FileExistsError:
+        if not _resolved_can_read(RESOLVED_CONF_DIR.stat()):
+            raise DNSError(
+                f"{RESOLVED_CONF_DIR} exists but systemd-resolved ({RESOLVED_USER}) cannot read it, "
+                f"so it would ignore TTP's DNS settings. TTP does not change the mode of a directory "
+                f"it did not create. Make it readable, usually with: chmod 0755 {RESOLVED_CONF_DIR}"
+            ) from None
+        return
+    # mkdir's mode is filtered by the umask (0027 or 0077 on hardened hosts),
+    # so set it explicitly on the directory TTP just created.
+    RESOLVED_CONF_DIR.chmod(0o755)
 
 
 def is_resolved_active(*, strict: bool = False) -> bool:
@@ -106,11 +161,10 @@ def apply_resolved(dns_port: int, disable_ipv6: bool = False) -> bool:
         "Cache=no-negative\n"
     )
 
+    _prepare_directory()
     try:
-        RESOLVED_CONF_DIR.mkdir(parents=True, exist_ok=True)
-        # resolved reads these as its service user. A root umask of 0027 or
-        # 0077 must not hide either the directory or TTP's public DNS settings.
-        RESOLVED_CONF_DIR.chmod(0o755)
+        # resolved reads the drop-in as its service user. A root umask of 0027
+        # or 0077 must not hide TTP's public DNS settings.
         RESOLVED_CONF_FILE.write_text(config_content, encoding="utf-8")
         RESOLVED_CONF_FILE.chmod(0o644)
 
@@ -125,12 +179,21 @@ def apply_resolved(dns_port: int, disable_ipv6: bool = False) -> bool:
 
 
 def restore_resolved() -> None:
-    """Remove volatile resolved configuration and restart systemd-resolved."""
+    """Remove TTP's drop-in, and its directory if that is left empty, then restart systemd-resolved.
+
+    The directory is removed only when empty: drop-ins of other tools keep it,
+    and an empty ``resolved.conf.d`` has no effect on resolved. Failures are
+    logged, not raised, so the rest of the teardown still runs.
+    """
     try:
         if RESOLVED_CONF_FILE.exists():
             RESOLVED_CONF_FILE.unlink()
     except OSError as e:
         logger.warning("Failed to remove systemd-resolved drop-in: %s", e)
+    try:
+        RESOLVED_CONF_DIR.rmdir()
+    except OSError:
+        pass  # absent, or holds other drop-ins: both are left as they are.
 
     try:
         _restart_resolved()
