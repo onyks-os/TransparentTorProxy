@@ -184,6 +184,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Fedora 44 RPM build and its test image pin a base image digest that
+  registry.fedoraproject.org still serves (#230): the registry stopped serving
+  the old one, so the Fedora 44 RPM could not be built.
 - `ttp stop` now waits for the watchdog unit to finish stopping (its
   `TimeoutStopSec` plus 10 seconds) instead of 10 seconds, and `ttp start`
   refuses to start a watchdog while the previous session's is still stopping
