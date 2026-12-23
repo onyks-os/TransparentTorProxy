@@ -357,16 +357,39 @@ def finish_interrupted_start() -> int:
     return 1
 
 
+def _no_session_recorded() -> bool:
+    """Return True if no session lock exists; an unreadable lock counts as a session."""
+    try:
+        return state.read_lock(strict=True) is None
+    except Exception:
+        return False
+
+
 def interruptible_start(command: Callable[..., None]) -> Callable[..., None]:
-    """Turn a :class:`StartInterrupted` inside *command* into an undone start."""
+    """Turn a :class:`StartInterrupted` inside *command* into an undone start.
+
+    Any failed start that left no session record also ends with a summary of
+    what TTP still has in place on the host, read from the host itself.
+    """
 
     @functools.wraps(command)
     def wrapper(*args: Any, **kwargs: Any) -> None:
         import typer
 
         try:
-            command(*args, **kwargs)
-        except StartInterrupted:
-            raise typer.Exit(code=finish_interrupted_start()) from None
+            try:
+                command(*args, **kwargs)
+            except StartInterrupted:
+                raise typer.Exit(code=finish_interrupted_start()) from None
+        except typer.Exit as exc:
+            # A start that failed before recording its session has undone its
+            # changes: say whether anything is left, read from the host (#347).
+            # With a session record, the session itself reports (and `ttp stop`
+            # ends it), so nothing is added here.
+            if exc.exit_code and _no_session_recorded():
+                from ttp.commands.leftovers import report_host_state
+
+                report_host_state()
+            raise
 
     return wrapper
