@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   --restore-only` to remove it. A component that could not be checked is
   listed, never assumed absent. `ttp stop --restore-only` ends with the same
   summary. Exit codes are unchanged.
+- The three `@contextmanager` functions annotated `-> Iterator` are annotated
+  `-> Generator[T, None, None]`, the overload typeshed has not deprecated, and
+  a test keeps `-> Iterator` and `-> AsyncIterator` off context managers in
+  `ttp/`, `scripts/` and `tests/` (#345). Nothing changes at runtime.
 - The `nse` extra requires `network-sandbox-engine>=3.2.0,<4`, and the
   zero-leak suite refuses an older engine. NSE 3.1.0 runs its root helper
   processes in Python's isolated mode and refuses an nft `include`; 3.2.0
@@ -175,6 +179,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ttp start` no longer relabels its TransPort and DNSPort with `semanage
+  port`, and `ttp stop` no longer deletes the label (#349). The relabel was a
+  change to the SELinux policy store that outlived the session, and it
+  destroyed a label the port had before; TTP's policy module already lets Tor
+  bind unlabelled ports. Before changing anything, `ttp start` now refuses a
+  port whose label Tor may not bind, and names the port, its label and the
+  option to choose another. A session an older TTP did not stop cleanly can
+  have left a `tor_port_t` label on 9041/tcp or 9054/udp: `semanage port -d -p
+  tcp 9041` (and `-p udp 9054`) removes it. TTP does not, since it cannot tell
+  its own label from the administrator's.
+- `ttp start` no longer changes the mode of an existing
+  `/run/systemd/resolved.conf.d` to 0755 and leaves it so after `ttp stop`
+  (#346). A directory TTP creates is made 0755 and is removed on stop when it
+  is left empty. An existing one keeps its mode; if systemd-resolved cannot
+  read it, `ttp start` refuses before changing anything and names the `chmod`
+  that fixes it, since resolved would otherwise ignore TTP's DNS settings.
 - `scripts/restore-network.sh` left behind what `ttp stop` removes (#295):
   the unit files of `ttp-tor` and `ttp-watchdog` under
   `/run/systemd/system`, the DNS overlay's source `/run/ttp/resolv.conf` and
@@ -239,6 +259,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Zero-leak suite: the verdict is NSE's guarded one (`stimuli.observe_window`
+  with a canary). A probe's absence counts only when NSE vouches for the
+  window (healthy capture, window known complete, canary seen); otherwise it
+  is `UNKNOWN` and the test fails. The positive control uses
+  `stimuli.observe`. TTP's own window-end beacon check is gone: the canary in
+  the same window already covered a capture on the wrong link or one that
+  stopped (#252).
 - The NSE suite takes `nse.mac_address` when NSE has it and falls back to
   the private `_get_mac_address` of NSE 2.x, which NSE 3.0.0 removes (#252).
 - The VPN VM job stops a session whose managed Tor survives (#220): the

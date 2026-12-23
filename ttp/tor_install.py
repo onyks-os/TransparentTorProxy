@@ -22,16 +22,10 @@ from rich.panel import Panel
 from ttp.exceptions import TorError
 from ttp.paths import resolve_optional
 from ttp.selinux import (
-    label_ports_selinux as label_ports_selinux,
-)
-from ttp.selinux import (
     remove_selinux_module as remove_selinux_module,
 )
 from ttp.selinux import (
     setup_selinux_if_needed as setup_selinux_if_needed,
-)
-from ttp.selinux import (
-    unlabel_ports_selinux as unlabel_ports_selinux,
 )
 from ttp.tor_config import (
     PT_MAP as PT_MAP,

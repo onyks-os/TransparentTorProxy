@@ -19,7 +19,7 @@ import os
 import stat
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,7 +44,7 @@ class RecordStore:
     owner_gid: int
 
     @contextmanager
-    def _directory(self) -> Iterator[int]:
+    def _directory(self) -> Generator[int, None, None]:
         fd = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
             info = os.fstat(fd)
@@ -168,7 +168,7 @@ class RecordStore:
             raise StateError(f"Cannot inspect {name} observation: {exc}") from exc
 
     @contextmanager
-    def transition(self, *, timeout: float = 10) -> Iterator[None]:
+    def transition(self, *, timeout: float = 10) -> Generator[None, None, None]:
         """Serialize emergency actions with explicit stop intent, with a deadline.
 
         The lock is in the private directory shared by root and the watchdog.
