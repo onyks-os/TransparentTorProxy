@@ -170,6 +170,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The watchdog now treats an inotify watch that the kernel dropped by itself
+  (`IN_IGNORED`, `IN_UNMOUNT`) as lost: it registers it again, or engages the
+  emergency killswitch if it cannot. It used to ignore both events and stop
+  hearing changes to `/etc/resolv.conf`, which only the periodic integrity
+  check still caught (#218).
 - `ttp start` no longer changes the mode of an existing
   `/run/systemd/resolved.conf.d` to 0755 and leaves it so after `ttp stop`
   (#346). A directory TTP creates is made 0755 and is removed on stop when it
