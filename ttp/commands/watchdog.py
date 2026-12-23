@@ -1,3 +1,5 @@
+"""``ttp watchdog``: start, stop and inspect the session watchdog, plus the ``run`` and ``terminated`` entry points its systemd unit calls."""
+
 from __future__ import annotations
 
 from typing import Optional

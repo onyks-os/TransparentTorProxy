@@ -23,6 +23,18 @@ logger = logging.getLogger("ttp")
 
 
 def run_agent(uid: int, session_id: str, watchdog_uid: int, settings: NotificationSettings, heartbeat: float) -> None:
+    """Serve desktop notifications for one session as the recipient user, until stopped.
+
+    Runs only as the non-root *uid* and only over that user's own session bus.
+    Listens on the session's Unix socket and answers only root and the watchdog
+    (checked by kernel credentials) for this *session_id*, sending systemd a
+    heartbeat every *heartbeat* seconds.
+
+    Raises
+    ------
+    PermissionError
+        If not running as *uid*, *uid* is root, or the bus is not the user's socket.
+    """
     if os.geteuid() != uid or uid <= 0:
         raise PermissionError("Desktop delivery must run as its non-root recipient")
     uuid.UUID(session_id)
@@ -90,6 +102,7 @@ def run_agent(uid: int, session_id: str, watchdog_uid: int, settings: Notificati
 
 
 def main() -> None:
+    """Entry point of ``python -m ttp.notifications.agent``: parse the arguments ``ttp-notify.service`` passes and run the agent."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--uid", required=True, type=int)
     parser.add_argument("--session", required=True)

@@ -71,6 +71,8 @@ def reduce(payload: object) -> dict[str, object] | None:
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib handler that refuses every HTTP redirect, so a verification endpoint cannot send the probe elsewhere."""
+
     def redirect_request(
         self,
         req: urllib.request.Request,
@@ -80,6 +82,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         headers: HTTPMessage,
         newurl: str,
     ) -> None:
+        """Refuse the redirect: returning ``None`` makes urllib raise the 3xx as an error."""
         return None
 
 
@@ -141,6 +144,12 @@ def _not_dumpable() -> None:
 
 
 def main(argv: list[str]) -> int:
+    """Entry point of ``python -m ttp.netprobe``, run as the probing user.
+
+    ``ENDPOINT`` prints the reduced verdict of one verification endpoint;
+    ``--report ENDPOINT TIMEOUT`` prints the detailed report the session
+    verifier reads. Returns 0, or 2 for invalid arguments.
+    """
     if len(argv) == 3 and argv[0] == "--report" and argv[1] in ENDPOINTS:
         _not_dumpable()
         try:

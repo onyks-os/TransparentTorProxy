@@ -2,7 +2,7 @@
 # Pinned by digest. These images decide which nftables and kernel headers the
 # integration suite runs against, so a moving tag silently changes the
 # environment a passing test was measured in. Bump deliberately.
-FROM registry.fedoraproject.org/fedora:44@sha256:5340dc71866f0632130a048bebbe2d4c20c9ec5791695308fe723776eb541b00
+FROM registry.fedoraproject.org/fedora:44@sha256:ce6443be3796094b617f566ca7e94c1e11b29e9ebc9942c60b269d31d87fef5b
 
 ENV container docker
 
