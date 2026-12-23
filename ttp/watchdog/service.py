@@ -231,13 +231,30 @@ def watchdog_liveness() -> tuple[bool, int | None]:
 
 
 def start_watchdog() -> None:
-    """Require READY plus current progress, then inspect the latched outcome."""
+    """Start the watchdog for the recorded session and require it to report ready and healthy.
+
+    Refuses while a previous watchdog unit is still deactivating (#255).
+
+    Raises
+    ------
+    TorError
+        If there is no session, the previous watchdog is still stopping, or
+        the new one does not become ready and healthy, or an emergency is latched.
+    """
     from ttp.session_safety import emergency_latched
 
     lock = state.read_lock(strict=True)
     if not lock:
         raise TorError("No session to supervise")
     settings = Settings.from_snapshot(lock.get("settings"))
+    # A previous session's watchdog still stopping would run its ExecStopPost
+    # from the unit rewritten below, with this session's ID (#255).
+    try:
+        previous = _unit_state()
+    except Exception as exc:
+        raise TorError(f"Required watchdog unavailable: {exc}") from exc
+    if previous == "deactivating":
+        raise TorError("Required watchdog unavailable: the previous session's watchdog is still stopping")
     session_store().prepare()
     state.update_lock_keys(watchdog_requested=True)
     _write_watchdog_service_unit(settings, lock["session_id"])
@@ -259,14 +276,60 @@ def start_watchdog() -> None:
         raise TorError(f"Required watchdog unavailable: {exc}") from exc
 
 
+#: TimeoutStopSec when the unit file cannot be read: the floor the unit uses.
+DEFAULT_STOP_TIMEOUT = 42.0
+#: Extra seconds the `systemctl stop` client waits beyond the unit's own stop timeout.
+STOP_CLIENT_MARGIN = 10.0
+
+
+def _unit_stop_timeout() -> float:
+    """Return the ``TimeoutStopSec`` written in the watchdog's unit file, or the default floor.
+
+    TTP writes the unit itself (:func:`_write_watchdog_service_unit`), so the
+    value is a plain number of seconds.
+    """
+    try:
+        for line in WATCHDOG_SERVICE_PATH.read_text(encoding="utf-8").splitlines():
+            if line.startswith("TimeoutStopSec="):
+                return max(float(line.split("=", 1)[1]), DEFAULT_STOP_TIMEOUT)
+    except (OSError, ValueError):
+        pass
+    return DEFAULT_STOP_TIMEOUT
+
+
+def _unit_state() -> str:
+    """Return ``systemctl is-active`` for the watchdog unit (``inactive``, ``deactivating``, ...)."""
+    reply = subprocess.run(
+        [resolve("systemctl"), "is-active", WATCHDOG_SERVICE_NAME],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    return reply.stdout.strip() or "unknown"
+
+
 def stop_watchdog() -> None:
-    """Stop the watchdog service and delete the volatile service unit."""
+    """Stop the watchdog service, wait until systemd has finished stopping it, and delete its unit.
+
+    The ``systemctl stop`` client waits longer than the unit's own
+    ``TimeoutStopSec`` (#255). With a shorter client timeout, ``ttp stop`` could
+    return while the old watchdog was still deactivating, and the next ``ttp
+    start`` would rewrite and reload the unit under it: the old process's
+    ``ExecStopPost`` could then run with the new session's ID and latch an
+    emergency in the new session.
+
+    Raises
+    ------
+    subprocess.TimeoutExpired
+        If systemd has not stopped the unit within its stop timeout plus a margin.
+    """
     subprocess.run(
         [resolve("systemctl"), "stop", WATCHDOG_SERVICE_NAME],
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=_unit_stop_timeout() + STOP_CLIENT_MARGIN,
     )
     WATCHDOG_SERVICE_PATH.unlink(missing_ok=True)
     subprocess.run(

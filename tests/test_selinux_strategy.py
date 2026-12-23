@@ -14,18 +14,20 @@ import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from tests.conftest import stub_path
+from ttp.exceptions import TorError
 from ttp.paths import resolve
+from ttp.selinux import TOR_BINDABLE_PORT_TYPES, check_port_labels, port_label
 from ttp.tor_detect import (
     is_fedora_family,
     is_selinux_enforcing,
     is_selinux_module_installed,
 )
 from ttp.tor_install import (
-    label_ports_selinux,
     remove_selinux_module,
     setup_selinux_if_needed,
-    unlabel_ports_selinux,
 )
 
 
@@ -222,171 +224,111 @@ def test_remove_selinux_module_calls_semodule_r():
 
 
 # ---------------------------------------------------------------------------
-# Dynamic port labelling
+# Port labels: checked, never changed (#349)
 # ---------------------------------------------------------------------------
 #
-# `label_ports_selinux` had no test at all, and it is not cosmetic: on an
-# enforcing host, Tor cannot bind a TransPort or DNSPort that is not labelled
-# `tor_port_t`. If this function silently does nothing, `ttp start` applies the
-# full ruleset - redirecting all traffic at a port Tor could never open - and
-# then fails verification. That is the fail-closed-but-broken state exit code 3
-# exists to report, reached from a policy detail rather than a network fault.
-#
-# Everything here therefore has to degrade rather than raise: `start` calls it
-# through `start_tor_service`, where an exception would abort the session before
-# any rule is applied, leaving the host in cleartext.
+# TTP used to relabel its TransPort and DNSPort to tor_port_t with
+# `semanage port -a/-m` and delete the label on stop: a change to the policy
+# store that outlives the session, and one that destroyed a label the port had
+# before. The policy module already lets Tor bind unreserved ports, so TTP now
+# only reads the labels and refuses a port Tor could not bind.
+
+LISTING = """SELinux Port Type              Proto    Port Number
+
+http_port_t                    tcp      80, 81, 443, 488, 8008, 8009, 8443, 9000
+tor_port_t                     tcp      6969, 9001, 9030, 9050, 9051, 9150
+dns_port_t                     udp      53, 853
+unreserved_port_t              tcp      61000-65535, 1024-32767
+unreserved_port_t              udp      61000-65535, 1024-32767
+"""
 
 
-def test_label_ports_is_a_no_op_without_semanage():
-    """No semanage means no SELinux port management, and no crash either.
+@pytest.mark.parametrize(
+    ("port", "proto", "label"),
+    [
+        (9041, "tcp", "unreserved_port_t"),  # only the wide range covers it
+        (9054, "udp", "unreserved_port_t"),
+        (9000, "tcp", "http_port_t"),  # the narrowest range wins
+        (9050, "tcp", "tor_port_t"),
+        (9050, "udp", "unreserved_port_t"),  # tor_port_t is listed for tcp only
+        (40000, "tcp", None),  # between the unreserved ranges
+    ],
+)
+def test_port_label_takes_the_narrowest_matching_range(port, proto, label):
+    assert port_label(LISTING, port, proto) == label
 
-    Debian has no `semanage` and does not need one. The function has to be a
-    silent no-op there, not an error, because the same code path runs on every
-    distribution.
-    """
+
+def _check(listing, transport_port=9041, dns_port=9054):
+    with (
+        patch("ttp.selinux.resolve_optional", return_value="/usr/sbin/semanage"),
+        patch("ttp.selinux.subprocess.run", return_value=MagicMock(stdout=listing)) as run,
+    ):
+        check_port_labels(transport_port, dns_port)
+    return run
+
+
+def test_default_ports_pass_and_only_the_listing_is_read():
+    run = _check(LISTING)
+    run.assert_called_once()
+    assert run.call_args.args[0] == ["/usr/sbin/semanage", "port", "-l"]
+
+
+def test_a_port_the_administrator_labelled_tor_port_t_passes():
+    _check(LISTING, transport_port=9050)
+
+
+@pytest.mark.parametrize(
+    ("transport_port", "dns_port", "message"),
+    [
+        (9000, 9054, r"9000/tcp is labelled http_port_t.*--transport-port"),
+        (9041, 53, r"53/udp is labelled dns_port_t.*--dns-port"),
+    ],
+)
+def test_a_foreign_label_refuses_and_names_port_label_and_option(transport_port, dns_port, message):
+    with pytest.raises(TorError, match=message):
+        _check(LISTING, transport_port, dns_port)
+
+
+def test_no_semanage_means_no_check():
     with (
         patch("ttp.selinux.resolve_optional", return_value=None),
-        patch("ttp.selinux.subprocess.run") as mock_run,
+        patch("ttp.selinux.subprocess.run") as run,
     ):
-        label_ports_selinux(9041, 9054)
+        check_port_labels(9000, 53)
+    run.assert_not_called()
 
-    assert mock_run.call_count == 0
 
-
-def test_label_ports_labels_both_the_transport_and_dns_ports():
-    """The TCP TransPort and the UDP DNSPort are two separate labels.
-
-    Getting the protocol wrong is the interesting failure: `-p tcp` on the
-    DNSPort would leave UDP/9054 unlabelled, so DNS redirection would land on a
-    port Tor cannot bind while TCP traffic worked - a DNS-only leak path that
-    looks like a working session.
-    """
+def test_an_unreadable_listing_is_logged_not_fatal(caplog):
     with (
         patch("ttp.selinux.resolve_optional", return_value="/usr/sbin/semanage"),
-        patch("ttp.selinux.subprocess.run") as mock_run,
+        patch("ttp.selinux.subprocess.run", side_effect=subprocess.CalledProcessError(1, "semanage")),
     ):
-        label_ports_selinux(9041, 9054)
+        check_port_labels(9041, 9054)
+    assert "Cannot read SELinux port labels" in caplog.text
 
-    assert mock_run.call_count == 2
-    assert mock_run.call_args_list[0].args[0] == [
-        "/usr/sbin/semanage",
-        "port",
-        "-a",
-        "-t",
-        "tor_port_t",
-        "-p",
-        "tcp",
-        "9041",
+
+def test_ttp_never_writes_a_port_label():
+    """No code path in ttp/ runs `semanage port -a`, `-m` or `-d` (#349)."""
+    import ttp
+
+    root = Path(ttp.__file__).parent
+    offenders = [
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if any(flag in path.read_text() for flag in ('"port", "-a"', '"port", "-m"', '"port", "-d"', '"port", action'))
     ]
-    assert mock_run.call_args_list[1].args[0] == [
-        "/usr/sbin/semanage",
-        "port",
-        "-a",
-        "-t",
-        "tor_port_t",
-        "-p",
-        "udp",
-        "9054",
-    ]
+    assert offenders == []
 
 
-def test_label_ports_modifies_a_label_that_already_exists():
-    """`semanage port -a` fails when the mapping is already there; `-m` is the fix.
+def test_bindable_types_match_the_policy_module():
+    """Every label the check accepts has a TCP and a UDP bind grant in the module."""
+    import importlib.resources
 
-    This is the common case, not an edge one: the label survives a reboot, so
-    the second `ttp start` on the same ports always takes this path. Without the
-    fallback, every session after the first would run with the `-a` failure
-    swallowed and the label left owned by whatever set it last.
-    """
-    calls = []
-
-    def run(args, **kwargs):
-        calls.append(args)
-        if "-a" in args:
-            raise subprocess.CalledProcessError(1, "semanage", stderr=b"port already defined")
-        return MagicMock(returncode=0)
-
-    with (
-        patch("ttp.selinux.resolve_optional", return_value="/usr/sbin/semanage"),
-        patch("ttp.selinux.subprocess.run", side_effect=run),
-    ):
-        label_ports_selinux(9041, 9054)
-
-    # Four calls: -a then -m, for each of the two ports.
-    assert len(calls) == 4
-    assert calls[1] == ["/usr/sbin/semanage", "port", "-m", "-t", "tor_port_t", "-p", "tcp", "9041"]
-    assert calls[3] == ["/usr/sbin/semanage", "port", "-m", "-t", "tor_port_t", "-p", "udp", "9054"]
-
-
-def test_label_ports_still_attempts_the_second_port_after_the_first_fails(caplog):
-    """One unlabellable port must not cost the other its label.
-
-    The `try` is inside the loop, which is what makes this true. If it wrapped
-    the loop instead, a TransPort that could not be labelled would silently
-    skip the DNSPort - and DNS is the leak path that matters most, since a
-    failed TCP redirect is visible immediately while a failed DNS one is not.
-    """
-    with (
-        patch("ttp.selinux.resolve_optional", return_value="/usr/sbin/semanage"),
-        patch(
-            "ttp.selinux.subprocess.run",
-            side_effect=subprocess.CalledProcessError(1, "semanage", stderr=b"permission denied"),
-        ) as mock_run,
-        caplog.at_level(logging.WARNING, logger="ttp"),
-    ):
-        label_ports_selinux(9041, 9054)
-
-    # -a and -m attempted for both ports, and both failures reported.
-    assert mock_run.call_count == 4
-    assert "Failed to label port 9041/tcp" in caplog.text
-    assert "Failed to label port 9054/udp" in caplog.text
-
-
-def test_unlabel_ports_is_a_no_op_without_semanage():
-    """Teardown on a host with no semanage must not raise.
-
-    `do_stop` calls this between stopping Tor and destroying the rules. An
-    exception here would abort the teardown with the ruleset still loaded.
-    """
-    with (
-        patch("ttp.selinux.resolve_optional", return_value=None),
-        patch("ttp.selinux.subprocess.run") as mock_run,
-    ):
-        unlabel_ports_selinux(9041, 9054)
-
-    assert mock_run.call_count == 0
-
-
-def test_unlabel_ports_removes_both_labels():
-    with (
-        patch("ttp.selinux.resolve_optional", return_value="/usr/sbin/semanage"),
-        patch("ttp.selinux.subprocess.run") as mock_run,
-    ):
-        unlabel_ports_selinux(9041, 9054)
-
-    assert mock_run.call_count == 2
-    assert mock_run.call_args_list[0].args[0] == ["/usr/sbin/semanage", "port", "-d", "-p", "tcp", "9041"]
-    assert mock_run.call_args_list[1].args[0] == ["/usr/sbin/semanage", "port", "-d", "-p", "udp", "9054"]
-
-
-def test_unlabel_ports_swallows_a_failed_removal_and_continues():
-    """A label that was never added is the expected case, not an error.
-
-    `do_stop` runs this unconditionally, including after a `start` that failed
-    before `label_ports_selinux` ran. `semanage port -d` on a mapping that does
-    not exist exits non-zero, and that has to stay silent - but the second port
-    must still be attempted, which is why the `try` is inside the loop here too.
-    """
-    with (
-        patch("ttp.selinux.resolve_optional", return_value="/usr/sbin/semanage"),
-        patch(
-            "ttp.selinux.subprocess.run",
-            side_effect=subprocess.CalledProcessError(1, "semanage", stderr=b"not defined"),
-        ) as mock_run,
-    ):
-        unlabel_ports_selinux(9041, 9054)  # must not raise
-
-    assert mock_run.call_count == 2
+    content = importlib.resources.files("ttp.resources.selinux").joinpath("ttp_tor_policy.te").read_text()
+    rules = {" ".join(line.split()) for line in content.splitlines()}
+    for port_type in sorted(TOR_BINDABLE_PORT_TYPES):
+        for proto in ("tcp", "udp"):
+            assert f"allow tor_t {port_type}:{proto}_socket name_bind;" in rules
 
 
 # ---------------------------------------------------------------------------
@@ -741,3 +683,23 @@ def test_writing_the_stamp_never_reaches_for_the_default_directory(tmp_path):
         selinux.record_policy_version("1.2")
 
     assert stamp.read_text(encoding="utf-8").strip() == "1.2"
+
+
+def test_start_refuses_a_foreign_label_in_the_port_preflight():
+    """The check runs in validate_ports, before TTP changes anything on the host."""
+    import typer
+
+    from ttp.commands import _preflight
+    from ttp.commands import start as start_mod
+
+    with (
+        patch.object(start_mod, "_is_port_in_use", return_value=False),
+        patch("ttp.selinux.resolve_optional", return_value="/usr/sbin/semanage"),
+        patch("ttp.selinux.subprocess.run", return_value=MagicMock(stdout=LISTING)),
+        patch.object(_preflight, "_print_error") as error,
+        pytest.raises(typer.Exit) as exit_info,
+    ):
+        _preflight.validate_ports(9000, 9054, external_daemon=False)
+    assert exit_info.value.exit_code == 1
+    assert error.call_args.args[0] == "SELinux Port Label"
+    assert "http_port_t" in error.call_args.args[1]

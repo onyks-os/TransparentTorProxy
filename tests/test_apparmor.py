@@ -267,7 +267,6 @@ def test_observation_failure_is_unknown(process_evidence, error):
 def test_start_requires_actual_label_and_stops_on_failure(verified):
     with (
         patch.object(tor_service, "generate_torrc"),
-        patch.object(tor_service, "label_ports_selinux"),
         patch.object(tor_service, "_write_service_unit") as write,
         patch.object(apparmor, "prepare", return_value=POLICY),
         patch.object(apparmor, "observe", return_value={"state": "enforced" if verified else "unknown"}),
