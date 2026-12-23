@@ -1990,9 +1990,9 @@ def test_a_first_transaction_the_kernel_rejects_leaves_no_partial_table(ns_sandb
 # docs/security-assessment.md and docs/security/leak-testing-plan.md.
 #
 # TTP defends in depth: removing only the DNS redirect is still contained by
-# the unredirected-DNS reject, and removing only the IPv6 drop by the final
-# reject. Those single removals are controls here (no leak expected); the
-# planted leaks break the guarantee itself.
+# the unredirected-DNS reject, removing both by the final reject, and removing
+# only the IPv6 drop by the final reject too. Those removals are controls here
+# (no leak expected); the planted leaks break the guarantee itself.
 # ---------------------------------------------------------------------------
 
 _NAT_DNS_V4 = (
@@ -2027,10 +2027,10 @@ def _seeded_catalogue() -> tuple[list, list, list]:  # type: ignore[type-arg]
 
     dual = [
         Fault(
-            "S02 DNS redirect and unredirected-DNS reject removed",
+            "S02 DNS redirect removed, unredirected DNS accepted",
             leak=True,
             target=_DNS_REJECT,
-            change=_drop(*_NAT_DNS_V4, _DNS_REJECT),
+            change=lambda r: _drop(*_NAT_DNS_V4)(r).replace(_DNS_REJECT, _DNS_REJECT.removesuffix("reject") + "accept"),
         ),
         Fault(
             "S03 non-DNS UDP accepted",
@@ -2065,6 +2065,12 @@ def _seeded_catalogue() -> tuple[list, list, list]:  # type: ignore[type-arg]
         ),
         Fault("C02 ruleset unchanged", leak=False),
         Fault("C03 DNS redirect removed, reject kept", leak=False, target=_NAT_DNS_V4[0], change=_drop(*_NAT_DNS_V4)),
+        Fault(
+            "C05 DNS redirect and unredirected-DNS reject removed, catch-all kept",
+            leak=False,
+            target=_DNS_REJECT,
+            change=_drop(*_NAT_DNS_V4, _DNS_REJECT),
+        ),
     ]
     ipv6_off = [
         Fault(

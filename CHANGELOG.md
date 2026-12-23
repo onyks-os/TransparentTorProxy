@@ -247,11 +247,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Seeded leaks: the zero-leak job breaks TTP's ruleset on purpose with
   `nse.seeded_faults` and requires the suite to notice. Eight planted leaks
-  (S01–S08: IPv6 accepted, DNS redirect and reject removed, non-DNS UDP
+  (S01–S08: IPv6 accepted, unredirected DNS accepted, non-DNS UDP
   accepted, root exempted instead of Tor, catch-all reject removed, LAN
   widened to 0.0.0.0/0, ICMP accepted, emergency killswitch without its drop)
-  must all be detected, and four controls (wrong TransPort, unchanged, DNS
-  redirect alone removed, IPv6 drop alone removed) must raise no alarm. A
+  must all be detected, and five controls (wrong TransPort, unchanged, DNS
+  redirect removed with and without its reject, IPv6 drop alone removed) must
+  raise no alarm. A
   fault whose target is gone fails as not applied. The test prints leaks
   detected / planted and false alarms (#244).
 - Zero-leak suite: the verdict is NSE's guarded one (`stimuli.observe_window`
