@@ -60,6 +60,7 @@ def main(
     quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress all output except errors."),
     log_format: str = typer.Option("text", "--log-format", help="Log format: 'text' or 'json'."),
 ) -> None:
+    """Set up logging for every ``ttp`` command from ``--verbose``, ``--quiet`` and ``--log-format``."""
     cli_state.verbose = verbose
     cli_state.quiet = quiet
     cli_state.log_format = log_format.lower()

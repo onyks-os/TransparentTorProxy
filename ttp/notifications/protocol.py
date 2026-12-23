@@ -18,6 +18,8 @@ MAX_MESSAGE = 8192
 
 @dataclass(frozen=True)
 class Event:
+    """A desktop notification: its title, body and severity (0 info, 1 normal, 2 and above critical)."""
+
     title: str
     body: str
     severity: int
@@ -62,6 +64,11 @@ EVENTS = {
 
 
 def socket_path(uid: int, session_id: str) -> Path:
+    """Return the path of the agent socket for recipient *uid* and *session_id*, under ``/run/ttp-notify-<uid>``.
+
+    Raises ``ValueError`` for a root or non-integer uid or a session ID that is
+    not a UUID, so neither can steer the path.
+    """
     if type(uid) is not int or uid <= 0:
         raise ValueError("A non-root notification recipient is required")
     identifier = uuid.UUID(session_id).hex
@@ -69,11 +76,13 @@ def socket_path(uid: int, session_id: str) -> Path:
 
 
 def peer_uid(sock: socket.socket) -> int:
+    """Return the uid of the process at the other end of the Unix socket *sock* (``SO_PEERCRED``), as the kernel reports it."""
     _, uid, _ = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
     return int(uid)
 
 
 def send(sock: socket.socket, payload: dict[str, Any]) -> None:
+    """Send *payload* as one JSON message on *sock*; raise ``ValueError`` if it exceeds ``MAX_MESSAGE`` bytes."""
     encoded = json.dumps(payload, allow_nan=False).encode()
     if len(encoded) > MAX_MESSAGE:
         raise ValueError("Notification message too large")
@@ -81,6 +90,11 @@ def send(sock: socket.socket, payload: dict[str, Any]) -> None:
 
 
 def receive(sock: socket.socket) -> dict[str, Any]:
+    """Receive one JSON message from *sock* and return it as a dict.
+
+    Raises ``ValueError`` if the message is empty, longer than ``MAX_MESSAGE``,
+    or not a JSON object.
+    """
     encoded = sock.recv(MAX_MESSAGE + 1)
     if not encoded or len(encoded) > MAX_MESSAGE:
         raise ValueError("Invalid notification message length")

@@ -224,6 +224,7 @@ def settled_watchdog_observation(settings: WatchdogSettings) -> dict[str, Any]:
 
 
 def watchdog_liveness() -> tuple[bool, int | None]:
+    """Return whether the watchdog is live (its observation says ``healthy`` or ``emergency``) and its PID when it is."""
     observation = watchdog_observation()
     live = observation["value"] in ("healthy", "emergency")
     return live, observation.get("pid") if live else None

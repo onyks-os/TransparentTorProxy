@@ -21,10 +21,12 @@ INTENT = Path("/run/ttp/vpn-intent.json")
 
 
 def _match(left: object, right: object) -> dict[str, Any]:
+    """Return an nftables JSON ``match`` expression testing that *left* equals *right*."""
     return {"match": {"op": "==", "left": left, "right": right}}
 
 
 def _meta(key: str, value: object) -> dict[str, Any]:
+    """Return an nftables JSON ``match`` on packet metadata *key* (``oif``, ``skuid``, ...) equal to *value*."""
     return _match({"meta": {"key": key}}, value)
 
 
@@ -78,6 +80,18 @@ def transport_rules(policy: VPNPolicy) -> str:
 
 
 def specification(policy: VPNPolicy, tor_uid: int) -> list[dict[str, Any]]:
+    """Return the exact nftables objects of the VPN guard table for *policy* and Tor's uid.
+
+    The guard drops, at postrouting and forward, everything except Tor's
+    traffic routed into the tunnel and the tunnel's own packets to its endpoint
+    on the underlay. :func:`install` loads this list and :func:`verify` compares
+    the kernel's table to it, object by object.
+
+    Raises
+    ------
+    VPNError
+        If the policy does not re-validate or *tor_uid* is not a positive non-root uid.
+    """
     policy = VPNPolicy.from_snapshot(policy.snapshot())
     if type(tor_uid) is not int or tor_uid <= 0:
         raise VPNError("VPN guard requires a non-root Tor UID")
@@ -100,6 +114,11 @@ def specification(policy: VPNPolicy, tor_uid: int) -> list[dict[str, Any]]:
 
 
 def _nft(*args: str, payload: object | None = None) -> subprocess.CompletedProcess[str]:
+    """Run ``nft`` with *args* (2-second limit), passing *payload* as JSON on stdin, and return the completed process.
+
+    Raises :class:`VPNError` only if ``nft`` cannot run; a non-zero exit is the
+    caller's to judge.
+    """
     try:
         result = subprocess.run(
             [resolve("nft"), *args],
@@ -115,6 +134,10 @@ def _nft(*args: str, payload: object | None = None) -> subprocess.CompletedProce
 
 
 def _normalized(payload: object) -> list[dict[str, Any]]:
+    """Reduce ``nft -j list table`` output to the comparable objects (table, chains, rules), dropping metadata and handles.
+
+    Raises :class:`VPNError` for any object kind or shape the guard never creates.
+    """
     if not isinstance(payload, dict) or not isinstance(payload.get("nftables"), list):
         raise VPNError("Invalid VPN kernel reply")
     result = []
@@ -139,6 +162,13 @@ def _normalized(payload: object) -> list[dict[str, Any]]:
 
 
 def verify(policy: VPNPolicy, tor_uid: int) -> None:
+    """Check that the VPN guard table in the kernel is exactly :func:`specification` for this policy.
+
+    Raises
+    ------
+    VPNError
+        If the table is missing, unreadable, or differs in any object.
+    """
     result = _nft("-j", "-n", "list", "table", "inet", TABLE)
     try:
         if result.returncode or _normalized(json.loads(result.stdout)) != specification(policy, tor_uid):
@@ -148,6 +178,7 @@ def verify(policy: VPNPolicy, tor_uid: int) -> None:
 
 
 def _table_exists() -> bool:
+    """Return True if an ``inet ttp_vpn`` table is loaded; raise :class:`VPNError` if the table list cannot be read."""
     reply = _nft("-j", "list", "tables")
     try:
         if reply.returncode:
@@ -166,6 +197,19 @@ def retained() -> bool:
 
 
 def install(policy: VPNPolicy, tor_uid: int) -> None:
+    """Record the VPN guard's intent, then load and verify its table, before Tor starts.
+
+    The intent file (``INTENT``) is written first and atomically, so a crash
+    leaves a trace that :func:`retained` reports and ``ttp stop --restore-only``
+    clears. It is not removed on failure: the guard is released only by an
+    explicit stop.
+
+    Raises
+    ------
+    VPNError
+        If protection from an earlier attempt remains, another start is
+        installing one, or the table cannot be loaded or does not verify.
+    """
     expected = specification(policy, tor_uid)
     if retained():
         raise VPNError("VPN protection from an earlier attempt remains; run ttp stop --restore-only")

@@ -60,6 +60,7 @@ def _port_of(lock: dict[str, Any] | None, key: str, default: int) -> int:
 
 
 def _block_tor_ports(lock: dict[str, Any] | None) -> None:
+    """Block Tor's TransPort and DNSPort from the lock (or the defaults 9041/9054) while Tor is stopped."""
     firewall.block_tor_ports(_port_of(lock, "transport_port", 9041), _port_of(lock, "dns_port", 9054))
 
 
@@ -290,6 +291,7 @@ class StartInterrupted(BaseException):
     """
 
     def __init__(self, signum: int) -> None:
+        """Remember which signal (SIGINT or SIGTERM) interrupted the start."""
         super().__init__(signum)
         self.signum = signum
 
@@ -374,6 +376,7 @@ def interruptible_start(command: Callable[..., None]) -> Callable[..., None]:
 
     @functools.wraps(command)
     def wrapper(*args: Any, **kwargs: Any) -> None:
+        """Run the start command; on SIGINT/SIGTERM, undo what it did and exit with the cleanup's code."""
         import typer
 
         try:

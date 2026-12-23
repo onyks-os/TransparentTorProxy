@@ -111,6 +111,11 @@ def prepare() -> dict[str, Any] | None:
 
 
 def _main_pid() -> int:
+    """Return the main PID of the active ``ttp-tor.service``.
+
+    Raises ``_TorInactive`` if the unit is stopped, and ``ValueError`` if it is
+    in any other state or has no PID.
+    """
     result = subprocess.run(
         [resolve("systemctl"), "show", "ttp-tor.service", "-p", "ActiveState", "-p", "MainPID"],
         capture_output=True,

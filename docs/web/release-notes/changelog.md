@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Every module, class and function in `ttp/` now has a docstring saying what
+  it does, what it returns and when it raises, so an editor hover is enough to
+  use it; ruff's `D1` rules keep it that way for `ttp/` (#352).
 - A `ttp start` that fails or is interrupted before it records its session now
   ends by saying what it left on the host, read from the host rather than from
   a session record (#347): either that no TTP firewall table, DNS overlay, Tor

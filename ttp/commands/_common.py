@@ -36,6 +36,8 @@ EXIT_DNSSEC_CONFLICT = 4
 
 
 class CLIState:
+    """Global options of the current ``ttp`` invocation (verbosity, log format, bypass users and groups), set by the root callback and ``ttp start``."""
+
     verbose: bool = False
     quiet: bool = False
     log_format: str = "text"
