@@ -24,6 +24,7 @@ class _MonitorExit(Exception):
 
 
 def _terminal_available() -> bool:
+    """Return True if both stdin and stdout are terminals, which the live monitor needs."""
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
@@ -45,6 +46,7 @@ def monitor_command(
     previous_term_handler = signal.getsignal(signal.SIGTERM)
 
     def leave_on_term(_signum: int, _frame: object) -> None:
+        """SIGTERM handler: leave the live view cleanly by raising ``_MonitorExit``."""
         raise _MonitorExit
 
     signal.signal(signal.SIGTERM, leave_on_term)

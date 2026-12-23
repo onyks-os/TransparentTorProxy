@@ -163,54 +163,82 @@ def setup_selinux_if_needed() -> None:
             logger.warning(f"SELinux policy installation failed: {e}. Tor might have permission issues.")
 
 
-def label_ports_selinux(transport_port: int, dns_port: int) -> None:
-    """Label our specific TransPort and DNSPort as tor_port_t in SELinux if semanage is available."""
+#: Port types Tor may bind with TTP's policy module: unlabelled ports are
+#: ``unreserved_port_t``, which the module allows, and ``tor_port_t`` is a label
+#: the administrator may have given the port for Tor.
+TOR_BINDABLE_PORT_TYPES = frozenset({"unreserved_port_t", "tor_port_t"})
+
+
+def _parse_port_labels(listing: str) -> list[tuple[str, str, int, int]]:
+    """Parse ``semanage port -l`` into ``(type, proto, low, high)`` ranges.
+
+    Each line is a type, a protocol and a comma-separated list of ports and
+    ``low-high`` ranges. The header and lines in any other shape are skipped.
+    """
+    ranges = []
+    for line in listing.splitlines():
+        match = re.match(r"^(\S+_t)\s+(tcp|udp|sctp|dccp)\s+(\S.*)$", line.strip())
+        if not match:
+            continue
+        port_type, proto, ports = match.groups()
+        for item in ports.split(","):
+            low, _, high = item.strip().partition("-")
+            if low.isdigit() and (not high or high.isdigit()):
+                ranges.append((port_type, proto, int(low), int(high or low)))
+    return ranges
+
+
+def port_label(listing: str, port: int, proto: str) -> str | None:
+    """Return the SELinux type that labels *port*/*proto* in a ``semanage port -l`` listing.
+
+    The narrowest matching range wins, as in the policy: a port listed on its
+    own overrides the wide ``unreserved_port_t`` range around it. ``None``
+    when no range covers the port.
+    """
+    matches = [
+        (high - low, port_type)
+        for port_type, entry_proto, low, high in _parse_port_labels(listing)
+        if entry_proto == proto and low <= port <= high
+    ]
+    return min(matches)[1] if matches else None
+
+
+def check_port_labels(transport_port: int, dns_port: int) -> None:
+    """Refuse to start Tor on a port whose SELinux label Tor may not bind.
+
+    TTP never relabels a port (#349): the label belongs to whoever set it, and
+    ``semanage port`` writes to the policy store, which outlives the session.
+    TTP's policy module lets Tor bind unlabelled ports and ``tor_port_t``; any
+    other label would make Tor exit with "Failed to bind one of the listener
+    ports", so the start stops before Tor with the port, its label and the
+    option to pick another port. A host without ``semanage`` (no SELinux
+    tooling) is not checked, and a listing that cannot be read is logged and
+    not checked: Tor's own bind is still the last word there.
+
+    Raises
+    ------
+    TorError
+        If a port carries a label Tor may not bind.
+    """
+    from ttp.exceptions import TorError
+
     semanage = resolve_optional("semanage")
     if not semanage:
-        logger.debug("semanage not available, skipping dynamic SELinux port labeling.")
         return
-
-    for port, proto in [(transport_port, "tcp"), (dns_port, "udp")]:
-        logger.debug("Adding SELinux port label tor_port_t for %s/%s", port, proto)
-        # -a (add) fails when the port already has a label; -m (modify) then changes it.
-        for action in ("-a", "-m"):
-            try:
-                subprocess.run(
-                    [semanage, "port", action, "-t", "tor_port_t", "-p", proto, str(port)],
-                    capture_output=True,
-                    check=True,
-                    timeout=10,
-                )
-                break
-            except subprocess.CalledProcessError as e:
-                failure = e
-        else:
-            logger.warning(
-                "Failed to label port %d/%s as tor_port_t: %s",
-                port,
-                proto,
-                failure.stderr.decode().strip(),
-            )
-
-
-def unlabel_ports_selinux(transport_port: int, dns_port: int) -> None:
-    """Remove our specific TransPort and DNSPort labels from SELinux if semanage is available."""
-    semanage = resolve_optional("semanage")
-    if not semanage:
+    try:
+        listing = subprocess.run(
+            [semanage, "port", "-l"], capture_output=True, text=True, check=True, timeout=60
+        ).stdout
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+        logger.warning("Cannot read SELinux port labels (%s); not checking TTP's ports.", e)
         return
-
-    for port, proto in [(transport_port, "tcp"), (dns_port, "udp")]:
-        try:
-            logger.debug("Removing SELinux port label for %s/%s", port, proto)
-            subprocess.run(
-                [semanage, "port", "-d", "-p", proto, str(port)],
-                capture_output=True,
-                check=True,
-                timeout=10,
+    for port, proto, option in ((transport_port, "tcp", "--transport-port"), (dns_port, "udp", "--dns-port")):
+        label = port_label(listing, port, proto)
+        if label is not None and label not in TOR_BINDABLE_PORT_TYPES:
+            raise TorError(
+                f"Port {port}/{proto} is labelled {label} in SELinux, so Tor may not bind it. "
+                f"TTP does not change a port's label. Choose another port with {option}."
             )
-        except subprocess.CalledProcessError:
-            # Non-fatal if removal fails (e.g. was never added or already removed)
-            pass
 
 
 def remove_selinux_module() -> None:

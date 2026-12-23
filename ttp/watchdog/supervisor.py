@@ -26,6 +26,7 @@ logger = logging.getLogger("ttp")
 
 
 def _cause(component: str, reason: str) -> Diagnostic:
+    """Return the diagnostic for a failed supervision check: ``WATCHDOG_UNAVAILABLE`` for the watchdog itself, ``ERROR`` otherwise."""
     return Diagnostic(
         ExitCode.WATCHDOG_UNAVAILABLE if component == "watchdog" else ExitCode.ERROR,
         reason,
@@ -36,6 +37,20 @@ def _cause(component: str, reason: str) -> Diagnostic:
 
 
 def run_supervisor() -> None:  # noqa: C901 - capped by #253; may not grow
+    """Run the watchdog's loop for the recorded session until it stops or contains it.
+
+    Every ``check_interval`` (and on nftables or ``resolv.conf`` events) it runs
+    :func:`check_system_integrity` (Tor, firewall rules, DNS overlay) within
+    ``check_timeout`` and publishes the result as an observation. A Tor failure
+    gets one restart; any other failure, or a check past its deadline,
+    requests emergency containment, which stays latched. Returns when there is
+    no lock or the session is stopping.
+
+    Raises
+    ------
+    StateError
+        If the lock has no session identity.
+    """
     lock = state.read_lock(strict=True)
     if not lock or lock.get("phase") == "stopping":
         return
@@ -53,11 +68,13 @@ def run_supervisor() -> None:  # noqa: C901 - capped by #253; may not grow
     last_check = -settings.check_interval
 
     def publish(value: str, reason: str, *, completed: bool = False) -> None:
+        """Publish the watchdog's current observation (*value*, *reason*); timestamped only when a check *completed*."""
         observation.update(value=value, reason=reason)
         observation["observed_at"] = boottime() if completed else None
         store.write("watchdog", session_id, observation)
 
     def contain(cause: Diagnostic) -> None:
+        """Request emergency containment for *cause* (repairing the rules) and publish the latched emergency."""
         result = request_emergency(lock, cause, repair=True)
         observation["result"] = result.as_dict()
         publish("emergency", "watchdog.emergency_latched", completed=True)

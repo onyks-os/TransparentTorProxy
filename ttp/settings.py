@@ -25,7 +25,10 @@ MAX_CONFIG_BYTES = 16384
 
 
 class _ConfigParser(configparser.ConfigParser):
+    """ConfigParser that keeps option names as written instead of lower-casing them."""
+
     def optionxform(self, optionstr: str) -> str:
+        """Return *optionstr* unchanged, so a misspelt key is rejected rather than silently folded."""
         return optionstr
 
 
@@ -36,6 +39,13 @@ class SettingsError(TTPError):
 @dataclass(frozen=True)
 class WatchdogSettings:
     # Part of TTP's core (#318): on unless turned off for debugging.
+    """``[watchdog]`` in ``/etc/ttp/ttp.conf``: whether the watchdog runs and its timings, in seconds.
+
+    The timings must fit together (see :meth:`Settings.validate`): systemd kills
+    a watchdog that misses ``service_timeout``, and a health observation older
+    than ``observation_max_age`` is no longer evidence.
+    """
+
     enabled: bool = True
     readiness_timeout: float = 30
     heartbeat_interval: float = 5
@@ -47,11 +57,15 @@ class WatchdogSettings:
 
 @dataclass(frozen=True)
 class VerificationSettings:
+    """``[verification]``: how long the external Tor check may take, in seconds."""
+
     timeout: float = 60
 
 
 @dataclass(frozen=True)
 class NotificationSettings:
+    """``[notifications]``: desktop notifications (off by default) and their timeouts and retries."""
+
     enabled: bool = False
     readiness_timeout: float = 15
     call_timeout: float = 5
@@ -61,14 +75,28 @@ class NotificationSettings:
 
 @dataclass(frozen=True)
 class Settings:
+    """All administrator settings of a session, validated, and frozen into the session lock at start.
+
+    The watchdog reads them back from the lock (:meth:`from_snapshot`), so a
+    change to ``/etc/ttp/ttp.conf`` never alters a running session's policy.
+    """
+
     watchdog: WatchdogSettings = WatchdogSettings()
     verification: VerificationSettings = VerificationSettings()
     notifications: NotificationSettings = NotificationSettings()
 
     def snapshot(self) -> dict[str, Any]:
+        """Return the settings as plain nested dicts, the form stored in the session lock."""
         return asdict(self)
 
     def validate(self) -> Settings:
+        """Check every value's type and range and that the timings fit together; return self.
+
+        Raises
+        ------
+        SettingsError
+            Naming the first setting that is out of range or inconsistent with another.
+        """
         for section, values in self.snapshot().items():
             for key, value in values.items():
                 name = f"{section}.{key}"
@@ -129,6 +157,12 @@ _SECTIONS = {"watchdog": WatchdogSettings, "verification": VerificationSettings,
 
 @dataclass(frozen=True)
 class LoadedSettings:
+    """Settings as read from the config file, with where each value came from.
+
+    ``origins`` maps ``section.key`` to ``default``, the config file or
+    ``command line``, for ``ttp status`` and the session record.
+    """
+
     settings: Settings
     origins: dict[str, str]
     #: notifications.user: who gets the desktop notifications when no
@@ -137,6 +171,11 @@ class LoadedSettings:
     notification_user: str | None = None
 
     def select(self, *, watchdog: bool | None = None, notifications: bool | None = None) -> LoadedSettings:
+        """Apply the command line's ``--watchdog``/``--notifications`` choices and record them as their origin.
+
+        ``None`` keeps the administrator's value. Raises :class:`SettingsError` if
+        the result does not validate.
+        """
         origins = dict(self.origins)
         for section, value in (("watchdog", watchdog), ("notifications", notifications)):
             if value is not None:
@@ -147,6 +186,17 @@ class LoadedSettings:
 
 
 def _read_file(path: Path) -> str | None:
+    """Return the config file's text, or ``None`` when it does not exist.
+
+    The file must be a regular, root-owned file not writable by group or others,
+    opened without following a symlink, and at most ``MAX_CONFIG_BYTES``: it
+    sets root's session policy.
+
+    Raises
+    ------
+    SettingsError
+        If the file fails any of those checks.
+    """
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except FileNotFoundError:
