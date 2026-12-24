@@ -37,6 +37,7 @@ on:
       - "ttp/vpn.py"
       - "ttp/vpn_guard.py"
       - "tests/chaos_monkey.py"
+      - "tests/watchdog_faults/**"
       - "tests/chaos_observation.py"
       - "scripts/vm/leak_boundary.py"
       - "tests/leak/oracle.py"
@@ -295,6 +296,11 @@ jobs:
             args: "--reset-between --duration 2400"
           - variant: independent-no-bypass
             args: "--reset-between --no-bypass --duration 2400"
+          # Faults inside the watchdog process (#218): only this job's guest
+          # loads tests/watchdog_faults; the released package has no hook.
+          - variant: internal-faults
+            args: "--reset-between --internal-faults --duration 2400"
+            internal: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -326,6 +332,7 @@ jobs:
         env:
           VM_WORK: ${{ runner.temp }}/vm
           CHAOS_ARGS: ${{ matrix.args }}
+          CHAOS_INTERNAL_FAULTS: ${{ matrix.internal || '0' }}
           NSE_PYTHON: python
         run: scripts/vm/lifecycle/chaos.sh
 

@@ -112,10 +112,9 @@ def test_write_service_unit(mock_resolve, tmp_path: Path):
 
 
 @patch("ttp.tor_service.subprocess.run")
-@patch("ttp.tor_service.label_ports_selinux")
 @patch("ttp.tor_service._write_service_unit")
 @patch("ttp.tor_service.generate_torrc")
-def test_start_tor_service(mock_generate, mock_write_unit, mock_label, mock_run):
+def test_start_tor_service(mock_generate, mock_write_unit, mock_run):
     """start_tor_service generates torrc, writes unit, reloads, and starts."""
     mock_generate.return_value = Path("/run/tor/ttp/torrc")
     mock_run.return_value = MagicMock(returncode=0)
@@ -130,7 +129,6 @@ def test_start_tor_service(mock_generate, mock_write_unit, mock_label, mock_run)
         bridges=None,
         disable_ipv6=False,
     )
-    mock_label.assert_called_once_with(9041, 9054)
     mock_write_unit.assert_called_once_with("tor")
     assert mock_run.call_count == 2
     mock_run.assert_any_call(
@@ -195,7 +193,6 @@ def test_start_tor_service_failure(mock_run):
     with (
         patch("ttp.tor_service._write_service_unit"),
         patch("ttp.tor_service.generate_torrc"),
-        patch("ttp.tor_service.label_ports_selinux"),
         pytest.raises(TorError, match="Failed to start 'ttp-tor'"),
     ):
         start_tor_service("tor")
@@ -262,7 +259,6 @@ def test_a_tor_that_dies_at_startup_names_the_reason(mock_run):
     with (
         patch("ttp.tor_service._write_service_unit"),
         patch("ttp.tor_service.generate_torrc"),
-        patch("ttp.tor_service.label_ports_selinux"),
         patch("ttp.tor_service.resolve_optional", return_value="/usr/bin/journalctl"),
         pytest.raises(TorError) as excinfo,
     ):
@@ -289,7 +285,6 @@ def test_the_journal_is_read_for_our_unit_only(mock_run):
     with (
         patch("ttp.tor_service._write_service_unit"),
         patch("ttp.tor_service.generate_torrc"),
-        patch("ttp.tor_service.label_ports_selinux"),
         patch("ttp.tor_service.resolve_optional", return_value="/usr/bin/journalctl"),
         pytest.raises(TorError),
     ):
@@ -320,7 +315,6 @@ def test_the_failure_is_still_reported_without_journalctl(mock_run):
     with (
         patch("ttp.tor_service._write_service_unit"),
         patch("ttp.tor_service.generate_torrc"),
-        patch("ttp.tor_service.label_ports_selinux"),
         patch("ttp.tor_service.resolve_optional", return_value=None),
         pytest.raises(TorError, match="Failed to restart"),
     ):
@@ -345,7 +339,6 @@ def test_a_journalctl_that_fails_does_not_mask_the_start_failure(mock_run):
     with (
         patch("ttp.tor_service._write_service_unit"),
         patch("ttp.tor_service.generate_torrc"),
-        patch("ttp.tor_service.label_ports_selinux"),
         patch("ttp.tor_service.resolve_optional", return_value="/usr/bin/journalctl"),
         pytest.raises(TorError, match=re.escape("Job for ttp-tor.service failed.")),
     ):

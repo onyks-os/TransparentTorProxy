@@ -696,3 +696,64 @@ def test_unreadable_evidence_must_show_and_the_mode_is_restored(monkeypatch, tmp
     else:
         chaos_monkey.inject_unreadable_evidence()
     assert records.stat().st_mode & 0o777 == 0o700
+
+
+# ---------------------------------------------------------------------------
+# F02/F03 inside the watchdog (#218): faults from tests/watchdog_faults.
+# ---------------------------------------------------------------------------
+
+
+def test_internal_faults_are_a_separate_sweep() -> None:
+    from tests.chaos_monkey import INJECTIONS, INTERNAL_INJECTIONS
+
+    internal = plan_injections(internal=True)
+    assert internal == list(INTERNAL_INJECTIONS)
+    assert {"check_timeout", "netlink_lost", "inotify_lost", "readback_failed", "restart_over_latch"} == set(internal)
+    # The default sweep never arms them: without the module they would do nothing.
+    assert not set(plan_injections()) & set(internal)
+    assert not set(INJECTIONS) & set(internal)
+    with pytest.raises(ValueError, match="unknown injection"):
+        plan_injections("sigkill_tor", internal=True)
+
+
+def test_an_internal_fault_is_armed_then_cleared_once_the_killswitch_holds(monkeypatch, tmp_path) -> None:
+    from tests import chaos_monkey
+
+    seen = []
+    monkeypatch.setattr(chaos_monkey, "INTERNAL_TRIGGERS", tmp_path / "triggers")
+    monkeypatch.setattr(
+        chaos_monkey,
+        "await_killswitch",
+        lambda what: seen.append(sorted(p.name for p in (tmp_path / "triggers").iterdir())),
+    )
+    chaos_monkey.inject_internal("check_timeout")
+    assert seen == [["check_timeout"]]
+    assert not list((tmp_path / "triggers").iterdir())
+
+
+def test_an_internal_fault_that_never_engages_the_killswitch_fails(monkeypatch, tmp_path) -> None:
+    from tests import chaos_monkey
+
+    monkeypatch.setattr(chaos_monkey, "INTERNAL_TRIGGERS", tmp_path)
+    monkeypatch.setattr(chaos_monkey, "killswitch_engaged", lambda: False)
+    monkeypatch.setattr(chaos_monkey, "watchdog_reported", lambda: {"value": "healthy"})
+    with pytest.raises(RuntimeError, match="no emergency killswitch"):
+        chaos_monkey.await_killswitch("netlink_lost", timeout=0)
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_watchdog_restart_must_not_reopen_the_latch(monkeypatch, held) -> None:
+    from tests import chaos_monkey
+
+    calls = []
+    monkeypatch.setattr(chaos_monkey, "inject_internal", calls.append)
+    monkeypatch.setattr(chaos_monkey.subprocess, "run", lambda argv, **kw: calls.append(argv))
+    monkeypatch.setattr(chaos_monkey, "watchdog_stays_active", lambda timeout: True)
+    monkeypatch.setattr(chaos_monkey, "killswitch_engaged", lambda: held)
+    monkeypatch.setattr(chaos_monkey, "watchdog_reported", dict)
+    if held:
+        chaos_monkey.inject_restart_over_latch()
+    else:
+        with pytest.raises(RuntimeError, match="reopened a latched emergency"):
+            chaos_monkey.inject_restart_over_latch()
+    assert calls[:2] == ["readback_failed", ["systemctl", "restart", "ttp-watchdog"]]

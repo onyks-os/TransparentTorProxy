@@ -32,6 +32,11 @@ _MODES = {"yes", "no", "allow-downgrade"}
 
 
 def _bus_json(*args: str, signature: str) -> object:
+    """Call systemd-resolved on the system bus with ``busctl`` (no auto-start) and return the reply's data.
+
+    Raises ``ValueError`` if the reply's D-Bus type is not *signature*, and
+    ``subprocess`` errors if the call fails.
+    """
     result = subprocess.run(
         [resolve("busctl"), "--system", "--auto-start=no", "--timeout=5", "--json=short", *args],
         check=True,
@@ -46,6 +51,7 @@ def _bus_json(*args: str, signature: str) -> object:
 
 
 def _dnssec(path: str, interface: str) -> str:
+    """Return the DNSSEC mode (``yes``, ``no``, ``allow-downgrade``) systemd-resolved reports for the object at *path*."""
     value = _bus_json("get-property", _SERVICE, path, interface, "DNSSEC", signature="s")
     if not isinstance(value, str) or value not in _MODES:
         raise ValueError("Unrecognized DNSSEC mode from systemd-resolved")
@@ -53,6 +59,7 @@ def _dnssec(path: str, interface: str) -> str:
 
 
 def _link_state(path: Path) -> dict[str, str] | None:
+    """Parse a ``KEY=value`` link state file of networkd or resolved into a dict, or ``None`` if the file does not exist."""
     try:
         content = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -74,6 +81,12 @@ def _link_state(path: Path) -> dict[str, str] | None:
 
 
 def _configured_mode(index: int) -> str | None:
+    """Return the DNSSEC mode configured for interface *index*, or ``None`` if none is set.
+
+    networkd's state file wins when networkd manages the link; otherwise
+    resolved's per-link state is read. Raises ``ValueError`` on a state TTP does
+    not recognise, rather than guessing.
+    """
     networkd = _link_state(NETWORKD_LINKS / str(index))
     if networkd is not None and "ADMIN_STATE" not in networkd:
         raise ValueError(f"Missing networkd administrative state for interface {index}")

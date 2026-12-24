@@ -29,6 +29,7 @@ on:
 
 permissions:
   contents: read
+  attestations: read  # gh attestation verify reads the SLSA provenance (#306)
 
 jobs:
   verify:
