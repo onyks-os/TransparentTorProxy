@@ -216,6 +216,12 @@ def write_lock(
 
 
 def _write_lock_file(data: dict[str, Any], *, path: Path | None = None) -> None:
+    """Atomically write the session lock *data* to *path* (default ``LOCK_PATH``).
+
+    Written to a temporary file in ``/run/ttp`` and renamed into place. Mode
+    0640, group ``ttp-watchdog`` when that account exists: the watchdog reads
+    the lock to learn its session, and nobody else may.
+    """
     ensure_runtime_dir()
     fd, temporary = tempfile.mkstemp(prefix=".session-", dir=LOCK_DIR)
     try:
@@ -291,6 +297,10 @@ def write_stop_marker(session_id: str) -> None:
 
 
 def stop_was_requested(session_id: str) -> bool:
+    """Return True if the explicit-stop marker names *session_id* or every session (``*``).
+
+    Raises :class:`StateError` if the marker exists but cannot be read or is invalid.
+    """
     try:
         payload = json.loads((LOCK_DIR / "stopping.json").read_text())
         if not isinstance(payload, dict) or not isinstance(payload.get("session_id"), str):

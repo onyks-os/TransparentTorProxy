@@ -46,7 +46,7 @@ cd "$(dirname "$0")/.."
 # TTP_RPM_NATIVE=1 builds on the host (that is how the container runs this).
 RPM_TARGET_RELEASE="${RPM_TARGET_RELEASE:-44}"
 case "$RPM_TARGET_RELEASE" in
-    44) default_image="registry.fedoraproject.org/fedora:44@sha256:5340dc71866f0632130a048bebbe2d4c20c9ec5791695308fe723776eb541b00"; expected_abi="3.14" ;;
+    44) default_image="registry.fedoraproject.org/fedora:44@sha256:ce6443be3796094b617f566ca7e94c1e11b29e9ebc9942c60b269d31d87fef5b"; expected_abi="3.14" ;;
     45) default_image="registry.fedoraproject.org/fedora:45@sha256:f5afe36c8ddb2aa5333597e900f53c5ed0267d9ebb27be765dc8ec2633aa1648"; expected_abi="3.15" ;;
     *) echo "Unsupported RPM_TARGET_RELEASE: $RPM_TARGET_RELEASE (expected 44 or 45)" >&2; exit 2 ;;
 esac

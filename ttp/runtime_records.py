@@ -34,17 +34,30 @@ BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
 
 
 def boot_id() -> str:
+    """Return the kernel's ID of the current boot (``/proc/sys/kernel/random/boot_id``), normalised as a UUID."""
     return str(uuid.UUID(BOOT_ID_PATH.read_text().strip()))
 
 
 @dataclass(frozen=True)
 class RecordStore:
+    """Per-session evidence records (emergency, watchdog, verification, notifications) in one private directory.
+
+    The directory is owned by the watchdog account, mode 0700, and is reopened
+    without following symlinks for every operation. File names hash the session
+    ID, so a late writer from another session can neither overwrite this
+    session's records nor escape the directory.
+    """
+
     directory: Path
     owner_uid: int
     owner_gid: int
 
     @contextmanager
     def _directory(self) -> Generator[int, None, None]:
+        """Open the record directory and yield its descriptor, after checking it is owned by the store's user and mode 0700.
+
+        Raises :class:`StateError` if ownership or mode is unsafe.
+        """
         fd = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
             info = os.fstat(fd)
@@ -71,6 +84,10 @@ class RecordStore:
 
     @staticmethod
     def _filename(name: str, session_id: str) -> str:
+        """Return the file name of record *name* for *session_id*: the name plus a SHA-256 of the session ID.
+
+        Raises :class:`StateError` for an unknown record name or an empty session ID.
+        """
         if name not in _NAMES:
             raise StateError(f"Unknown observation record: {name}")
         if not isinstance(session_id, str) or not session_id:
@@ -80,6 +97,17 @@ class RecordStore:
         return f"{name}.{hashlib.sha256(session_id.encode()).hexdigest()}.json"
 
     def write(self, name: str, session_id: str, data: dict[str, Any]) -> None:
+        """Atomically publish record *name* for *session_id*, stamped with the boot ID and boot time.
+
+        Written to a temporary file (0600, owned by the store's user) and renamed
+        over the old record, so a reader sees the old or the new record, never a
+        part. At most ``MAX_RECORD_BYTES``.
+
+        Raises
+        ------
+        StateError
+            If the record is too large or cannot be written.
+        """
         filename = self._filename(name, session_id)
         try:
             payload = {
@@ -115,6 +143,17 @@ class RecordStore:
             raise StateError(f"Cannot publish {name} observation: {exc}") from exc
 
     def read(self, name: str, session_id: str) -> dict[str, Any] | None:
+        """Return record *name* of *session_id*, or ``None`` if absent or written in another boot or session.
+
+        The file must be a single-link regular file owned by the store's user and
+        not accessible to others, at most ``MAX_RECORD_BYTES``, with schema 1 and
+        valid fields.
+
+        Raises
+        ------
+        StateError
+            If the file is unsafe or malformed, or the boot ID cannot be read.
+        """
         filename = self._filename(name, session_id)
         try:
             current_boot = boot_id()
@@ -203,6 +242,7 @@ class RecordStore:
 
 
 def session_store() -> RecordStore:
+    """Return the record store of the session directory ``/run/ttp/watchdog``, owned by the watchdog account (or root without one)."""
     from ttp import state
 
     return RecordStore(state.LOCK_DIR / "watchdog", state._watchdog_uid_or_root(), state._watchdog_gid() or 0)

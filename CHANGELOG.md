@@ -14,6 +14,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Release: every `.deb`, `.rpm`, wheel, sdist and SBOM gets a SLSA build
+  provenance attestation (`actions/attest-build-provenance`) from the signing
+  job, alongside the Sigstore bundles. `scripts/verify-release.sh` checks it
+  with `gh attestation verify`, bound to the release workflow and tag, for
+  0.6.0 and later; `docs/verification.md` shows the command (#306).
+- Release: the project's code (lint, tests, packaging, smoke tests, release
+  notes) now runs in a `build` job with read-only permissions; a separate
+  `sign-and-release` job, which runs no project code, alone holds the Sigstore
+  OIDC token and `contents: write`, and signs the exact files the build
+  tested. The Fedora 45 RPM is still signed in the build job with its per-
+  release key, which carries no identity (#305).
+- Every module, class and function in `ttp/` now has a docstring saying what
+  it does, what it returns and when it raises, so an editor hover is enough to
+  use it; ruff's `D1` rules keep it that way for `ttp/` (#352).
+- A `ttp start` that fails or is interrupted before it records its session now
+  ends by saying what it left on the host, read from the host rather than from
+  a session record (#347): either that no TTP firewall table, DNS overlay, Tor
+  service or watchdog is in place, or each component still there (the `inet
+  ttp` table, the VPN guard, the DNS overlay, the systemd-resolved drop-in,
+  `ttp-tor.service`, the watchdog), why it stayed, and `sudo ttp stop
+  --restore-only` to remove it. A component that could not be checked is
+  listed, never assumed absent. `ttp stop --restore-only` ends with the same
+  summary. Exit codes are unchanged.
 - The three `@contextmanager` functions annotated `-> Iterator` are annotated
   `-> Generator[T, None, None]`, the overload typeshed has not deprecated, and
   a test keeps `-> Iterator` and `-> AsyncIterator` off context managers in
@@ -175,15 +198,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ttp check` no longer exits 0 after an interrupted `ttp stop`. It ran no
+  probe and printed `not_run`, but its exit code read as success, even once
+  the rules had been released. It now exits 1 with `session.stopping` and says
+  to run `sudo ttp stop` again (#220).
+- The watchdog now treats an inotify watch that the kernel dropped by itself
+  (`IN_IGNORED`, `IN_UNMOUNT`) as lost: it registers it again, or engages the
+  emergency killswitch if it cannot. It used to ignore both events and stop
+  hearing changes to `/etc/resolv.conf`, which only the periodic integrity
+  check still caught (#218).
+- The Fedora 44 RPM build and its test image pin a base image digest that
+  registry.fedoraproject.org still serves (#230): the registry stopped serving
+  the old one, so the Fedora 44 RPM could not be built.
+- `ttp stop` now waits for the watchdog unit to finish stopping (its
+  `TimeoutStopSec` plus 10 seconds) instead of 10 seconds, and `ttp start`
+  refuses to start a watchdog while the previous session's is still stopping
+  (#255). The next start rewrites the watchdog unit with its own session ID,
+  so an old watchdog still deactivating could run its stop hook with the new
+  session's ID and latch an emergency in a session that had no fault.
+- `ttp start` no longer relabels its TransPort and DNSPort with `semanage
+  port`, and `ttp stop` no longer deletes the label (#349). The relabel was a
+  change to the SELinux policy store that outlived the session, and it
+  destroyed a label the port had before; TTP's policy module already lets Tor
+  bind unlabelled ports. Before changing anything, `ttp start` now refuses a
+  port whose label Tor may not bind, and names the port, its label and the
+  option to choose another. A session an older TTP did not stop cleanly can
+  have left a `tor_port_t` label on 9041/tcp or 9054/udp: `semanage port -d -p
+  tcp 9041` (and `-p udp 9054`) removes it. TTP does not, since it cannot tell
+  its own label from the administrator's.
 - A `.deb` built with a restrictive umask (027) from files checked out under
   it shipped the watchdog's polkit rule as 0640. polkitd could not read it, so
   the watchdog could not restart Tor and engaged the killswitch.
   `build_deb.sh` now installs its data files as 0644. Found by the heal VM job
   run locally.
-- `ttp check` no longer exits 0 after an interrupted `ttp stop`. It ran no
-  probe and printed `not_run`, but its exit code read as success, even once
-  the rules had been released. It now exits 1 with `session.stopping` and says
-  to run `sudo ttp stop` again (#220).
 - `ttp start` no longer changes the mode of an existing
   `/run/systemd/resolved.conf.d` to 0755 and leaves it so after `ttp stop`
   (#346). A directory TTP creates is made 0755 and is removed on stop when it
@@ -272,6 +319,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot vouch for fails the job. `scripts/vm/automap/run.sh` is now `run.py`,
   on a shared `scripts/vm/machine.py` that holds the pinned images and
   checksums, the cloud-init, the provisioning wait and the TTP install (#222).
+- An interrupted `ttp stop` now has a documented contract
+  (docs/architecture.md), and the teardown VM job checks all of it after each
+  phase. The new check: `ttp check` must not claim protection after the
+  interruption (#220).
+- The watchdog's own internal failures are now injected in a dedicated chaos
+  VM job (`internal-faults`): an integrity check that hangs, a closed nftables
+  netlink socket, an inotify watch on resolv.conf that is lost and cannot come
+  back, a failed readback of the rules, and a watchdog restart over an
+  emergency latch. Each must end in the killswitch under continuous NSE
+  observation, and the restart must not reopen the latch. The faults are an
+  in-memory test module (`tests/watchdog_faults`) that only that guest loads
+  through a systemd drop-in. The released package has no fault hook (#218).
+- Seeded leaks: the zero-leak job breaks TTP's ruleset on purpose with
+  `nse.seeded_faults` and requires the suite to notice. Eight planted leaks
+  (S01–S08: IPv6 accepted, unredirected DNS accepted, non-DNS UDP
+  accepted, root exempted instead of Tor, catch-all reject removed, LAN
+  widened to 0.0.0.0/0, ICMP accepted, emergency killswitch without its drop)
+  must all be detected, and five controls (wrong TransPort, unchanged, DNS
+  redirect removed with and without its reject, IPv6 drop alone removed) must
+  raise no alarm. A
+  fault whose target is gone fails as not applied. The test prints leaks
+  detected / planted and false alarms (#244).
 - Zero-leak suite: the verdict is NSE's guarded one (`stimuli.observe_window`
   with a canary). A probe's absence counts only when NSE vouches for the
   window (healthy capture, window known complete, canary seen); otherwise it
@@ -279,10 +348,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `stimuli.observe`. TTP's own window-end beacon check is gone: the canary in
   the same window already covered a capture on the wrong link or one that
   stopped (#252).
-- An interrupted `ttp stop` now has a documented contract
-  (docs/architecture.md), and the teardown VM job checks all of it after each
-  phase. The new check: `ttp check` must not claim protection after the
-  interruption (#220).
 - The NSE suite takes `nse.mac_address` when NSE has it and falls back to
   the private `_get_mac_address` of NSE 2.x, which NSE 3.0.0 removes (#252).
 - The VPN VM job stops a session whose managed Tor survives (#220): the

@@ -1,3 +1,5 @@
+"""``ttp stop`` (including ``--restore-only``, which needs no session record) and ``ttp restart``."""
+
 from __future__ import annotations
 
 import inspect
@@ -36,6 +38,9 @@ def stop_command(
 
         console.print(f"{_PREFIX} {STOP_ADVICE}")
         lock = restore_without_session()
+        from ttp.commands.leftovers import report_host_state
+
+        report_host_state()
         if lock:
             from ttp.commands._common import print_error
             from ttp.notifications.service import finish_notifications
