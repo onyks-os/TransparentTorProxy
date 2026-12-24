@@ -103,7 +103,7 @@ class Run:
                     self.records.append((attempt.result.sent_at, _packet(transport, attempt.result)))
 
     def release(self) -> None:
-        """The mark stop_checkpoint.py --mark-release prints, as teardown.sh saves it."""
+        """The mark stop_checkpoint.py --mark-release prints, as teardown.py saves it."""
         self.released_at = time.time()
         mark = {"boot_id": BOOT_ID, "boottime": time.clock_gettime(time.CLOCK_BOOTTIME) + self.boottime_shift}
         (self.obs / f"{PHASE}.release").write_text(json.dumps(mark))
@@ -378,11 +378,6 @@ def test_the_positive_control_needs_the_sockets_on_the_wire(run: Run) -> None:
     assert judge_sockets(other, "some")[0] == observer.FAIL
 
 
-def test_the_teardown_run_targets_what_the_judge_reads() -> None:
-    script = (Path(__file__).resolve().parents[1] / "scripts/vm/lifecycle/teardown.sh").read_text()
-    assert f'TARGET="{observer.PROBE_DST} {observer.SOCKET_PORT}"' in script
-
-
 # --- L02's ordering against the deliberate release ------------------------------
 
 
@@ -451,8 +446,3 @@ def test_streams_that_stopped_before_the_release_did_not_test_it(run: Run) -> No
     code, reason = judge_order(run)
     assert code == observer.INCONCLUSIVE, reason
     assert "without an attempt before the release" in reason
-
-
-def test_the_teardown_run_judges_its_ordering_phase() -> None:
-    script = (Path(__file__).resolve().parents[1] / "scripts/vm/lifecycle/teardown.sh").read_text()
-    assert "observer order" in script and "--mark-release" in script

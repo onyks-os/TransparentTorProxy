@@ -120,21 +120,21 @@ EOF
 chmod +x "$BUILD_DIR/usr/bin/ttp"
 
 # Copy the systemd service file from our repo into the package structure.
-cp packaging/ttp.service "$BUILD_DIR/lib/systemd/system/"
+install -m 0644 packaging/ttp.service "$BUILD_DIR/lib/systemd/system/"
 
 # Install Polkit rules
 mkdir -p "$BUILD_DIR/usr/share/polkit-1/rules.d"
-cp ttp/resources/polkit/50-ttp-watchdog.rules "$BUILD_DIR/usr/share/polkit-1/rules.d/"
+install -m 0644 ttp/resources/polkit/50-ttp-watchdog.rules "$BUILD_DIR/usr/share/polkit-1/rules.d/"
 
 # Create the documentation folder to store the copyright (required by Debian standards)
 mkdir -p "$BUILD_DIR/usr/share/doc/transparent-tor-proxy"
-cp LICENSE "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/copyright"
-cp assets/ttp.conf.example "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/ttp.conf.example"
+install -m 0644 LICENSE "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/copyright"
+install -m 0644 assets/ttp.conf.example "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/ttp.conf.example"
 mkdir -p "$BUILD_DIR/usr/share/man/man1"
 # -n: no name or timestamp in the gzip header, so the build stays reproducible.
 gzip -9n < packaging/ttp.1 > "$BUILD_DIR/usr/share/man/man1/ttp.1.gz"
-cp docs/web/how-to/session-observations.md "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/session-observations.md"
-cp docs/web/how-to/vpn.md "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/vpn.md"
+install -m 0644 docs/web/how-to/session-observations.md "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/session-observations.md"
+install -m 0644 docs/web/how-to/vpn.md "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/vpn.md"
 install -m 0644 docs/web/how-to/apparmor.md "$BUILD_DIR/usr/share/doc/transparent-tor-proxy/apparmor.md"
 
 # Create the 'control' file inside the DEBIAN folder.

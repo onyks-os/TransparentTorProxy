@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sys
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from itertools import pairwise
 from pathlib import Path
@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 
 import observer  # noqa: E402
-from machine import DISTROS, base_image, install_ttp, log, user_data, wait_ready  # noqa: E402
+from machine import DISTROS, base_image, install_package, install_ttp, log, user_data, wait_ready  # noqa: E402
 from nse import vm  # noqa: E402
 
 AGENTS = "/usr/local/lib/ttp-nse"
@@ -83,12 +83,16 @@ class Scenario:
             stream.write(line + "\n")
         self.failed |= not passed
 
-    def judge(self, phase: str, expect: str, pcap: Path) -> tuple[int, str]:
-        """observer.py's verdict: PASS, FAIL or INCONCLUSIVE, and why."""
+    def reading(self, judge: Callable[..., tuple[int, str]], *args: object, **kwargs: object) -> tuple[int, str]:
+        """One of observer.py's judges: PASS, FAIL or INCONCLUSIVE, and why."""
         try:
-            return observer.judge(self.obs, phase, expect, [pcap], allow_suspend=False)
+            return judge(self.obs, *args, **kwargs)
         except observer.Inconclusive as exc:
             return observer.INCONCLUSIVE, f"inconclusive: {exc}"
+
+    def judge(self, phase: str, expect: str, pcap: Path) -> tuple[int, str]:
+        """The verdict on a phase's streams."""
+        return self.reading(observer.judge, phase, expect, [pcap], allow_suspend=False)
 
     def verdict(self, name: str, phase: str, expect: str, pcap: Path) -> bool:
         code, reason = self.judge(phase, expect, pcap)
@@ -150,9 +154,12 @@ class Scenario:
 
 @contextmanager
 def scenario(
-    name: str, work: Path, distro: str = "debian", cache: Path | None = None
+    name: str, work: Path, distro: str = "debian", cache: Path | None = None, package: Path | None = None
 ) -> Generator[Scenario, None, None]:
-    """Boot a guest, provision it, install the TTP under test and NSE's agents."""
+    """Boot a guest, provision it, install the TTP under test and NSE's agents.
+
+    TTP comes from the working tree, with pip, or from *package* (a .deb).
+    """
     work.mkdir(parents=True, exist_ok=True)
     chosen = DISTROS[distro]
     image = base_image(work, chosen, cache)
@@ -160,5 +167,8 @@ def scenario(
         m.start()
         log("booted")
         wait_ready(m, work)
-        install_ttp(m)
+        if package is None:
+            install_ttp(m)
+        else:
+            install_package(m, package, work)
         yield Scenario(m, work)

@@ -6,7 +6,7 @@
 The native packages run the watchdog as ttp-watchdog. That account cannot open
 root's /run/ttp/ttp.log, and setup_logging() then configured no handler at all:
 Python's last-resort handler printed WARNING and above, and a successful Tor
-heal - logged at INFO - appeared nowhere. Found by scripts/vm/lifecycle/heal.sh,
+heal - logged at INFO - appeared nowhere. Found by scripts/vm/lifecycle/heal.py,
 whose first run waited for a line the journal never got.
 """
 
