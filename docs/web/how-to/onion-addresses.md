@@ -52,11 +52,12 @@ for the ULA L bit.
 ## E01 regression and evidence
 
 ```bash
-VM_WORK=/absolute/path/to/new-automap-vm bash scripts/vm/automap/run.sh
+VM_WORK=/absolute/path/to/new-automap-vm python3 scripts/vm/automap/run.py
 ```
 
 Run this on the VM host, with QEMU/KVM and the same prerequisites as the
-[VM guide](vm-testing.md). It provisions a disposable Debian guest and installs
+[VM guide](vm-testing.md), plus `network-sandbox-engine` (it drives the guest
+with `nse.vm`) in that Python. It provisions a disposable Debian guest and installs
 the candidate source. Never run the guest fixture on your normal host.
 
 The fixture creates a nonce-returning loopback HTTP service and an ephemeral
