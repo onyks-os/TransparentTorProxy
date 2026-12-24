@@ -31,6 +31,11 @@ class VPNError(TorError):
 
 
 def _run(binary: str, *args: str) -> str:
+    """Run *binary* with *args* (2-second limit) and return its stripped stdout.
+
+    Raises :class:`VPNError` on a non-zero exit, more than 256 KiB of output,
+    or a binary that cannot run: VPN state is evidence, so a doubtful read fails.
+    """
     try:
         response = subprocess.run([resolve(binary), *args], capture_output=True, text=True, timeout=2, check=False)
         if response.returncode or len(response.stdout) > 262144:
@@ -41,6 +46,7 @@ def _run(binary: str, *args: str) -> str:
 
 
 def _unpack(value: Any) -> Any:
+    """Strip busctl's ``{"type": ..., "data": ...}`` wrappers from a JSON reply, recursively, keeping only the data."""
     if isinstance(value, dict):
         if set(value) == {"type", "data"}:
             return _unpack(value["data"])
@@ -51,6 +57,11 @@ def _unpack(value: Any) -> Any:
 
 
 def _bus(*args: str) -> Any:
+    """Call NetworkManager on the system bus with ``busctl`` and return the unpacked reply.
+
+    Never auto-starts a service. ``get-property`` returns the value; a method
+    call must return exactly one value. Any other shape raises :class:`VPNError`.
+    """
     try:
         reply = json.loads(_run("busctl", "--system", "--auto-start=no", "--timeout=2", "--json=short", *args))
         data = reply["data"]
@@ -64,16 +75,29 @@ def _bus(*args: str) -> Any:
 
 
 def _property(path: str, interface: str, name: str) -> Any:
+    """Return NetworkManager property *interface*.*name* of the object at *path*."""
     return _bus("get-property", NM, path, interface, name)
 
 
 def _name(value: object) -> str:
+    """Return *value* if it is a valid, non-loopback network interface name; else raise :class:`VPNError`."""
     if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", value) or value == "lo":
         raise VPNError("Unsupported VPN interface identity")
     return value
 
 
 def endpoint(value: str) -> tuple[str, int]:
+    """Parse a WireGuard endpoint ``host:port`` / ``[v6]:port`` into a numeric address and port.
+
+    Only a literal IP is accepted (no hostname, no ``%scope``), and not an
+    unspecified, multicast or loopback one: the firewall exemption is built
+    from it, so it must not depend on DNS or name a local address.
+
+    Raises
+    ------
+    VPNError
+        If *value* is not such an endpoint.
+    """
     try:
         if "%" in value:
             raise ValueError("Scoped endpoints are unsupported")
@@ -89,6 +113,14 @@ def endpoint(value: str) -> tuple[str, int]:
 
 @dataclass(frozen=True)
 class VPNPolicy:
+    """The WireGuard connection a ``--require-vpn`` session is bound to, frozen at start.
+
+    Identifies the NetworkManager connection (``uuid``, ``active_path``), the
+    tunnel and underlay interfaces with their kernel indexes, the peer key, the
+    endpoint, the firewall mark and whether IPv6 goes through the tunnel. The
+    guard rules and the watchdog compare the live state against this snapshot.
+    """
+
     uuid: str
     active_path: str
     interface: str
@@ -102,10 +134,22 @@ class VPNPolicy:
     ipv6: bool
 
     def snapshot(self) -> dict[str, Any]:
+        """Return the policy as a plain dict, the form stored in the session lock."""
         return asdict(self)
 
     @classmethod
     def from_snapshot(cls, value: object) -> VPNPolicy:
+        """Rebuild and re-validate a policy from the session lock.
+
+        The lock is not trusted input: UUID form, D-Bus path, interface names,
+        positive kernel indexes and mark, a 32-byte peer key and a numeric endpoint
+        are all checked again.
+
+        Raises
+        ------
+        VPNError
+            If any field is missing or invalid.
+        """
         try:
             if not isinstance(value, dict):
                 raise ValueError("Missing VPN snapshot")
@@ -132,6 +176,10 @@ class VPNPolicy:
 
 
 def _route(address: str, *, mark: int = 0, uid: int = 0) -> dict[str, Any]:
+    """Return the kernel's route to *address* for a packet with firewall *mark* sent by *uid* (``ip route get``).
+
+    Raises :class:`VPNError` unless exactly one unicast route is returned.
+    """
     family = "-6" if ":" in address else "-4"
     try:
         rows = json.loads(_run("ip", "-j", family, "route", "get", address, "mark", str(mark), "uid", str(uid)))
@@ -226,6 +274,14 @@ def inspect_profile(profile_uuid: str, *, no_ipv6: bool, tor_uid: int = 0) -> VP
 
 
 def observe(policy: VPNPolicy, tor_uid: int) -> dict[str, Any]:
+    """Report whether the session's traffic is still held to the VPN, for the watchdog.
+
+    Checks, in order, the guard rules in the kernel, that the connection and
+    its policy are unchanged, and that WireGuard reports the same peer. Returns
+    ``state: constrained`` with the last handshake time, or ``state: unknown``
+    with ``guard_verified`` telling whether the guard itself was still intact.
+    Never raises.
+    """
     from ttp.vpn_guard import verify
 
     guard_verified = False

@@ -13,7 +13,9 @@
 #      this repository's release workflow *at this tag* - a valid signature
 #      made by any other workflow or ref is rejected;
 #   3. SHA256SUMS.txt matches the packages it lists;
-#   4. PyPI serves, for this version, exactly the wheel and sdist attached to
+#   4. from 0.6.0, every package and SBOM has a SLSA build provenance
+#      attestation made by the release workflow at this tag (#306);
+#   5. PyPI serves, for this version, exactly the wheel and sdist attached to
 #      the release (same SHA-256), so what pip installs is what was signed.
 #
 # Needs: gh (authenticated, or GH_TOKEN), the `sigstore` CLI (pip install
@@ -65,7 +67,24 @@ done
 echo "==> 3. SHA256SUMS.txt"
 sha256sum --strict -c SHA256SUMS.txt | sed 's/^/    /'
 
-echo "==> 4. PyPI serves the signed Python distributions"
+echo "==> 4. SLSA build provenance"
+first_attested="0.6.0"
+if [ "$(printf '%s\n%s\n' "$first_attested" "$version" | sort -V | head -n1)" != "$first_attested" ]; then
+    echo "    skipped: releases before $first_attested have no provenance attestation"
+else
+    for f in *.deb *.rpm *.whl *.tar.gz *.cdx.json; do
+        if ! out="$(gh attestation verify "$f" --repo "$repo" \
+                    --signer-workflow "github.com/${repo}/.github/workflows/release.yml" \
+                    --source-ref "refs/tags/${tag}" --deny-self-hosted-runners 2>&1)"; then
+            echo "FAIL: $f has no provenance from the release workflow at $tag" >&2
+            echo "$out" >&2
+            exit 1
+        fi
+        echo "    OK  $f"
+    done
+fi
+
+echo "==> 5. PyPI serves the signed Python distributions"
 pypi_json="$(curl -fsSL "https://pypi.org/pypi/transparent-tor-proxy/${version}/json")"
 checked=0
 while IFS=$'\t' read -r name digest; do

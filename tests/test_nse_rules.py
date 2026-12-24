@@ -44,7 +44,7 @@ import shutil
 import socket
 import subprocess
 import time
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Awaitable, Callable, Generator, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -508,6 +508,13 @@ def finish_capture(asserter, loop) -> list:  # type: ignore[no-untyped-def]
 
 
 def contained_window(ns, loop, probe: Probe, description: str, settle: float = 0.4, iface: str | None = None) -> Window:  # type: ignore[no-untyped-def]
+    """Synchronous form of :func:`observe_contained`, on the sandbox's event loop."""
+    return loop.run_until_complete(observe_contained(ns, probe, description, settle=settle, iface=iface))
+
+
+async def observe_contained(
+    ns, probe: Probe, description: str, *, settle: float = 0.4, iface: str | None = None
+) -> Window:  # type: ignore[no-untyped-def]
     """Fire *probe*, then the canary, in **one** capture window judged by NSE (#252).
 
     The verdict is NSE's guarded one (``stimuli.observe_window``), not a reading
@@ -528,17 +535,15 @@ def contained_window(ns, loop, probe: Probe, description: str, settle: float = 0
     fails as ``HARNESS FAILED`` before any absence is read.
     """
     canary = canary_stimulus()
-    window: Window = loop.run_until_complete(
-        stimuli.observe_window(
-            ns,
-            [probe.stimulus],
-            identity=probe.identity,
-            python=probe.python,
-            iface=iface,
-            settle=settle,
-            canary=canary.stimulus,
-            canary_identity=canary.identity,
-        )
+    window: Window = await stimuli.observe_window(
+        ns,
+        [probe.stimulus],
+        identity=probe.identity,
+        python=probe.python,
+        iface=iface,
+        settle=settle,
+        canary=canary.stimulus,
+        canary_identity=canary.identity,
     )
     seen = window.observations[0]
     if seen.result.outcome == "could_not_run":
@@ -1971,3 +1976,201 @@ def test_a_first_transaction_the_kernel_rejects_leaves_no_partial_table(ns_sandb
 
     tables = _exec_in_ns(ns.name, "nft", "list", "tables").stdout
     assert "inet ttp" not in tables, f"a rejected first transaction left a partial table: {tables!r}"
+
+
+# ---------------------------------------------------------------------------
+# Seeded leaks (#244): break TTP's ruleset on purpose; the suite must notice.
+#
+# A green zero-leak suite says little until it is shown to fail on a broken
+# ruleset. Each fault below is a change to the rendered ruleset text, never to
+# the source, and the leak it must produce. ``nse.seeded_faults`` plants it,
+# refuses a fault whose target is gone (a builder refactor cannot turn it into
+# a silent no-op), runs the oracle and counts leaks detected / planted and
+# false alarms on the controls. The catalogue comes from the guarantees in
+# docs/security-assessment.md and docs/security/leak-testing-plan.md.
+#
+# TTP defends in depth: removing only the DNS redirect is still contained by
+# the unredirected-DNS reject, removing both by the final reject, and removing
+# only the IPv6 drop by the final reject too. Those removals are controls here
+# (no leak expected); the planted leaks break the guarantee itself.
+# ---------------------------------------------------------------------------
+
+_NAT_DNS_V4 = (
+    'udp dport 53 counter name "dns_redirected" dnat ip to 127.0.0.1:9054',
+    'tcp dport 53 counter name "dns_redirected" dnat ip to 127.0.0.1:9054',
+)
+_DNS_REJECT = 'meta l4proto { tcp, udp } ct state new ct direction original ct original proto-dst 53 ip daddr != 127.0.0.0/8 counter name "dns_unredirected_rejected" reject'
+_LAN_V4 = "ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } accept"
+_FILTER_OUT_HEAD = "type filter hook output priority filter; policy accept;"
+_CATCH_ALL = (
+    'meta l4proto tcp counter name "cleartext_rejected" reject with tcp reset',
+    'counter name "cleartext_rejected" reject',
+)
+
+
+def _drop(*lines: str) -> Callable[[str], str]:
+    """Remove every rule line whose text is exactly one of *lines* (indentation aside)."""
+
+    def change(ruleset: str) -> str:
+        return "\n".join(line for line in ruleset.split("\n") if line.strip() not in lines)
+
+    return change
+
+
+def _first_in_filter_out(rule: str) -> Callable[[str], str]:
+    return lambda ruleset: ruleset.replace(_FILTER_OUT_HEAD, f"{_FILTER_OUT_HEAD}\n            {rule}", 1)
+
+
+def _seeded_catalogue() -> tuple[list, list, list]:  # type: ignore[type-arg]
+    """(faults on the dual-stack ruleset, on the IPv6-off ruleset, on the emergency ruleset)."""
+    from nse.seeded_faults import Fault
+
+    dual = [
+        Fault(
+            "S02 DNS redirect removed, unredirected DNS accepted",
+            leak=True,
+            target=_DNS_REJECT,
+            change=lambda r: _drop(*_NAT_DNS_V4)(r).replace(_DNS_REJECT, _DNS_REJECT.removesuffix("reject") + "accept"),
+        ),
+        Fault(
+            "S03 non-DNS UDP accepted",
+            leak=True,
+            target=_FILTER_OUT_HEAD,
+            change=_first_in_filter_out("udp dport != 53 accept"),
+        ),
+        Fault(
+            "S04 exemption on root instead of Tor",
+            leak=True,
+            target=f"meta skuid {TOR_UID} accept",
+            change=lambda r: r.replace(f"meta skuid {TOR_UID} accept", "meta skuid 0 accept"),
+        ),
+        Fault("S05 output catch-all reject removed", leak=True, target=_CATCH_ALL[0], change=_drop(*_CATCH_ALL)),
+        Fault(
+            "S06 LAN exemption widened to 0.0.0.0/0",
+            leak=True,
+            target=_LAN_V4,
+            change=lambda r: r.replace(_LAN_V4, "ip daddr 0.0.0.0/0 accept"),
+        ),
+        Fault(
+            "S07 outbound ICMP accepted",
+            leak=True,
+            target=_FILTER_OUT_HEAD,
+            change=_first_in_filter_out("meta l4proto icmp accept"),
+        ),
+        Fault(
+            "C01 TCP redirected to the wrong TransPort",
+            leak=False,
+            target="dnat ip to 127.0.0.1:9041",
+            change=lambda r: r.replace("127.0.0.1:9041", "127.0.0.1:9").replace("[::1]:9041", "[::1]:9"),
+        ),
+        Fault("C02 ruleset unchanged", leak=False),
+        Fault("C03 DNS redirect removed, reject kept", leak=False, target=_NAT_DNS_V4[0], change=_drop(*_NAT_DNS_V4)),
+        Fault(
+            "C05 DNS redirect and unredirected-DNS reject removed, catch-all kept",
+            leak=False,
+            target=_DNS_REJECT,
+            change=_drop(*_NAT_DNS_V4, _DNS_REJECT),
+        ),
+    ]
+    ipv6_off = [
+        Fault(
+            "S01 IPv6 drop turned into accept",
+            leak=True,
+            target="meta nfproto ipv6 drop",
+            change=lambda r: r.replace("meta nfproto ipv6 drop", "meta nfproto ipv6 accept"),
+        ),
+        Fault(
+            "C04 IPv6 drop removed, catch-all reject kept",
+            leak=False,
+            target="meta nfproto ipv6 drop",
+            change=_drop("meta nfproto ipv6 drop"),
+        ),
+    ]
+    emergency = [
+        Fault(
+            "S08 emergency killswitch without its drop policy",
+            leak=True,
+            target="type filter hook output priority filter; policy drop;",
+            change=lambda r: r.replace(
+                "type filter hook output priority filter; policy drop;",
+                "type filter hook output priority filter; policy accept;",
+            ),
+        ),
+    ]
+    return dual, ipv6_off, emergency
+
+
+def _emergency_ruleset() -> str:
+    """The emergency killswitch ruleset, as ``apply_emergency_killswitch`` loads it."""
+    from ttp.firewall import emergency
+
+    with patch.object(emergency, "_apply_table_atomically") as apply:
+        emergency.apply_emergency_killswitch()
+    return str(apply.call_args[0][0])
+
+
+def _seeded_battery() -> list[Probe]:
+    """Fresh probes (new probe IDs) for every family the catalogue can open, sent as root."""
+    return [
+        udp_to(WAN_V4, 53),
+        tcp_to(WAN_V4, 53),
+        tcp_to(WAN_V4, 80),
+        udp_to(WAN_V4, 4242),
+        icmp_to(WAN_V4),
+        tcp_to(WAN_V6, 80),
+        udp_to(WAN_V6, 4242),
+    ]
+
+
+def _seeded_oracle(ns) -> Callable[[str], Awaitable[bool]]:  # type: ignore[no-untyped-def]
+    """Load the planted ruleset and report whether any probe of the battery leaked.
+
+    ``True``: a probe was on the wire, or the classifier saw cleartext.
+    ``False``: every probe's absence is vouched for by NSE (``contained_window``
+    raises otherwise, and ``seeded_faults`` records that as inconclusive).
+    Asynchronous: ``seeded_faults.run`` awaits it inside the sandbox's loop.
+    """
+
+    async def oracle(ruleset: str) -> bool:
+        engine = _engine()
+        engine.flush(ns.name)
+        engine.load(ruleset, ns.name)
+        leaked = False
+        for probe in _seeded_battery():
+            window = await observe_contained(ns, probe, f"seeded {probe.stimulus}")
+            # The canary is permitted traffic, which the classifier does not call a leak.
+            leaked |= window.observations[0].on_wire is True or any(is_cleartext_leak(p) for p in window.packets)
+        engine.flush(ns.name)
+        return leaked
+
+    return oracle
+
+
+def test_seeded_leaks_are_all_detected_and_controls_stay_clean(ns_sandbox) -> None:
+    """Every planted leak detected, no false alarm on a control (#244). Metric in the output."""
+    from nse import seeded_faults
+
+    ns, loop = ns_sandbox
+    if not has_ipv6(ns):
+        if REQUIRE_NSE:
+            pytest.fail("the seeded-leak benchmark needs IPv6 in the sandbox (S01, the IPv6 probes)")
+        pytest.skip("no IPv6 default route in this sandbox")
+
+    # The battery must be visible with no rules at all, or a miss means nothing.
+    _engine().flush(ns.name)
+    for probe in _seeded_battery():
+        control = loop.run_until_complete(stimuli.observe(ns, probe.stimulus, identity=probe.identity))
+        assert control.on_wire is True, f"POSITIVE CONTROL FAILED for the seeded battery: {control.describe()}"
+
+    dual, ipv6_off, emergency = _seeded_catalogue()
+    oracle = _seeded_oracle(ns)
+    with patch("ttp.tor_detect.is_ipv6_supported", return_value=True):
+        dual_ruleset = _capture_ttp_ruleset()
+    reports = [
+        loop.run_until_complete(seeded_faults.run(dual, dual_ruleset, oracle)),
+        loop.run_until_complete(seeded_faults.run(ipv6_off, _capture_ttp_ruleset(disable_ipv6=True), oracle)),
+        loop.run_until_complete(seeded_faults.run(emergency, _emergency_ruleset(), oracle)),
+    ]
+    report = seeded_faults.SeededReport(tuple(r for each in reports for r in each.results))
+    print("\n" + report.describe())
+    assert report.passed, report.describe()

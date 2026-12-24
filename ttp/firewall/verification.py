@@ -19,17 +19,21 @@ from ttp.paths import UnsafeBinaryError, resolve
 
 @dataclass(frozen=True)
 class KernelCheck:
+    """Outcome of reading back the emergency rules from the kernel: verified or not, with a reason and message."""
+
     verified: bool
     reason: str
     message: str
 
     @property
     def diagnostic(self) -> Diagnostic:
+        """The check as a diagnostic: ``EMERGENCY_VERIFIED`` when the rules are in place, else ``CONTAINMENT_UNCONFIRMED``."""
         code = ExitCode.EMERGENCY_VERIFIED if self.verified else ExitCode.CONTAINMENT_UNCONFIRMED
         return Diagnostic(code, self.reason, "firewall", "verify_emergency", self.message)
 
 
 def _loopback_expression(direction: str) -> list[dict[str, Any]]:
+    """Return the nftables JSON for "accept if the *direction* interface (``iif``/``oif``) is ``lo``"."""
     return [{"match": {"op": "==", "left": {"meta": {"key": direction}}, "right": "lo"}}, {"accept": None}]
 
 
@@ -91,6 +95,12 @@ def matches_emergency_contract(payload: object) -> bool:  # noqa: C901 - capped 
 
 
 def inspect_emergency_rules(*, timeout: float = 10) -> KernelCheck:
+    """Read ``inet ttp`` from the kernel and check it holds the emergency lockdown, within *timeout* seconds.
+
+    Never raises: a timeout, an ``nft`` failure, invalid JSON or rules that do not
+    match the emergency contract all return an unverified :class:`KernelCheck`
+    with the reason.
+    """
     try:
         response = subprocess.run(
             [resolve("nft"), "-j", "list", "table", "inet", "ttp"],

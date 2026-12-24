@@ -26,10 +26,27 @@ UNIT_PATH = Path("/run/systemd/system") / UNIT
 
 
 class NotificationError(Exception):
-    pass
+    """A desktop notification could not be set up or delivered.
+
+    Notifications are optional: this error never affects containment, it only
+    becomes a ``NOTIFICATION_FAILED`` diagnostic.
+    """
 
 
 def recipient(explicit: str | None = None) -> dict[str, Any]:
+    """Choose who receives the session's desktop notifications and return their uid, gid and login session.
+
+    The user is *explicit* (``--notification-user`` or ``notifications.user``),
+    else the one who ran ``sudo`` (``SUDO_UID``); nothing is guessed under a
+    plain root login. That user must be non-root and have exactly one local
+    (non-remote) X11 or Wayland session, found with ``loginctl`` within 5 seconds.
+
+    Raises
+    ------
+    NotificationError
+        If no user is given, the user does not exist or is root, or there is not
+        exactly one local graphical session for them.
+    """
     selected = explicit or os.environ.get("SUDO_UID")
     if not selected:
         raise NotificationError(
@@ -105,12 +122,31 @@ def recipient(explicit: str | None = None) -> dict[str, Any]:
 
 
 def _quote(value: str) -> str:
+    """Quote *value* as one argument of a systemd ``ExecStart=`` line.
+
+    Escapes backslashes and quotes, and doubles ``%`` and ``$`` so systemd does
+    not expand them. Control characters are refused (:class:`NotificationError`).
+    """
     if any(ord(c) < 32 for c in value):
         raise NotificationError("Invalid systemd argument")
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
 
 
 def start_agent(lock: dict[str, Any], target: dict[str, Any]) -> None:
+    """Write and start ``ttp-notify.service``, the desktop agent, as the recipient user.
+
+    The agent runs unprivileged and heavily sandboxed (no capabilities, only
+    ``AF_UNIX``, read-only home), with its timeouts taken from the session's
+    frozen settings. Returns once systemd reports it ready and it answers a
+    status call with its instance identity.
+
+    Raises
+    ------
+    NotificationError
+        If the agent answers without a service identity.
+    subprocess.CalledProcessError
+        If systemd cannot reload or start the unit.
+    """
     settings = Settings.from_snapshot(lock["settings"])
     uid, gid = target["uid"], target["gid"]
     socket_path(uid, lock["session_id"])
@@ -200,6 +236,21 @@ _RECEIPT_KEYS = (
 def rpc(
     lock: dict[str, Any], operation: str, *, event: str | None = None, timeout: float = 1, wait: bool = True
 ) -> dict[str, Any]:
+    """Send *operation* to the session's notification agent over its Unix socket and return its validated receipt.
+
+    The peer must run as the recorded recipient uid. With ``wait=False`` the
+    request is only enqueued. Every field of the reply is checked (session,
+    state, instance identity, fresh progress, reason pattern, event), because
+    it comes from a non-root process and reaches root's console and the
+    session record.
+
+    Raises
+    ------
+    NotificationError
+        If no recipient is recorded or the reply fails any check.
+    OSError
+        If the socket cannot be reached; ``TimeoutError`` after *timeout* seconds.
+    """
     target = lock.get("notification_target")
     if not isinstance(target, dict):
         raise NotificationError("No notification recipient recorded")
@@ -291,12 +342,22 @@ def emit(lock: dict[str, Any], event: str, *, wait: bool = True) -> Result:
 
 
 def stop_agent() -> None:
+    """Stop ``ttp-notify.service``, delete its unit file and reload systemd.
+
+    Raises ``subprocess.CalledProcessError`` if a ``systemctl`` call fails.
+    """
     subprocess.run([resolve("systemctl"), "stop", UNIT], capture_output=True, check=True, timeout=10)
     UNIT_PATH.unlink(missing_ok=True)
     subprocess.run([resolve("systemctl"), "daemon-reload"], capture_output=True, check=True, timeout=10)
 
 
 def finish_notifications(lock: dict[str, Any]) -> Result:
+    """Send the ``stopped`` notification and stop the agent, at the end of a session.
+
+    Does nothing when the session ran without notifications. Failures are
+    returned as ``NOTIFICATION_FAILED`` diagnostics, never raised: they do not
+    block the teardown.
+    """
     if not lock.get("settings") or not Settings.from_snapshot(lock["settings"]).notifications.enabled:
         return Result()
     result = emit(lock, "stopped")

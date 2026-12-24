@@ -19,10 +19,20 @@ from ttp.settings import Settings, load_settings
 def session_settings(lock: dict[str, Any] | None) -> Settings:
     # A legacy session has no frozen policy. Observe it conservatively using
     # defaults; never import changed administrator policy into a running session.
+    """Return the settings frozen in the session lock, or the defaults for a session that has none.
+
+    The administrator's current config is never read here: a change to it must
+    not alter a running session.
+    """
     return Settings.from_snapshot(lock["settings"]) if lock and lock.get("settings") is not None else Settings()
 
 
 def record_verification(lock: dict[str, Any], verification: Verification) -> Result:
+    """Store the Tor verification of a session as evidence and return its result.
+
+    A failure to store it adds an ``ERROR`` diagnostic. A ``NEGATIVE``
+    verification (traffic seen outside Tor) also requests emergency containment.
+    """
     result = verification.result
     try:
         session_store().write(
@@ -227,22 +237,47 @@ def observe_session() -> dict[str, Any]:  # noqa: C901 - capped by #253; may not
     return report
 
 
-def check_session() -> tuple[Verification, Result]:
-    from ttp.probe import verify_session
-
-    lock = state.read_lock(strict=True)
+def _nothing_to_verify(lock: dict[str, Any] | None) -> Diagnostic | None:
+    """Why no probe may run at all: a retained VPN guard, or a session being stopped."""
     if lock is None:
         from ttp.vpn_guard import INTENT
 
-        if INTENT.exists():
-            cause = Diagnostic(
-                ExitCode.VPN_UNAVAILABLE,
-                "vpn.startup_retained",
-                "vpn",
-                "check",
-                "Recover retained VPN startup protection before requesting a probe",
-            )
-            return Verification(VerificationState.NOT_RUN, cause.reason), Result((cause,))
+        if not INTENT.exists():
+            return None
+        return Diagnostic(
+            ExitCode.VPN_UNAVAILABLE,
+            "vpn.startup_retained",
+            "vpn",
+            "check",
+            "Recover retained VPN startup protection before requesting a probe",
+        )
+    if lock.get("phase") != "stopping":
+        return None
+    # No emergency is ever requested for a session being stopped, so the checks
+    # that rely on one would come back empty and read as success.
+    return Diagnostic(
+        ExitCode.ERROR,
+        "session.stopping",
+        "session",
+        "check",
+        "A 'ttp stop' is running or was interrupted: nothing is verified. Run 'sudo ttp stop' to complete it",
+    )
+
+
+def check_session() -> tuple[Verification, Result]:
+    """Run ``ttp check``: verify the recorded session's Tor routing and return the verification and its result.
+
+    No probe is sent when there is no session, when an emergency is latched,
+    or when a required AppArmor confinement or VPN path is not in place: those
+    return ``NOT_RUN`` with the reason, and the last two also request emergency
+    containment.
+    """
+    from ttp.probe import verify_session
+
+    lock = state.read_lock(strict=True)
+    blocked = _nothing_to_verify(lock)
+    if blocked is not None:
+        return Verification(VerificationState.NOT_RUN, blocked.reason), Result((blocked,))
     settings = session_settings(lock) if lock else load_settings().settings
     if lock and lock.get("session_id") and emergency_latched(lock):
         verification = Verification(VerificationState.NOT_RUN, "session.emergency_latched")

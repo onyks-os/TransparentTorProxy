@@ -13,6 +13,8 @@ none of it was tested.
 
 from __future__ import annotations
 
+import ctypes
+import os
 import struct
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -24,14 +26,16 @@ from ttp.firewall.builder import _has_cgroup_bypass_support
 from ttp.paths import resolve
 from ttp.watchdog.inotify import (
     IN_DELETE_SELF,
+    IN_IGNORED,
     IN_MOVE_SELF,
+    IN_UNMOUNT,
     inotify_watch_lost,
 )
+from ttp.watchdog.subscriptions import WATCH_MASK
 
 # Masks that are not "the file went away".
 IN_MODIFY = 0x00000002
 IN_ATTRIB = 0x00000004
-IN_IGNORED = 0x00008000
 
 
 def event(mask: int, name: bytes = b"") -> bytes:
@@ -85,6 +89,28 @@ def test_named_events_are_walked_correctly() -> None:
 
 def test_combined_masks_are_detected() -> None:
     assert inotify_watch_lost(event(IN_DELETE_SELF | IN_IGNORED)) is True
+
+
+@pytest.mark.parametrize("mask", [IN_IGNORED, IN_UNMOUNT])
+def test_a_watch_the_kernel_dropped_is_a_lost_watch(mask: int) -> None:
+    """No later event can arrive on it: ignoring this left the watchdog deaf (#218)."""
+    assert inotify_watch_lost(event(mask)) is True
+
+
+def test_a_real_removed_watch_is_reported_as_lost(tmp_path) -> None:
+    """The same, with the bytes the running kernel queues rather than ours."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    target = tmp_path / "resolv.conf"
+    target.touch()
+    fd = libc.inotify_init()
+    assert fd >= 0
+    try:
+        wd = libc.inotify_add_watch(fd, bytes(target), WATCH_MASK)
+        assert wd >= 0
+        assert libc.inotify_rm_watch(fd, wd) == 0
+        assert inotify_watch_lost(os.read(fd, 4096)) is True
+    finally:
+        os.close(fd)
 
 
 @pytest.mark.parametrize("data", [b"", b"\x00" * 15, bytearray(b"short")])

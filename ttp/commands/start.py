@@ -1,3 +1,10 @@
+"""``ttp start``: validate the request, start Tor, apply the firewall and DNS, record the session and verify it.
+
+Every step that changes the host is undone if a later one fails before the
+session is recorded; :func:`ttp.commands.lifecycle.interruptible_start`
+handles Ctrl-C and reports what is left (#347).
+"""
+
 from __future__ import annotations
 
 import pwd
