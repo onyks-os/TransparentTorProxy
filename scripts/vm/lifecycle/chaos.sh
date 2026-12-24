@@ -14,6 +14,9 @@
 #   VM_WORK=~/.cache/ttp-lifecycle-vm [CHAOS_ARGS="--reset-between --no-bypass"] scripts/vm/lifecycle/chaos.sh
 #
 # CHAOS_ARGS is passed to tests/chaos_monkey.py as-is (see its --help).
+# CHAOS_INTERNAL_FAULTS=1 also loads tests/watchdog_faults into the guest's
+# watchdog through a systemd drop-in, for `--internal-faults` (#218). That
+# module patches the watchdog in memory; it exists only in this guest.
 # Exits with the sweep's own exit code. Needs what run.sh needs, including
 # network-sandbox-engine in NSE_PYTHON for chaos_observer.py; no root.
 
@@ -41,6 +44,12 @@ vm_ssh 'sudo install -d /usr/local/lib/ttp-nse'
 for file in stimulus-agent.py beacon-agent.py chaos-streams.json; do
     vm_ssh "sudo tee /usr/local/lib/ttp-nse/$file >/dev/null" <"$OBS/$file"
 done
+if [ "${CHAOS_INTERNAL_FAULTS:-0}" = 1 ]; then
+    vm_ssh 'sudo install -d /etc/systemd/system/ttp-watchdog.service.d && printf "%s\n" "[Service]" \
+        "Environment=PYTHONPATH=/opt/ttp/tests/watchdog_faults TTP_TEST_FAULTS=1" \
+        | sudo tee /etc/systemd/system/ttp-watchdog.service.d/test-faults.conf >/dev/null && sudo systemctl daemon-reload'
+    vm_log "watchdog fault module enabled in the guest (tests/watchdog_faults)"
+fi
 VM_CAPTURE_MAXLEN=65535 vm_capture_start chaos
 
 vm_ssh 'sudo systemd-run --quiet --unit=ttp-chaos --property=Type=exec \

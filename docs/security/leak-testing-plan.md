@@ -309,8 +309,8 @@ missing when only part of a scenario is covered.
 | D01–D05 | planned | Older NSE-suite DNS tests (redirect, resolver UID) | Every row |
 | T01–T05 | planned | Older UDP egress leak probes | Every row; NSE now has the stimuli (fragments, IPv6 extension headers, TCP flags, QUIC Initial, STUN) |
 | F01 | measured | #149, #195: three chaos variants with six continuous NSE streams, judged per fault window from outside the guest | — |
-| F02 | measured | #216: watchdog SIGKILL and SIGSTOP in the three chaos variants, zero egress required | A timed-out check, a lost event subscription, a restart over an existing emergency latch |
-| F03 | implemented | `unmount_dns` fault in the chaos sweep | Resolver restart, overlay replacement, unreadable evidence |
+| F02 | measured | #216: watchdog SIGKILL and SIGSTOP in the three chaos variants, zero egress required; #218: a timed-out check, a lost netlink or inotify subscription and a restart over an emergency latch, inside the watchdog, in the `internal-faults` chaos job (an in-memory test module, never in the package) | — |
+| F03 | implemented | `unmount_dns` fault in the chaos sweep; a failed readback of the rules in the `internal-faults` job (#218) | Resolver restart, overlay replacement, unreadable evidence |
 | L01 | measured | #185 (unit tests), #232: each phase interrupted, and each phase before the session record failing, observed from outside a VM | Failures after the session record (notifications, watchdog, verification): unit tests only |
 | L02 | implemented | 0.5.0: redirected sockets closed before teardown (`SOCK_DESTROY`), VPN guard tests; `ttp stop`, `--restore-only` and `ttp restart` with live application sockets, judged from QEMU's capture (*Teardown with live sockets* job), `ttp stop` interrupted after each of its phases, the ordering of a `ttp stop`: no frame of NSE's streams on the wire before it begins to remove its rules, and, in the VPN job, a stop whose managed Tor survives keeps the guard | A documented contract for an interrupted stop |
 | L03 | measured | #189: shutdown, reboot and suspend/resume (Debian, Fedora) judged by NSE | Power-off, see O02 |

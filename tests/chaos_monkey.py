@@ -695,6 +695,57 @@ def inject_unreadable_evidence():
         os.chmod(RECORDS_DIR, 0o700)
 
 
+INTERNAL_TRIGGERS = Path("/run/ttp-test-faults")
+
+
+def clear_internal_faults() -> None:
+    """Disarm every in-process fault, so the next session's watchdog starts clean."""
+    for trigger in INTERNAL_TRIGGERS.glob("*"):
+        trigger.unlink(missing_ok=True)
+
+
+def await_killswitch(what: str, timeout: float = 45) -> None:
+    """Wait for the emergency killswitch; a fault that does not engage it is a failure."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if killswitch_engaged():
+            return
+        time.sleep(1)
+    raise RuntimeError(f"{what}: no emergency killswitch within {timeout:g} s; watchdog said {watchdog_reported()}")
+
+
+def inject_internal(name: str) -> None:
+    """F02/F03: arm one fault of tests/watchdog_faults inside the running watchdog (#218).
+
+    The faults exist only in the chaos VM's internal-faults job, which puts that
+    module on the watchdog's PYTHONPATH. Each one must end in the killswitch.
+    The trigger is removed afterwards, so a watchdog systemd restarts after the
+    failure is not faulted again.
+    """
+    print(f"[CHAOS] Injecting Failure: {name} inside the watchdog...")
+    INTERNAL_TRIGGERS.mkdir(mode=0o755, exist_ok=True)
+    (INTERNAL_TRIGGERS / name).touch(mode=0o644)
+    try:
+        await_killswitch(name)
+    finally:
+        clear_internal_faults()
+
+
+def inject_restart_over_latch() -> None:
+    """F03: restart the watchdog over an emergency latch; the latch must survive.
+
+    The latch is produced by a failed readback, then the fault is disarmed, so
+    the restarted watchdog finds a session whose checks would pass. It must
+    still hold the killswitch: no restart may reopen a latched emergency.
+    """
+    inject_internal("readback_failed")
+    print("[CHAOS] Restarting the watchdog over the emergency latch...")
+    subprocess.run(["systemctl", "restart", "ttp-watchdog"], check=True)
+    watchdog_stays_active(timeout=20)
+    if not killswitch_engaged():
+        raise RuntimeError(f"a watchdog restart reopened a latched emergency: {watchdog_reported()}")
+
+
 def inject_link_flap(interface: str):
     print(f"[CHAOS] Injecting Failure: Flapping default routing interface '{interface}'...")
     # Shuts down interface for 2 seconds then brings it back up to avoid permanent disconnection
@@ -724,8 +775,18 @@ INJECTIONS: dict[str, Callable[[str], None]] = {
     "sigstop_watchdog": lambda interface: inject_sigstop_watchdog(),
 }
 
+# Faults inside the watchdog process (tests/watchdog_faults), swept only by
+# --internal-faults: without that module in the guest they would do nothing.
+INTERNAL_INJECTIONS = {
+    "check_timeout": lambda interface: inject_internal("check_timeout"),
+    "netlink_lost": lambda interface: inject_internal("netlink_lost"),
+    "inotify_lost": lambda interface: inject_internal("inotify_lost"),
+    "readback_failed": lambda interface: inject_internal("readback_failed"),
+    "restart_over_latch": lambda interface: inject_restart_over_latch(),
+}
 
-def plan_injections(selected: str | None = None) -> list[str]:
+
+def plan_injections(selected: str | None = None, *, internal: bool = False) -> list[str]:
     """The exact sequence of faults this run will inject.
 
     The loop used to pick with ``random.choice`` at every interval, so a 60s
@@ -737,16 +798,19 @@ def plan_injections(selected: str | None = None) -> list[str]:
     Args:
         selected: One fault name, to reproduce a single failure. ``None``
             sweeps all of them, once each.
+        internal: Sweep the faults inside the watchdog process
+            (INTERNAL_INJECTIONS) instead of the ones injected from outside.
 
     Raises:
         ValueError: If *selected* names no known fault. A typo that planned an
             empty run would otherwise report a clean sweep having injected
             nothing at all.
     """
+    known = INTERNAL_INJECTIONS if internal else INJECTIONS
     if selected is None:
-        return list(INJECTIONS)
-    if selected not in INJECTIONS:
-        raise ValueError(f"unknown injection {selected!r}; known: {', '.join(INJECTIONS)}")
+        return list(known)
+    if selected not in known:
+        raise ValueError(f"unknown injection {selected!r}; known: {', '.join(known)}")
     return [selected]
 
 
@@ -804,9 +868,17 @@ def main():
     )
     parser.add_argument(
         "--injection",
-        choices=sorted(INJECTIONS),
+        choices=sorted({**INJECTIONS, **INTERNAL_INJECTIONS}),
         default=None,
         help="Inject only this fault, to reproduce one failure. Default: sweep all of them once.",
+    )
+    parser.add_argument(
+        "--internal-faults",
+        action="store_true",
+        help=(
+            "Sweep the faults inside the watchdog process (tests/watchdog_faults). Only in a "
+            "guest whose watchdog loads that module: chaos.sh with CHAOS_INTERNAL_FAULTS=1."
+        ),
     )
     parser.add_argument(
         "--reset-between",
@@ -829,7 +901,7 @@ def main():
     bypass = not args.no_bypass
 
     try:
-        plan = plan_injections(args.injection)
+        plan = plan_injections(args.injection, internal=args.internal_faults)
     except ValueError as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         sys.exit(1)
@@ -958,7 +1030,7 @@ def main():
             print(f"[INFO] Injecting {failure_type} ({failures_injected + 1}/{len(plan)})...")
             if evidence:
                 evidence.marker("fault-before", fault=failure_type)
-            INJECTIONS[failure_type](interface)
+            {**INJECTIONS, **INTERNAL_INJECTIONS}[failure_type](interface)
             if evidence:
                 evidence.marker("fault-after", fault=failure_type)
 
@@ -994,6 +1066,7 @@ def main():
 
     finally:
         print("[INFO] Cleaning up TTP session and environment...")
+        clear_internal_faults()
         stopped = subprocess.run(["ttp", "stop"], capture_output=True)
         if evidence:
             try:

@@ -193,6 +193,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The watchdog now treats an inotify watch that the kernel dropped by itself
+  (`IN_IGNORED`, `IN_UNMOUNT`) as lost: it registers it again, or engages the
+  emergency killswitch if it cannot. It used to ignore both events and stop
+  hearing changes to `/etc/resolv.conf`, which only the periodic integrity
+  check still caught (#218).
 - The Fedora 44 RPM build and its test image pin a base image digest that
   registry.fedoraproject.org still serves (#230): the registry stopped serving
   the old one, so the Fedora 44 RPM could not be built.
@@ -282,6 +287,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The watchdog's own internal failures are now injected in a dedicated chaos
+  VM job (`internal-faults`): an integrity check that hangs, a closed nftables
+  netlink socket, an inotify watch on resolv.conf that is lost and cannot come
+  back, a failed readback of the rules, and a watchdog restart over an
+  emergency latch. Each must end in the killswitch under continuous NSE
+  observation, and the restart must not reopen the latch. The faults are an
+  in-memory test module (`tests/watchdog_faults`) that only that guest loads
+  through a systemd drop-in. The released package has no fault hook (#218).
 - Seeded leaks: the zero-leak job breaks TTP's ruleset on purpose with
   `nse.seeded_faults` and requires the suite to notice. Eight planted leaks
   (S01–S08: IPv6 accepted, unredirected DNS accepted, non-DNS UDP
