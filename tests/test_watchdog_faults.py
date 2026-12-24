@@ -9,6 +9,7 @@ and then produces the failure the chaos sweep expects the watchdog to contain.
 from __future__ import annotations
 
 import importlib.util
+import threading
 import time
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -34,7 +35,15 @@ def faults(monkeypatch, tmp_path):  # type: ignore[no-untyped-def]
     monkeypatch.setattr(module, "TRIGGER_DIR", tmp_path)
     monkeypatch.setattr(module, "POLL_SECONDS", 0.01)
     module.install()
-    return module
+    yield module
+    # A fault never armed leaves its thread polling time.sleep for the rest of
+    # the run, which advances the fake clocks of later tests: end them here.
+    waiting = [t for t in threading.enumerate() if t.name.startswith("ttp-test-fault-")]
+    for thread in waiting:
+        (tmp_path / thread.name.removeprefix("ttp-test-fault-")).touch()
+    for thread in waiting:
+        thread.join(5)
+        assert not thread.is_alive(), thread.name
 
 
 def arm(module, name: str) -> None:  # type: ignore[no-untyped-def]

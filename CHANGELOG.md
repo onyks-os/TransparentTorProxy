@@ -198,6 +198,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ttp check` no longer exits 0 after an interrupted `ttp stop`. It ran no
+  probe and printed `not_run`, but its exit code read as success, even once
+  the rules had been released. It now exits 1 with `session.stopping` and says
+  to run `sudo ttp stop` again (#220).
 - The watchdog now treats an inotify watch that the kernel dropped by itself
   (`IN_IGNORED`, `IN_UNMOUNT`) as lost: it registers it again, or engages the
   emergency killswitch if it cannot. It used to ignore both events and stop
@@ -292,6 +296,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- An interrupted `ttp stop` now has a documented contract
+  (docs/architecture.md), and the teardown VM job checks all of it after each
+  phase. The new check: `ttp check` must not claim protection after the
+  interruption (#220).
 - The watchdog's own internal failures are now injected in a dedicated chaos
   VM job (`internal-faults`): an integrity check that hangs, a closed nftables
   netlink socket, an inotify watch on resolv.conf that is lost and cannot come

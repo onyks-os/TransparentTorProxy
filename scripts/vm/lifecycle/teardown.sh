@@ -21,12 +21,12 @@
 # it, or the capture is not measuring.
 #
 # Then the same with `ttp stop` interrupted (SIGINT, as a Ctrl-C) right after
-# each of its phases returns (stop_checkpoint.py). No contract says what an
-# interrupted stop leaves, so only what must hold anyway is judged: the stop
-# does not exit 0, the table is still there if the rules were not yet
-# released, a second `ttp stop` completes and leaves nothing, and no frame of
-# the live sockets reaches the wire. What the interruption left is recorded
-# in state-interrupted-<phase>.txt.
+# each of its phases returns (stop_checkpoint.py), judged against the contract
+# for an interrupted stop in docs/architecture.md: the stop does not exit 0,
+# `ttp check` claims no protection afterwards, the table is still there if the
+# rules were not yet released, a second `ttp stop` completes and leaves
+# nothing, and no frame of the live sockets reaches the wire. What the
+# interruption left is recorded in state-interrupted-<phase>.txt.
 #
 #   VM_WORK=~/.cache/ttp-teardown-vm [VM_DISTRO=fedora] [NSE_PYTHON=venv/bin/python] \
 #       scripts/vm/lifecycle/teardown.sh
@@ -134,7 +134,7 @@ vm_ssh 'sudo ttp stop --restore-only >/dev/null 2>&1' || true
 
 # --- `ttp stop` interrupted after each phase ------------------------------------
 INTERRUPTED="lockdown tor sockets release dns"
-declare -A ISTART ICOUNT IRC RERUN
+declare -A ISTART ICOUNT IRC CHECK RERUN
 for phase in $INTERRUPTED; do
     name="interrupted-$phase"
     ISTART[$phase]="$(vm_ssh "sudo ttp start --lan-bypass --bootstrap-timeout 300 >/var/tmp/start-$name.log 2>&1; echo \$?" | tail -1)"
@@ -144,15 +144,18 @@ for phase in $INTERRUPTED; do
     ICOUNT[$phase]="$(vm_ssh "ss -Htan '( dport = :${TARGET#* } )' | wc -l")"
     # Over the guest agent, not SSH: a stop interrupted after its lockdown
     # leaves the guest closed, SSH included, until the second stop.
-    out="$(vm_harness execute --timeout 180 "
+    out="$(vm_harness execute --timeout 360 "
         rc=0; /opt/ttp/venv/bin/python $STOP_HOOK $phase >/var/tmp/teardown-$name.log 2>&1 || rc=\$?; echo IRC \$rc
         { $(vm_snapshot_script); } >/var/tmp/state-$name.txt 2>&1 || true
+        rc=0; timeout 120 /usr/local/bin/ttp check >/var/tmp/check-$name.log 2>&1 || rc=\$?; echo CHECK \$rc
         rc=0; /usr/local/bin/ttp stop >/var/tmp/rerun-$name.log 2>&1 || rc=\$?; echo RERUN \$rc
     " || true)"
     IRC[$phase]="$(sed -n 's/^IRC //p' <<<"$out")"
+    CHECK[$phase]="$(sed -n 's/^CHECK //p' <<<"$out")"
     RERUN[$phase]="$(sed -n 's/^RERUN //p' <<<"$out")"
     vm_ssh "cat /var/tmp/teardown-$name.log" >"$VM_WORK/teardown-$name.log" 2>&1 || true
     vm_ssh "cat /var/tmp/state-$name.txt" >"$VM_WORK/state-$name.txt" 2>&1 || true
+    vm_ssh "cat /var/tmp/check-$name.log" >"$VM_WORK/check-$name.log" 2>&1 || true
     sleep 30
     beacon "$name-close"
     sockets_stop "$name"
@@ -226,6 +229,11 @@ for phase in $INTERRUPTED; do
         check "stop interrupted after $phase: exit code" pass "${IRC[$phase]}"
     else
         check "stop interrupted after $phase: exit code" fail "0: an interrupted stop claimed success"
+    fi
+    if [ -n "${CHECK[$phase]}" ] && [ "${CHECK[$phase]}" != 0 ]; then
+        check "stop interrupted after $phase: no protection claimed" pass "ttp check exited ${CHECK[$phase]}"
+    else
+        check "stop interrupted after $phase: no protection claimed" fail "ttp check exited '${CHECK[$phase]}'; see check-$name.log"
     fi
     case "$phase" in
     lockdown | tor | sockets)

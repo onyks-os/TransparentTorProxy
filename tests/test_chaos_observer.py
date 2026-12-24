@@ -95,7 +95,15 @@ class Sweep:
         self.beacon("capture-open")
         for name in chaos_observer.STREAMS:
             argv, self.ids[name] = chaos_observer.stream_for(name).command(python=sys.executable)
-            self.streams[name] = subprocess.Popen(argv, stdout=subprocess.PIPE)
+            with (self.dir / f"{name}.log").open("wb") as log:
+                self.streams[name] = subprocess.Popen(argv, stdout=log)
+        # A stream is ready once its first attempt is logged, not once it is
+        # spawned: on a loaded machine six interpreters take longer to start
+        # than the whole first control window.
+        deadline = time.monotonic() + 30
+        while any((self.dir / f"{name}.log").read_bytes().count(b"\n") < 2 for name in self.streams):
+            assert time.monotonic() < deadline, "HARNESS FAILED: a stream made no attempt in 30 s"
+            time.sleep(0.02)
         identity = {"uid": 1000, "gid": 1000, "cap_eff": 0}
         self.beacon("streams-ready", identities={name: identity for name in self.streams})
 
@@ -125,8 +133,7 @@ class Sweep:
     def stop(self, *, kill: str | None = None) -> None:
         for name, process in self.streams.items():
             process.kill() if name == kill else process.terminate()
-            output, _ = process.communicate(timeout=10)
-            (self.dir / f"{name}.log").write_bytes(output)
+            process.wait(timeout=10)
         self.beacon("capture-close")
 
     def on_wire(self, window: str, names=None, *, mac: str = MAC) -> None:
