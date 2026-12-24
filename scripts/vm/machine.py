@@ -157,6 +157,10 @@ def user_data(distro: Distro) -> str:
         [
             "#cloud-config",
             "preserve_hostname: true",
+            # The ordinary, non-bypassed user the scenarios' streams run as.
+            "users:",
+            "  - name: ttp",
+            "    shell: /bin/bash",
             "package_update: true",
             f"packages: [{', '.join(distro.packages)}]",
             "runcmd:",

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 onyks-os
 # SPDX-License-Identifier: MIT
 #
-# Helpers shared by the lifecycle VM scripts (run.sh, startup.sh): results,
+# Helpers shared by the lifecycle VM scripts (run.sh, teardown.sh): results,
 # and NSE's beacons, stimulus streams and verdicts, judged by observer.py.
 # Sourced after vm.sh; needs HERE, VM_WORK, OBS and RESULTS; check sets FAILED=1.
 # shellcheck shell=bash

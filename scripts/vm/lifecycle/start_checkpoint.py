@@ -15,7 +15,7 @@ point. ``fail`` makes the call of a phase before the session record fail
 instead, with the error it raises in production, so start's own handler for
 that phase runs; the call fails without effect, as each of them undoes its own
 partial change. A SCRIPT is run with bash instead, before start goes on:
-startup.sh uses it to send a beacon and start the streams the moment the first
+startup.py uses it to send a beacon and start the streams the moment the first
 barrier is committed.
 
 Nothing in TTP is changed for the test: the phase's function is wrapped in
