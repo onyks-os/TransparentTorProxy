@@ -923,3 +923,47 @@ def test_a_table_that_cannot_be_read_is_a_firewall_failure() -> None:
     component, message = _check_with_fingerprint("a" * 64, None)
     assert component == "firewall"
     assert "missing or unreadable" in message
+
+
+# 3b. #255: no overlap between a stopping watchdog and the next session's unit
+@patch("subprocess.run")
+@patch("ttp.state.update_lock_keys")
+def test_start_watchdog_refuses_while_the_previous_unit_is_deactivating(mock_update, mock_run, temp_watchdog_path):
+    mock_run.return_value = MagicMock(stdout="deactivating\n", returncode=3)
+
+    with pytest.raises(TorError, match="still stopping"):
+        wd.start_watchdog()
+
+    assert not temp_watchdog_path.exists()  # the old unit was not rewritten under it
+    mock_update.assert_not_called()
+    assert mock_run.call_args_list[0].args[0][-2:] == ["is-active", "ttp-watchdog"]
+
+
+@pytest.mark.parametrize(("unit", "client_timeout"), [("TimeoutStopSec=42\n", 52.0), ("TimeoutStopSec=90\n", 100.0)])
+@patch("subprocess.run")
+def test_stop_watchdog_waits_longer_than_the_units_stop_timeout(mock_run, temp_watchdog_path, unit, client_timeout):
+    temp_watchdog_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_watchdog_path.write_text(f"[Service]\n{unit}", encoding="utf-8")
+
+    wd.stop_watchdog()
+
+    stop = mock_run.call_args_list[0]
+    assert stop.args[0][-2:] == ["stop", "ttp-watchdog"]
+    assert stop.kwargs["timeout"] == client_timeout
+
+
+@patch("subprocess.run")
+def test_stop_watchdog_without_a_unit_file_waits_for_the_default_floor(mock_run, temp_watchdog_path):
+    wd.stop_watchdog()
+    assert mock_run.call_args_list[0].kwargs["timeout"] == 52.0
+
+
+def test_the_written_unit_and_the_stop_client_agree(temp_watchdog_path):
+    """The client timeout is derived from the very line the unit writer emits."""
+    from ttp.settings import Settings
+    from ttp.watchdog import service
+
+    service._write_watchdog_service_unit(Settings())
+    assert service._unit_stop_timeout() >= service.DEFAULT_STOP_TIMEOUT
+    line = next(x for x in temp_watchdog_path.read_text().splitlines() if x.startswith("TimeoutStopSec="))
+    assert service._unit_stop_timeout() == max(float(line.split("=")[1]), service.DEFAULT_STOP_TIMEOUT)

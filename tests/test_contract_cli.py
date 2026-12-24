@@ -184,7 +184,6 @@ def test_stop_publishes_intent_before_service_stop_even_when_final_notification_
         "ttp.firewall.destroy_rules",
         "ttp.tor_control.graceful_shutdown",
         "ttp.tor_install.stop_tor_service",
-        "ttp.tor_install.unlabel_ports_selinux",
         "ttp.dns.restore_dns",
     ):
         monkeypatch.setattr(name, Mock())

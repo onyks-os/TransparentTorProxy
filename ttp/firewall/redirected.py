@@ -95,6 +95,10 @@ def parse_messages(data: bytes) -> list[tuple[int, bytes]]:
 
 
 def _attributes(data: bytes) -> dict[int, bytes]:
+    """Parse netlink attributes (``struct nlattr``) in *data* into a dict of type to payload, nested flags masked off.
+
+    Raises ``ValueError`` on a truncated attribute.
+    """
     result: dict[int, bytes] = {}
     offset = 0
     while offset + 4 <= len(data):
@@ -122,6 +126,7 @@ def _tuple(data: bytes) -> tuple[int, str, str, int, int]:
 
 
 def _raise_on_error(payload: bytes) -> None:
+    """Raise ``OSError`` if the netlink error message *payload* carries a non-zero error code (an ack is code 0)."""
     code = struct.unpack_from("=i", payload)[0]
     if code:
         raise OSError(-code, os.strerror(-code))
@@ -166,6 +171,7 @@ def _exchange(protocol: int, kind: int, flags: int, payload: bytes) -> list[tupl
 
 
 def _dump_flows(ports: Collection[int]) -> list[Flow]:
+    """Dump the kernel's conntrack table and return the flows redirected to one of *ports*."""
     request = struct.pack("=BBH", socket.AF_UNSPEC, 0, 0)  # struct nfgenmsg, all families
     messages = _exchange(NETLINK_NETFILTER, _CTNETLINK_GET, NLM_F_REQUEST | NLM_F_DUMP, request)
     return flows_from_dump(messages, set(ports))
@@ -250,6 +256,10 @@ def transport_flows(sockets: list[Socket], ports: Collection[int], tor_uid: int 
 
 
 def _dump_transport_flows(ports: Collection[int], tor_uid: int | None = None) -> list[Flow]:
+    """Dump the kernel's TCP sockets (IPv4 and IPv6, sock_diag) and return those accepted on Tor's TransPort *ports*.
+
+    With *tor_uid*, only sockets owned by Tor count.
+    """
     sockets: list[Socket] = []
     for family in (socket.AF_INET, socket.AF_INET6):
         request = struct.pack("=BBBBI", family, socket.IPPROTO_TCP, 0, 0, _ALL_STATES) + bytes(48)
@@ -260,6 +270,7 @@ def _dump_transport_flows(ports: Collection[int], tor_uid: int | None = None) ->
 
 
 def _address(family: int, value: str) -> bytes:
+    """Encode *value* as the 16-byte address field of a sock_diag request (IPv4 padded with zeros)."""
     return socket.inet_pton(family, value).ljust(16, b"\0")
 
 
@@ -275,6 +286,7 @@ def socket_request(flow: Flow) -> bytes:
 
 
 def _destroy(flow: Flow) -> None:
+    """Ask the kernel to close the socket of *flow* (``SOCK_DESTROY``); a socket already gone is not an error."""
     reply = _exchange(NETLINK_SOCK_DIAG, SOCK_DESTROY, NLM_F_REQUEST | NLM_F_ACK, socket_request(flow))
     try:
         _raise_on_error(reply[0][1])

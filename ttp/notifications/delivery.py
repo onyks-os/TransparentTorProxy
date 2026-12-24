@@ -20,6 +20,12 @@ OBJECT = "/org/freedesktop/Notifications"
 
 
 def call(bus: str, method: str, args: list[str], timeout: float) -> dict[str, Any]:
+    """Call *method* of the desktop notification server (``org.freedesktop.Notifications``) on session bus *bus* with ``busctl``.
+
+    Returns the decoded JSON reply. Raises ``ValueError`` if the reply is over
+    4 KiB or not a JSON object, and ``subprocess.CalledProcessError`` or
+    ``TimeoutExpired`` if the call fails or takes longer than *timeout*.
+    """
     response = subprocess.run(
         [
             resolve("busctl"),
@@ -48,6 +54,7 @@ def call(bus: str, method: str, args: list[str], timeout: float) -> dict[str, An
 
 
 def check_server(bus: str, timeout: float) -> None:
+    """Check that a notification server answers on *bus* with a well-formed ``GetServerInformation``; raise ``ValueError`` if not."""
     payload = call(bus, "GetServerInformation", [], timeout)
     data = payload.get("data")
     if (
@@ -61,6 +68,12 @@ def check_server(bus: str, timeout: float) -> None:
 
 @dataclass
 class Delivery:
+    """The agent's delivery state for one session: which bus, the timeouts, and the last accepted notification.
+
+    The last notification's ID is reused so a new event replaces the previous
+    popup instead of stacking another.
+    """
+
     bus: str
     settings: NotificationSettings
     last_event: str | None = None
@@ -68,6 +81,14 @@ class Delivery:
     last_receipt: dict[str, Any] | None = None
 
     def deliver(self, name: str) -> dict[str, Any]:
+        """Show event *name* on the desktop and return a receipt with the outcome.
+
+        Retries up to ``attempts`` times within ``delivery_timeout``. The same
+        event already accepted is not sent again (``deduplicated``). The receipt's
+        ``state`` is ``accepted`` with the server's notification ID, or
+        ``unconfirmed``/``failed`` with the reason; a server that may have shown the
+        popup without confirming it is ``unconfirmed``, never ``accepted``.
+        """
         event = EVENTS[name]
         if name == self.last_event and self.last_receipt and self.last_receipt["state"] == "accepted":
             return {**self.last_receipt, "deduplicated": True}

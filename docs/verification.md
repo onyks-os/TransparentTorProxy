@@ -17,7 +17,8 @@ scripts/verify-release.sh v0.4.9
 
 It downloads every asset of the release and fails unless each one verifies
 against its bundle *and* the signing certificate names this repository's release
-workflow at that tag, `SHA256SUMS.txt` matches, and PyPI serves exactly the signed
+workflow at that tag, from 0.6.0 each package has a SLSA provenance attestation from
+that workflow and tag, `SHA256SUMS.txt` matches, and PyPI serves exactly the signed
 wheel and sdist. The same script runs in CI after every release and weekly
 (`.github/workflows/verify-release.yml`), together with an install of the
 published `.deb` and `.rpm` in clean containers.
@@ -80,6 +81,25 @@ DNF's local-file signature check needs the explicit setting above. A generated
 key is scoped to one release, so import the matching key when installing a new
 release. The release verification workflow checks the same signature in a fresh
 Fedora 45 container.
+
+### Build provenance (from 0.6.0)
+
+From 0.6.0, every `.deb`, `.rpm`, wheel, sdist and SBOM also has a
+[SLSA build provenance](https://slsa.dev/spec/v1.1/provenance) attestation:
+an in-toto statement of how and from what it was built, stored by GitHub. The
+Sigstore bundle says who signed the file; the provenance says which workflow,
+commit and tag produced it. With `gh`:
+
+```bash
+gh attestation verify transparent-tor-proxy_<version>_all.deb \
+  --repo onyks-os/TransparentTorProxy \
+  --signer-workflow github.com/onyks-os/TransparentTorProxy/.github/workflows/release.yml \
+  --source-ref refs/tags/v<version> --deny-self-hosted-runners
+```
+
+`slsa-verifier` and Sigstore policy controllers read the same attestation.
+PyPI shows its own [PEP 740](https://peps.python.org/pep-0740/) attestations
+for the wheel and sdist, uploaded by the publishing jobs.
 
 ## 2. What each artifact contains: the SBOMs
 

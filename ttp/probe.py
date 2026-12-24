@@ -41,10 +41,12 @@ _WORKER_ERRORS = {
 
 
 def _issue(reason: str, endpoint: str, message: str = "") -> Diagnostic:
+    """Return an ``UNVERIFIED`` diagnostic ``probe.<reason>`` for *endpoint*."""
     return Diagnostic(ExitCode.UNVERIFIED, f"probe.{reason}", "tor", endpoint, message or reason)
 
 
 def _ip(value: object) -> str | None:
+    """Return *value* as a normalised IP address string, or ``None`` if it is not a plain IP (no scope, at most 64 chars)."""
     if not isinstance(value, str) or len(value) > 64 or "%" in value:
         return None
     try:
@@ -86,6 +88,11 @@ def _identity(lock: dict[str, Any] | None) -> tuple[dict[str, Any], Diagnostic |
 
 
 def _fetch(url: str, timeout: float, credentials: dict[str, Any]) -> tuple[dict[str, Any] | None, Diagnostic | None]:
+    """Fetch *url* in an isolated ``ttp.netprobe`` subprocess running with *credentials* (the probing user).
+
+    Returns the report, or ``None`` and a diagnostic if the probe fails, times
+    out or prints something that is not a report.
+    """
     try:
         response = subprocess.run(
             [sys.executable, "-I", "-m", "ttp.netprobe", "--report", url, str(timeout)],
