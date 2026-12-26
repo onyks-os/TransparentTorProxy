@@ -62,7 +62,7 @@ test-nse: ## Zero-leak nftables verification in a netns (requires root + the nse
 		echo "        libpcap-devel (Fedora) - Scapy needs the unversioned .so - or the"; \
 		echo "        sniffer cannot compile its BPF filter and every test fails."; \
 	fi
-	@sudo -E TTP_REQUIRE_NSE=1 $(VENV)/bin/python -m pytest tests/test_nse_rules.py -m nse -v
+	@sudo -E TTP_REQUIRE_NSE=1 $(VENV)/bin/python -m pytest tests/test_nse_rules.py tests/test_nse_transports.py tests/test_nse_exceptions.py -m nse -v
 
 ##@ Native packaging
 

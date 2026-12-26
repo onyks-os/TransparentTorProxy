@@ -28,7 +28,7 @@ Any TCP connection initiated by processes owned by `clearnet-user` bypasses the 
 
 ## 2. Exempting a System Group
 
-To exempt all users belonging to a specific system group:
+To exempt the processes that run under a specific system group:
 
 ```bash
 # Start TTP excluding the 'bypass-users' group
@@ -41,7 +41,13 @@ Add your local user to the bypass group:
 sudo usermod -aG bypass-users $USER
 ```
 
-Note that group membership updates require re-logging or spawning a new shell via `sg bypass-users`.
+Being a member is not enough. The rule matches the group a process runs under, not its supplementary groups, so start the application under that group:
+
+```bash
+sg bypass-users -c firefox
+```
+
+`usermod` only lets `$USER` use `sg` without a password. Everything else that user runs still goes through Tor.
 
 ---
 

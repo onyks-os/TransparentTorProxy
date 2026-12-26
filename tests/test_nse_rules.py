@@ -298,7 +298,9 @@ def icmp_to(host: str) -> Probe:
 # ---------------------------------------------------------------------------
 
 
-def _capture_ttp_ruleset(*, disable_ipv6: bool = False) -> str:
+def _capture_ttp_ruleset(
+    *, disable_ipv6: bool = False, lan_bypass: bool = True, allow_root: bool = False, bypass: bool = True
+) -> str:
     """TTP's real ruleset, captured from the builder rather than hand-written."""
     with (
         patch("ttp.firewall.runner._run_nft"),
@@ -318,10 +320,10 @@ def _capture_ttp_ruleset(*, disable_ipv6: bool = False) -> str:
             tor_user="debian-tor",
             transport_port=9041,
             dns_port=9054,
-            allow_root=False,
-            lan_bypass=True,
-            bypass_uids=[1000],
-            bypass_gids=[1000],
+            allow_root=allow_root,
+            lan_bypass=lan_bypass,
+            bypass_uids=[1000] if bypass else None,
+            bypass_gids=[1000] if bypass else None,
             disable_ipv6=disable_ipv6,
         )
         return mock_run_nft_string.call_args[0][0]

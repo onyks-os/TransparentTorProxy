@@ -62,7 +62,7 @@ Most commands require root privileges (`sudo`). Exceptions are noted in the tabl
 | `--ipv6`/`--no-ipv6`  | flag  | blocked     | IPv6 is dropped by default; `--ipv6` routes it through Tor. `--no-ipv6` is deprecated.        |
 | `--watchdog/--no-watchdog`, `-w` | flag | config (off) | Require useful-progress supervision and startup readiness. |
 | `--bypass-user`       | `str` | —           | System users whose traffic bypasses Tor; repeat the option or separate names with commas.     |
-| `--bypass-group`      | `str` | —           | System groups whose traffic bypasses Tor; repeat the option or separate names with commas.    |
+| `--bypass-group`      | `str` | —           | System groups whose traffic bypasses Tor (processes running under the group; membership is not enough); repeat the option or separate names with commas. |
 | `--use-bridges`       | flag  | off         | Enable Tor bridges support.                                                                   |
 | `--bridge-file`       | `str` | —           | Path to a file containing Tor bridge lines; under sudo/pkexec it is read as the caller.       |
 | `--bridge`            | `str` | —           | Individual Tor bridge line (can be specified multiple times).                                 |

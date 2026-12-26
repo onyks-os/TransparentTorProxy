@@ -69,7 +69,7 @@ Usage: ttp start [OPTIONS]
 | `--lan-bypass` | | Flag | `False` | Leave local RFC 1918 and link-local subnets out of Tor, in cleartext. Off by default; `--no-lan-bypass` is deprecated (removed in 0.8.0). Over SSH, `ttp start` refuses to cut its own session: see [bypass basics](../tutorials/bypass-basics.md). |
 | `--watchdog` / `--no-watchdog` | `-w` | Flag | `watchdog.enabled` (on) | The watchdog is part of the core and on by default: it must become ready, or the start fails. `--no-watchdog` is for debugging only and prints a warning. `--watchdog` is deprecated (removed in 0.8.0). With `--external-daemon` the watchdog cannot run, and `ttp start` says so. |
 | `--bypass-user` | | List[String] | `None` | System user(s) whose traffic bypasses Tor. Repeat the option or separate names with commas. |
-| `--bypass-group` | | List[String] | `None` | System group(s) whose traffic bypasses Tor. Repeat the option or separate names with commas. |
+| `--bypass-group` | | List[String] | `None` | System group(s) whose traffic bypasses Tor: processes running under that group, not its members' other processes. Repeat the option or separate names with commas. |
 | `--use-bridges` | | Flag | `False` | Enable Tor bridges. |
 | `--bridge-file` | | Path | `None` | Text file with Tor bridge lines. Under `sudo` or `pkexec` it is read with the caller's permissions, not root's. |
 | `--bridge` | | List[String] | `None` | One Tor bridge line; can be repeated. |
