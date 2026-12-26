@@ -306,8 +306,13 @@ missing when only part of a scenario is covered.
 | :--- | :--- | :--- | :--- |
 | O01 | measured | #132: DNS and UDP containment require calibrated external evidence; a timeout, error rcode or counter cannot certify it | — |
 | O02 | measured | #183 (lifecycle capture reader), #189, #195 and #210 (VM phases and fault windows judged by NSE from QEMU's capture) | The power-off phase is still read by `egress.py` |
-| D01–D05 | planned | Older NSE-suite DNS tests (redirect, resolver UID) | Every row |
-| T01–T05 | planned | Older UDP egress leak probes | Every row; NSE now has the stimuli (fragments, IPv6 extension headers, TCP flags, QUIC Initial, STUN) |
+| D01 | measured | `tests/test_nse_transports.py`: UDP and TCP 53 to public and LAN resolvers in both families, with the mutation that shows which rules stop LAN DNS; a competing DNAT in `tests/test_nse_rules.py` | — |
+| D04 | implemented | `tests/test_nse_transports.py`: DoH, DoT, DoQ and QUIC DoH, listed and unlisted endpoints, both families, at the ruleset | A real client over real Tor, with fallback to TCP |
+| D02, D03, D05 | planned | Older NSE-suite resolver UID tests | Every row |
+| T03 | measured | `tests/test_nse_transports.py`: arbitrary UDP, STUN, QUIC and ICMP in both families; TCP answered through a listener on the TransPort, and refused without one, with nothing on the wire | — |
+| T04 | measured | `tests/test_nse_transports.py`: IPv4 and IPv6 fragments, extension headers, eight TCP flag sets, SCTP, GRE and other protocols, each first seen on the wire without TTP | — |
+| T02 | implemented | `tests/test_nse_rules.py`: a sending and a receive-only connection open before the start, public and LAN | Idle then resumed; IPv6 |
+| T01, T05 | planned | — | Every row |
 | F01 | measured | #149, #195: three chaos variants with six continuous NSE streams, judged per fault window from outside the guest | — |
 | F02 | measured | #216: watchdog SIGKILL and SIGSTOP in the three chaos variants, zero egress required; #218: a timed-out check, a lost netlink or inotify subscription and a restart over an emergency latch, inside the watchdog, in the `internal-faults` chaos job (an in-memory test module, never in the package) | — |
 | F03 | implemented | `unmount_dns` fault in the chaos sweep; a failed readback of the rules in the `internal-faults` job (#218) | Resolver restart, overlay replacement, unreadable evidence |
@@ -316,7 +321,9 @@ missing when only part of a scenario is covered.
 | L03 | measured | #189: shutdown, reboot and suspend/resume (Debian, Fedora) judged by NSE | Power-off, see O02 |
 | N01–N03 | planned | Competing-ruleset shapes in the NSE suite (N03, without live reloads) | Every row |
 | E01 | measured | #150: automap ranges reserved ahead of LAN bypass; the onion automap VM job, with a warm-up since #214 | — |
-| E02–E05 | planned | Unit tests of bypass and LAN rules | Every row |
+| E02 | implemented | `tests/test_nse_exceptions.py`: UID, GID, a supplementary group (does not bypass), root with and without `--allow-root`, and a neighbouring identity, both families | Cgroup children of `ttp bypass` |
+| E03 | measured | `tests/test_nse_exceptions.py`: on-link and routed private destinations, open and closed, and the first address past each range; LAN DNS in D01 | IPv6 link-local |
+| E04, E05 | planned | Forwarding drop in `tests/test_nse_rules.py` | Every row |
 | A01–A03 | planned | — | Every row |
 | V01 | measured | 0.5.0 gates: six topologies, obfs4 bridge, suspend and reboot in CI; ParrotOS by hand | — |
 | V02–V03 | planned | — | Every row |

@@ -208,6 +208,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The guide to `--bypass-group` said that adding a user to the group and logging
+  in again was enough. It is not: the rule matches the group a process runs
+  under, not supplementary groups. The guide now shows `sg`. Nothing leaked: such
+  a user's traffic went through Tor.
 - `ttp check` no longer exits 0 after an interrupted `ttp stop`. It ran no
   probe and printed `not_run`, but its exit code read as success, even once
   the rules had been released. It now exits 1 with `session.stopping` and says
@@ -317,6 +321,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   audit and the external judge must both report a leak.
   `scripts/vm/lifecycle/chaos.sh` is now `chaos.py`, which takes the sweep's
   options as arguments instead of `CHAOS_ARGS` (#222, #245).
+- The zero-leak suite covers the kernel paths of the leak-testing plan in both
+  address families: DNS and encrypted DNS to public and LAN resolvers (D01,
+  D04), datagrams Tor cannot carry (T03), fragments, extension headers, odd TCP
+  flags and other IP protocols (T04), who bypasses TTP (E02) and what the LAN
+  bypass opens (E03). Each probe is first seen on the wire without TTP
+  (`tests/test_nse_transports.py`, `tests/test_nse_exceptions.py`; #223, #224,
+  #226).
 - The teardown (L02) and packaged-heal VM jobs run on `nse.vm`, over the guest
   agent, with TTP's default options instead of `--lan-bypass`. Teardown gains
   a seeded fault: the table deleted under live sockets must put their frames
