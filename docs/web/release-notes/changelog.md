@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The README shows the OpenSSF Scorecard badge (#351).
 - The deprecation policy is written down in `CONTRIBUTING.md`: an option
   deprecated in version N is removed in N+2 (#330).
 - The README is about 60 % shorter: what TTP does, install, use, limits, how it
@@ -330,6 +331,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bypass opens (E03). Each probe is first seen on the wire without TTP
   (`tests/test_nse_transports.py`, `tests/test_nse_exceptions.py`; #223, #224,
   #226).
+- The container images the tests build retry a failed package download up to ten
+  times, with apt and dnf (#229).
 - The teardown (L02) and packaged-heal VM jobs run on `nse.vm`, over the guest
   agent, with TTP's default options instead of `--lan-bypass`. Teardown gains
   a seeded fault: the table deleted under live sockets must put their frames
