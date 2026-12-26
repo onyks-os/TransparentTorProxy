@@ -318,6 +318,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The `nse` extra leaves out `network-sandbox-engine` 3.3.0, which calls every TCP
+  stream under TTP inconclusive: Tor answers it on the same machine.
 - The watchdog chaos sweep starts a session again, up to three times and saying
   so in its log, when Tor could not be verified (exit 3). No fault has been
   injected at that point. A start that fails for any other reason, or with an
