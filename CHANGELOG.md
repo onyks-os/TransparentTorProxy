@@ -323,6 +323,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The watchdog chaos sweep starts a session again, up to three times and saying
+  so in its log, when Tor could not be verified (exit 3). No fault has been
+  injected at that point. A start that fails for any other reason, or with an
+  emergency engaged, is still reported at once.
 - The watchdog chaos VM job runs on `nse.vm`, over the guest agent, and its
   capture window must be one NSE vouches for. Every variant now ends with a
   seeded fault: with the watchdog frozen and the table deleted, the sweep's own

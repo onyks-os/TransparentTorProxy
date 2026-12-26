@@ -196,6 +196,37 @@ def watchdog_stays_active(timeout: float = 20.0) -> bool:
     return False
 
 
+#: `ttp start`'s exit code for a session that is up while Tor could not be verified.
+UNVERIFIED = 3
+START_ATTEMPTS = 3
+
+
+def start_ttp(bypass: bool) -> None:
+    """`ttp start`, repeated from a clean stop while the Tor network does not answer.
+
+    No fault has been injected yet, so a repeat changes no verdict; it replaces a
+    trial that could not run. Only an unverified Tor is repeated, and only with
+    the watchdog up and no emergency engaged: any other failed start may be a
+    defect of TTP (#255 was one), and is reported at once.
+    """
+    for attempt in range(1, START_ATTEMPTS + 1):
+        res = subprocess.run(ttp_start_command(bypass), capture_output=True, text=True)
+        if res.returncode == 0:
+            return
+        failure = f"ttp start failed ({res.returncode}): {res.stderr.strip()}"
+        if (
+            attempt == START_ATTEMPTS
+            or res.returncode != UNVERIFIED
+            or killswitch_engaged()
+            or not watchdog_stays_active()
+        ):
+            raise RuntimeError(failure)
+        print(f"[RETRY] Tor not verified, start {attempt} of {START_ATTEMPTS}; stopping and starting again. {failure}")
+        stopped = subprocess.run(["ttp", "stop"], capture_output=True, text=True)
+        if stopped.returncode != 0:
+            raise RuntimeError(f"{failure}; then ttp stop exited {stopped.returncode}: {stopped.stderr.strip()}")
+
+
 def start_session(real_ip: str, targets: tuple[str, str], bypass: bool) -> AuditResult:
     """Start a session and return the positive control its audits are judged against.
 
@@ -207,9 +238,7 @@ def start_session(real_ip: str, targets: tuple[str, str], bypass: bool) -> Audit
     control = AuditResult.INCONCLUSIVE
     if not bypass:
         control = all_leaked(*audit_both(real_ip, TEST_USER, targets, "control"))
-    res = subprocess.run(ttp_start_command(bypass), capture_output=True, text=True)
-    if res.returncode != 0:
-        raise RuntimeError(f"ttp start failed ({res.returncode}): {res.stderr.strip()}")
+    start_ttp(bypass)
     if not watchdog_stays_active():
         raise RuntimeError(
             "ttp-watchdog.service is not running after `ttp start --watchdog`; "

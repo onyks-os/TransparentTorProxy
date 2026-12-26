@@ -28,6 +28,7 @@ import pytest
 from tests.chaos_monkey import (
     CANARY_USER,
     INJECTIONS,
+    START_ATTEMPTS,
     TEST_USER,
     AuditResult,
     all_leaked,
@@ -426,6 +427,58 @@ def test_a_session_that_does_not_start_is_an_error_not_a_trial() -> None:
         pytest.raises(RuntimeError, match="boom"),
     ):
         start_session(_REAL_IP, ("192.0.2.10", "192.0.2.20"), bypass=True)
+
+
+def _start_repeatedly(codes: list[int], *, killswitch: bool = False, watchdog: bool = True) -> tuple[list, object]:
+    """start_session() when each `ttp start` exits with the next of *codes*; the ttp commands run, and the outcome."""
+    commands: list = []
+    remaining = iter(codes)
+
+    def run(argv, **kwargs):
+        commands.append(argv[1])
+        code = next(remaining) if argv[1] == "start" else 0
+        return MagicMock(returncode=code, stdout="", stderr=f"exit {code}")
+
+    with (
+        patch("tests.chaos_monkey.run_connectivity_audit", return_value=AuditResult.LEAK),
+        patch("tests.chaos_monkey.run_udp_audit", return_value=AuditResult.LEAK),
+        patch("tests.chaos_monkey.subprocess.run", side_effect=run),
+        patch("tests.chaos_monkey.watchdog_stays_active", return_value=watchdog),
+        patch("tests.chaos_monkey.killswitch_engaged", return_value=killswitch),
+    ):
+        try:
+            return commands, start_session(_REAL_IP, ("192.0.2.10", "192.0.2.20"), bypass=True)
+        except RuntimeError as exc:
+            return commands, exc
+
+
+def test_a_session_tor_could_not_verify_is_stopped_and_started_again(capsys) -> None:
+    commands, outcome = _start_repeatedly([3, 0])
+    assert commands == ["start", "stop", "start"]
+    assert outcome is AuditResult.LEAK
+    assert "[RETRY]" in capsys.readouterr().out
+
+
+def test_an_unverified_start_is_repeated_a_bounded_number_of_times() -> None:
+    commands, outcome = _start_repeatedly([3] * 10)
+    assert commands.count("start") == START_ATTEMPTS
+    assert isinstance(outcome, RuntimeError)
+
+
+@pytest.mark.parametrize(
+    ("codes", "kwargs"),
+    [
+        pytest.param([7, 0], {}, id="watchdog-failed"),
+        pytest.param([1, 0], {}, id="error"),
+        pytest.param([3, 0], {"killswitch": True}, id="emergency-latched"),
+        pytest.param([3, 0], {"watchdog": False}, id="no-watchdog"),
+    ],
+)
+def test_a_start_that_failed_for_any_other_reason_is_never_repeated(codes: list[int], kwargs: dict) -> None:
+    """#255 was a real defect seen only as a failed start: a retry must not hide the next one."""
+    commands, outcome = _start_repeatedly(codes, **kwargs)
+    assert commands == ["start"]
+    assert isinstance(outcome, RuntimeError)
 
 
 def test_a_sweep_refuses_to_run_without_the_watchdog() -> None:
