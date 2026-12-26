@@ -24,7 +24,7 @@ Specifically:
 
 * TTP session lock files are written to `/run/ttp/ttp.lock`.
 * Dynamic unit files are written to `/run/systemd/system/` (e.g. `ttp-tor.service` and `ttp-watchdog.service`).
-* Active session logs are written to `/run/ttp/ttp.log` and capped at 1MB.
+* Active session logs are written to `/run/ttp/ttp.log` and capped at 1 MiB, with one rotated file of the same size.
 
 Since `/run` is mounted on a `tmpfs` RAM disk, all files automatically evaporate upon system reboot, guaranteeing that any stale lock or service state is cleaned up naturally on a fresh start.
 

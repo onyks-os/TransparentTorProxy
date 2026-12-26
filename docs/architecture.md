@@ -187,7 +187,7 @@ Manages `/run/ttp/ttp.lock` (JSON) on a volatile `tmpfs` mount. This ensures tha
 * **Directory Permissions**: `/run/ttp` is always root-owned: `0750` with group `ttp-watchdog`, so the watchdog can read the lock, or `0700` when that account does not exist. The watchdog writes only to its own `/run/ttp/watchdog`. Handing the directory itself to the watchdog account would let it swap root's lock, log, `resolv.conf` or ruleset for a symlink (audit 2026-09).
 * **Lock File Permissions**: `ttp.lock` is `0640` root:`ttp-watchdog` (read-only for the watchdog), or `0600`, securing bridge lines and configuration from other local users.
 
-Also handles the **tmpfs pre-flight check** (`check_tmpfs_space`) to ensure at least 5MB of RAM is free before starting, preventing `ENOSPC` crashes mid-setup. Persistent configurations (like UX flags) are delegated to `ux.py`.
+Also handles the **tmpfs pre-flight check** (`check_tmpfs_space`) to ensure `/run` has at least 5 MiB free before starting, preventing `ENOSPC` crashes mid-session. That is at least twice what TTP can hold there: 2 MiB of log at its cap, and everything else, measured with `scripts/vm/lifecycle/tmpfs.py` and rounded up to 256 KiB. A new session deletes the observation records of earlier ones, so they do not accumulate. Persistent configurations (like UX flags) are delegated to `ux.py`.
 
 ### 3.6 `cli.py` & `ttp/commands/` (CLI Architecture)
 

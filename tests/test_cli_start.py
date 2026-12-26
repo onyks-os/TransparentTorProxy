@@ -125,6 +125,22 @@ def mock_base_start(tmp_path, monkeypatch):
 @patch("ttp.firewall.runner._run_nft")
 @patch("ttp.firewall.runner.pwd.getpwnam", return_value=types.SimpleNamespace(pw_uid=110))
 @patch("ttp.state.write_lock")
+def test_start_removes_the_records_of_earlier_sessions(
+    mock_write, mock_getpwnam, mock_run_nft, mock_run_nft_str, mock_base_start, tmp_path
+):
+    store = RecordStore(tmp_path / "runtime" / "watchdog", os.getuid(), os.getgid())
+    store.prepare()
+    store.write("watchdog", "an-earlier-session", {})
+    with patch("ttp.firewall.table_fingerprint", return_value="x"):
+        result = runner.invoke(app, ["start"])
+    assert result.exit_code == 0, result.output
+    assert store.read("watchdog", "an-earlier-session") is None
+
+
+@patch("ttp.firewall.runner._run_nft_string")
+@patch("ttp.firewall.runner._run_nft")
+@patch("ttp.firewall.runner.pwd.getpwnam", return_value=types.SimpleNamespace(pw_uid=110))
+@patch("ttp.state.write_lock")
 @pytest.mark.parametrize("confinement", [None, {"required": True, "profile": "ttp-tor"}])
 def test_start_happy_path(
     mock_write,

@@ -20,6 +20,10 @@ from pathlib import Path
 
 # Re-imported here to avoid circular imports for callers that import from _logging
 _LOG_PATH = Path("/run/ttp/ttp.log")
+#: The log on /run is this file and LOG_BACKUPS older ones, each at most
+#: LOG_MAX_BYTES. state.MIN_TMPFS_BYTES counts on it.
+LOG_MAX_BYTES = 1024 * 1024
+LOG_BACKUPS = 1
 
 
 class JSONFormatter(logging.Formatter):
@@ -128,7 +132,7 @@ def setup_logging() -> None:
     # (a healed Tor among them) are not reduced to Python's WARNING fallback.
     if _open_log_file_safely():
         try:
-            handler = RotatingFileHandler(_LOG_PATH, maxBytes=1048576, backupCount=1)
+            handler = RotatingFileHandler(_LOG_PATH, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS)
             if cli_state.log_format == "json":
                 handler.setFormatter(JSONFormatter())
             else:
