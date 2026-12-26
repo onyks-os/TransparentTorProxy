@@ -66,10 +66,9 @@ Read its PKGBUILD before installing.
   install, run `sudo ./scripts/uninstall.sh`.
 
 > [!IMPORTANT]
-> This page describes the `main` branch. In 0.5.2 the defaults are less strict:
-> the watchdog is off, local networks are reached outside Tor, and IPv6 goes
-> through Tor when the host supports it. To get the defaults described here, run
-> `sudo ttp start --watchdog --no-lan-bypass --no-ipv6`.
+> Version 0.6.0 made the defaults stricter, and this page describes those. On
+> 0.5.2 or earlier, a plain `ttp start` protects less:
+> see [Defaults](#defaults).
 
 ## Use
 
@@ -97,6 +96,32 @@ Common variations:
 
 All commands, options and exit codes are in the
 [CLI reference](docs/web/reference/cli.md).
+
+### Defaults
+
+From 0.6.0, `sudo ttp start` uses the strictest settings, and you add an option
+to relax one:
+
+| | Up to 0.5.2 | From 0.6.0 | To change it in 0.6.0 |
+| --- | --- | --- | --- |
+| Watchdog | Off | On | `--no-watchdog`, for debugging only |
+| Local network | Outside Tor, in cleartext | Through Tor, so LAN devices are unreachable | `--lan-bypass` |
+| IPv6 | Through Tor if the host supports it, otherwise blocked | Blocked | `--ipv6` |
+
+**On 0.5.2,** get the same protection with
+`sudo ttp start --watchdog --no-lan-bypass --no-ipv6`.
+
+**When you upgrade to 0.6.0:**
+
+- Add `--lan-bypass` if you use LAN devices during a session.
+- Over SSH, `ttp start` refuses to run if it would cut your connection. From the
+  LAN, add `--lan-bypass`. From a public address, start TTP from a local console.
+- Remove `--watchdog`, `--no-lan-bypass` and `--no-ipv6` from your scripts. They
+  only repeat the defaults now. They are deprecated in 0.6.0, where they still
+  work and print a notice, and **0.8.0 removes them**: a command that uses one
+  will then fail.
+
+`--no-watchdog`, `--lan-bypass` and `--ipv6` are not deprecated.
 
 ### If something goes wrong
 
