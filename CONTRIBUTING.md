@@ -18,6 +18,7 @@ First off, thank you for considering contributing to TTP! It's people like you w
     - [Interpreting Results](#interpreting-results)
     - [Flaky Tests](#flaky-tests)
     - [Test Policy for Major Changes](#test-policy-for-major-changes)
+  - [Deprecation Policy](#deprecation-policy)
   - [Developer Certificate of Origin (DCO)](#developer-certificate-of-origin-dco)
   - [Pull Request Process](#pull-request-process)
   - [Security Best Practices for GitHub Actions](#security-best-practices-for-github-actions)
@@ -191,6 +192,12 @@ In these cases, the contributor **must**:
 - Run the suite that covers the change locally where you can (`make test-nse` for the ruleset, `scripts/vm/lifecycle/run.sh` for lifecycle behaviour); CI runs them all regardless.
 
 Pull requests will be blocked from merging if tests do not sufficiently cover the changes.
+
+## Deprecation Policy
+
+An option deprecated in minor version N still works and prints a notice, and is
+removed in N+2: one deprecated in 0.6.0 is removed in 0.8.0. The notice, the
+option's help text and the changelog name the version that removes it.
 
 ## Developer Certificate of Origin (DCO)
 

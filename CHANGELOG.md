@@ -14,11 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The deprecation policy is written down in `CONTRIBUTING.md`: an option
+  deprecated in version N is removed in N+2 (#330).
 - The README is about 60 % shorter: what TTP does, install, use, limits, how it
   works and how it is tested, with links to the documentation for the rest. It
   no longer says in one place that IPv6 goes through Tor by default, states
   limits it left out (no UDP except DNS, no ICMP, the gap before the watchdog
-  reacts to deleted rules), and says how 0.5.2's defaults differ from `main`.
+  reacts to deleted rules), and has a table of the defaults before and from
+  0.6.0, with what to change when upgrading and when the old options go.
   The comparison with TorGhost and the project statistics are gone; the `make`
   targets moved to `CONTRIBUTING.md`.
 - Release: every `.deb`, `.rpm`, wheel, sdist and SBOM gets a SLSA build
