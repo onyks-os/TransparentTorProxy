@@ -1785,35 +1785,51 @@ def test_the_canary_is_its_own_probe_not_its_destination(ns_sandbox, ttp_ruleset
 _PRE_CLIENT, _PRE_SERVER = "ttp36_client", "ttp36_server"
 _PRE_WAN = "8.8.8.8"  # on the server's loopback: a WAN destination for the client
 _PRE_LAN_PEER = "10.0.2.1"  # the server's LAN address: must survive, it is the admin's SSH
+_PRE_WAN6, _PRE_LAN_PEER6 = "2001:db8:80::80", "fd00:2::1"
 
 #: One thread per connection: the control's connection must not queue the next.
+#: Port 80 streams; port 81 stays silent, for a connection with no traffic at all.
+#: Both write what they receive to a file.
 _PRE_SERVER_SCRIPT = """
-import socket, threading, time
+import socket, sys, threading, time
+def record(c):
+    try:
+        while data := c.recv(100):
+            with open(sys.argv[1], "ab") as log:
+                log.write(data)
+    except OSError:
+        pass
 def stream(c):
+    threading.Thread(target=record, args=(c,), daemon=True).start()
     time.sleep(1)
     for _ in range(40):
         try:
             c.send(b"data"); time.sleep(0.25)
         except OSError:
             return
-s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(("0.0.0.0", 80)); s.listen(4)
-while True:
-    threading.Thread(target=stream, args=(s.accept()[0],), daemon=True).start()
+def serve(port, handle):
+    s = socket.create_server(("::", port), family=socket.AF_INET6, dualstack_ipv6=True)
+    while True:
+        threading.Thread(target=handle, args=(s.accept()[0],), daemon=True).start()
+threading.Thread(target=serve, args=(81, record), daemon=True).start()
+serve(80, stream)
 """
 
-#: Connects, loads the ruleset (or not), then either keeps sending or only
-#: receives, and prints how the connection ended within the window.
+#: Connects, loads the ruleset (or not), then keeps sending, only receives, or
+#: says nothing for two seconds before it sends, and prints how the connection
+#: ended within the window.
 _PRE_CLIENT_SCRIPT = """
 import socket, subprocess, sys, time
 rules, dst, mode = sys.argv[1], sys.argv[2], sys.argv[3]
-c = socket.create_connection((dst, 80), timeout=3)
+c = socket.create_connection((dst, 81 if mode == "idle" else 80), timeout=3)
 if rules != "-":
     subprocess.run(["nft", "-f", rules], check=True)
+if mode == "idle":
+    time.sleep(2)
 c.settimeout(6); start = time.monotonic(); outcome = "open"
 try:
     while time.monotonic() - start < 6:
-        if mode == "send":
+        if mode != "recv":
             c.send(b"x"); time.sleep(0.1)
         elif not c.recv(100):
             outcome = "eof"; break
@@ -1833,8 +1849,9 @@ table inet ttp36_ct_warm {
 
 
 @pytest.fixture
-def preexisting_pair() -> Iterator[None]:
-    """Client on a public address with a LAN address beside it; a server that streams."""
+def preexisting_pair(tmp_path) -> Iterator[Path]:
+    """Client on a public address with a LAN address beside it; yields what the server received."""
+    received = tmp_path / "received"
     netns = ["ip", "netns"]
     for name in (_PRE_CLIENT, _PRE_SERVER):
         _original_subprocess_run([*netns, "add", name], check=True)
@@ -1845,15 +1862,22 @@ def preexisting_pair() -> Iterator[None]:
             check=True,
         )
         for ns, iface, addrs in (
-            (_PRE_CLIENT, "t36c", ("203.0.113.5/24", "10.0.2.5/24")),
-            (_PRE_SERVER, "t36s", ("203.0.113.1/24", f"{_PRE_LAN_PEER}/24")),
+            (_PRE_CLIENT, "t36c", ("203.0.113.5/24", "10.0.2.5/24", "2001:db8:5::5/64", "fd00:2::5/64")),
+            (
+                _PRE_SERVER,
+                "t36s",
+                ("203.0.113.1/24", f"{_PRE_LAN_PEER}/24", "2001:db8:5::1/64", f"{_PRE_LAN_PEER6}/64"),
+            ),
         ):
             for addr in addrs:
-                _exec_in_ns(ns, "ip", "addr", "add", addr, "dev", iface, check=True)
+                nodad = ["nodad"] if ":" in addr else []
+                _exec_in_ns(ns, "ip", "addr", "add", addr, "dev", iface, *nodad, check=True)
             _exec_in_ns(ns, "ip", "link", "set", iface, "up", check=True)
             _exec_in_ns(ns, "ip", "link", "set", "lo", "up", check=True)
         _exec_in_ns(_PRE_SERVER, "ip", "addr", "add", f"{_PRE_WAN}/32", "dev", "lo", check=True)
+        _exec_in_ns(_PRE_SERVER, "ip", "addr", "add", f"{_PRE_WAN6}/128", "dev", "lo", check=True)
         _exec_in_ns(_PRE_CLIENT, "ip", "route", "add", "default", "via", "203.0.113.1", check=True)
+        _exec_in_ns(_PRE_CLIENT, "ip", "-6", "route", "add", "default", "via", "2001:db8:5::1", check=True)
         _original_subprocess_run(
             ["nsenter", f"--net=/var/run/netns/{_PRE_CLIENT}", "nft", "-f", "-"],
             input=_CONNTRACK_WARM,
@@ -1861,12 +1885,12 @@ def preexisting_pair() -> Iterator[None]:
             check=True,
         )
         server = _original_popen(
-            ["nsenter", f"--net=/var/run/netns/{_PRE_SERVER}", "python3", "-c", _PRE_SERVER_SCRIPT],
+            ["nsenter", f"--net=/var/run/netns/{_PRE_SERVER}", "python3", "-c", _PRE_SERVER_SCRIPT, str(received)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
         time.sleep(0.5)
-        yield
+        yield received
     finally:
         if server is not None:
             server.kill()
@@ -1883,31 +1907,41 @@ def _preexisting(rules_path: str, dst: str, mode: str) -> tuple[str, float]:
     return outcome, float(elapsed)
 
 
-@pytest.mark.parametrize("mode", ["send", "recv"])
+@pytest.mark.parametrize("wan", [_PRE_WAN, _PRE_WAN6])
+@pytest.mark.parametrize("mode", ["send", "recv", "idle"])
 def test_a_connection_open_before_ttp_start_is_reset_not_left_hanging(
-    preexisting_pair, ttp_ruleset, tmp_path, mode: str
+    preexisting_pair, ttp_ruleset, tmp_path, mode: str, wan: str
 ) -> None:
     # Positive control: without TTP the connection lives for the whole window,
     # so a reset below is TTP's doing and not the harness's.
-    control = _preexisting("-", _PRE_WAN, mode)
+    control = _preexisting("-", wan, mode)
     assert control[0] == "open", f"POSITIVE CONTROL FAILED: without TTP the connection ended: {control}"
+    if mode != "recv":
+        assert preexisting_pair.read_bytes(), "POSITIVE CONTROL FAILED: the server recorded nothing"
+        preexisting_pair.unlink()
 
     rules = tmp_path / "ttp.nft"
     rules.write_text(ttp_ruleset)
-    outcome, elapsed = _preexisting(str(rules), _PRE_WAN, mode)
-    assert outcome == "ConnectionResetError" and elapsed < 3, (
+    outcome, elapsed = _preexisting(str(rules), wan, mode)
+    # The client sends only once the rules are loaded, so any byte here left around Tor.
+    assert not preexisting_pair.exists(), f"sent on the old connection: {preexisting_pair.read_bytes()[:40]!r}"
+    # A silent connection learns of the block from its first write, as a sending one does.
+    assert outcome in ("ConnectionResetError", "BrokenPipeError") and elapsed < 3, (
         f"a {mode}-side connection opened before `ttp start` ended as {outcome!r} after "
         f"{elapsed:.2f}s. Nothing leaks either way, but an application left waiting until "
         f"its own timeout is the defect #36 describes."
     )
 
 
-@pytest.mark.parametrize("mode", ["send", "recv"])
-def test_a_lan_connection_open_before_ttp_start_survives_it(preexisting_pair, ttp_ruleset, tmp_path, mode: str) -> None:
+@pytest.mark.parametrize("peer", [_PRE_LAN_PEER, _PRE_LAN_PEER6])
+@pytest.mark.parametrize("mode", ["send", "recv", "idle"])
+def test_a_lan_connection_open_before_ttp_start_survives_it(
+    preexisting_pair, ttp_ruleset, tmp_path, mode: str, peer: str
+) -> None:
     """The administrator's SSH session from the LAN must outlive `sudo ttp start`."""
     rules = tmp_path / "ttp.nft"
     rules.write_text(ttp_ruleset)
-    outcome, _ = _preexisting(str(rules), _PRE_LAN_PEER, mode)
+    outcome, _ = _preexisting(str(rules), peer, mode)
     assert outcome == "open", f"a LAN connection opened before `ttp start` was cut ({outcome!r})"
 
 

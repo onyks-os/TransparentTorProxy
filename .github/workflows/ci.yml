@@ -272,7 +272,8 @@ jobs:
       - name: Verify zero cleartext escapes
         run: |
           sudo -E env "PATH=$PATH" TTP_REQUIRE_NSE=1 \
-            python -m pytest tests/test_nse_rules.py tests/test_nse_transports.py tests/test_nse_exceptions.py -m nse -v
+            python -m pytest tests/test_nse_rules.py tests/test_nse_transports.py tests/test_nse_exceptions.py \
+              tests/test_nse_boundaries.py -m nse -v
 
   session-services:
     name: Session supervision and desktop protocol (isolated systemd)

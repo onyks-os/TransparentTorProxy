@@ -75,9 +75,10 @@ The same ruleset is then tested against the situations real hosts create:
 | :--- | :--- |
 | A Docker-, ufw-, firewalld- (2.4.4, captured) or WireGuard- (`wg-quick`, captured) shaped ruleset loaded alongside | containment holds when another table has base chains at the same hooks; nftables resolves those by priority, not ownership |
 | A foreign NAT chain that DNATs DNS to a LAN resolver before TTP's redirect | the query is rejected instead of leaving through the LAN bypass |
-| Traffic forwarded through the host | `filter_forward` drops it |
+| Traffic forwarded through the host | `filter_forward` drops it, in both families; a guest on a bridge, macvlan or ipvlan beside the host is not contained, as documented |
+| A local relay under an exempt identity | it sends for whoever can reach it, as documented; the same relay under an ordinary identity, or root without `--allow-root`, does not |
 | The teardown lockdown | it closes the bypass while sparing Tor, and destroying the rules leaves nothing behind |
-| A connection open before `ttp start` | it is reset, not left hanging; a LAN connection survives |
+| A connection open before `ttp start` | it is reset, not left hanging, and none of its data leaves, whether it was sending, receiving or silent; a LAN connection survives |
 
 And assertions in the other direction:
 
