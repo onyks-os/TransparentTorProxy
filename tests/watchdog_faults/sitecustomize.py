@@ -6,8 +6,8 @@ Some failures cannot be produced from outside the watchdog: an integrity check
 that hangs, an event subscription that dies, a readback of the rules that
 fails. Production code has no hook for them, by decision: this module patches
 the functions in memory instead. It reaches the watchdog only through a systemd
-drop-in that ``scripts/vm/lifecycle/chaos.sh`` writes in the guest when
-``CHAOS_INTERNAL_FAULTS=1``, putting this directory on ``PYTHONPATH``; Python
+drop-in that ``scripts/vm/lifecycle/chaos.py`` writes in the guest for
+``--internal-faults``, putting this directory on ``PYTHONPATH``; Python
 imports ``sitecustomize`` at startup. Nothing installs it anywhere else.
 
 Every fault stays dormant until the chaos sweep creates its trigger file in

@@ -306,6 +306,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The watchdog chaos VM job runs on `nse.vm`, over the guest agent, and its
+  capture window must be one NSE vouches for. Every variant now ends with a
+  seeded fault: with the watchdog frozen and the table deleted, the sweep's own
+  audit and the external judge must both report a leak.
+  `scripts/vm/lifecycle/chaos.sh` is now `chaos.py`, which takes the sweep's
+  options as arguments instead of `CHAOS_ARGS` (#222, #245).
 - The teardown (L02) and packaged-heal VM jobs run on `nse.vm`, over the guest
   agent, with TTP's default options instead of `--lan-bypass`. Teardown gains
   a seeded fault: the table deleted under live sockets must put their frames

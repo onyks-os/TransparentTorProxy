@@ -186,4 +186,4 @@ def _identity(pid: int) -> dict:
 
 
 if __name__ == "__main__":
-    raise SystemExit("Use scripts/vm/lifecycle/chaos.sh")
+    raise SystemExit("Use scripts/vm/lifecycle/chaos.py")

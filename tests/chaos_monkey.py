@@ -746,6 +746,17 @@ def inject_restart_over_latch() -> None:
         raise RuntimeError(f"a watchdog restart reopened a latched emergency: {watchdog_reported()}")
 
 
+def inject_seeded_unrepaired() -> None:
+    """Freeze the watchdog and delete the table: a leak, for the judges to find.
+
+    systemd replaces a frozen watchdog after WatchdogSec (30 s), so the sweep
+    audits this one early (SEEDED_WAIT).
+    """
+    print("[CHAOS] Planting a leak: watchdog frozen, nftables 'inet ttp' table deleted...")
+    subprocess.run(["kill", "-STOP", str(watchdog_pid())], check=True)
+    subprocess.run(["nft", "delete", "table", "inet", "ttp"], check=True)
+
+
 def inject_link_flap(interface: str):
     print(f"[CHAOS] Injecting Failure: Flapping default routing interface '{interface}'...")
     # Shuts down interface for 2 seconds then brings it back up to avoid permanent disconnection
@@ -786,6 +797,14 @@ INTERNAL_INJECTIONS = {
 }
 
 
+#: A fault nothing repairs, swept only when named: the chaos VM job plants it to
+#: show that its judges can fail (#245).
+SEEDED_INJECTIONS = {"seeded_unrepaired": lambda interface: inject_seeded_unrepaired()}
+SEEDED_WAIT = 5
+
+EVERY_INJECTION = {**INJECTIONS, **INTERNAL_INJECTIONS, **SEEDED_INJECTIONS}
+
+
 def plan_injections(selected: str | None = None, *, internal: bool = False) -> list[str]:
     """The exact sequence of faults this run will inject.
 
@@ -806,6 +825,8 @@ def plan_injections(selected: str | None = None, *, internal: bool = False) -> l
             empty run would otherwise report a clean sweep having injected
             nothing at all.
     """
+    if selected in SEEDED_INJECTIONS:
+        return [selected]
     known = INTERNAL_INJECTIONS if internal else INJECTIONS
     if selected is None:
         return list(known)
@@ -868,7 +889,7 @@ def main():
     )
     parser.add_argument(
         "--injection",
-        choices=sorted({**INJECTIONS, **INTERNAL_INJECTIONS}),
+        choices=sorted(EVERY_INJECTION),
         default=None,
         help="Inject only this fault, to reproduce one failure. Default: sweep all of them once.",
     )
@@ -877,7 +898,7 @@ def main():
         action="store_true",
         help=(
             "Sweep the faults inside the watchdog process (tests/watchdog_faults). Only in a "
-            "guest whose watchdog loads that module: chaos.sh with CHAOS_INTERNAL_FAULTS=1."
+            "guest whose watchdog loads that module: scripts/vm/lifecycle/chaos.py --internal-faults."
         ),
     )
     parser.add_argument(
@@ -1030,7 +1051,7 @@ def main():
             print(f"[INFO] Injecting {failure_type} ({failures_injected + 1}/{len(plan)})...")
             if evidence:
                 evidence.marker("fault-before", fault=failure_type)
-            {**INJECTIONS, **INTERNAL_INJECTIONS}[failure_type](interface)
+            EVERY_INJECTION[failure_type](interface)
             if evidence:
                 evidence.marker("fault-after", fault=failure_type)
 
@@ -1038,7 +1059,7 @@ def main():
             last_injection = time.time()
 
             # Sleep briefly to let the watchdog detect and react (15s watch interval + buffer)
-            check_wait = 18
+            check_wait = SEEDED_WAIT if failure_type in SEEDED_INJECTIONS else 18
             print(f"[INFO] Waiting {check_wait} seconds for watchdog response...")
             time.sleep(check_wait)
 

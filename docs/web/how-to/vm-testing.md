@@ -154,12 +154,11 @@ and matching dated QCOW2 filename, avoiding changes to the `latest` aliases.
 Lifecycle captures are header-only; continuous chaos observations use full frames.
 Both cover scenario phases, never provisioning.
 
-`scripts/vm/lifecycle/chaos.sh` runs the watchdog chaos sweep (`tests/chaos_monkey.py`,
-options through `CHAOS_ARGS`, e.g. `CHAOS_ARGS="--reset-between --no-bypass"`)
-in the same kind of guest, detached, because two of its faults cut the SSH session on
-purpose. It collects the log and exit code through QEMU Guest Agent over
-virtio-serial, independently of SSH and the guest's firewall. Failure to retrieve
-the result remains an error; it never counts as containment.
+`scripts/vm/lifecycle/chaos.py` runs the watchdog chaos sweep in the same kind of
+guest and passes its options to `tests/chaos_monkey.py` (e.g. `--reset-between
+--no-bypass`). It starts the sweep and collects its log and exit code through the QEMU
+guest agent over virtio-serial, which the guest's firewall and link do not affect.
+Failure to retrieve the result remains an error; it never counts as containment.
 
 Both install TTP with pip, so no `ttp-watchdog` account exists and the watchdog
 runs as root. `scripts/vm/lifecycle/heal.py <package.deb>` installs the `.deb`
