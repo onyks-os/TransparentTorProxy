@@ -42,7 +42,7 @@ Docker, and `wg-quick` taking a full tunnel down. Nothing leaves.
     table on the machine, TTP's included. The same holds for `nft flush ruleset`. The
     watchdog (on by default) then engages the emergency killswitch, and you have to
     run `sudo ttp stop` and start again. Until it does, traffic can leave in
-    cleartext: in the VM test one UDP datagram did, of 503 attempts across the
+    cleartext: in two VM runs one and two attempts did, of about 500 across the
     restart. With `--no-watchdog` nothing stops it. Stop TTP first.
 
 ---
