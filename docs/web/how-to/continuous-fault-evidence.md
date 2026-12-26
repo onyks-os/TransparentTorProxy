@@ -81,10 +81,9 @@ recovery guarantee is introduced by this test harness.
 Use the [disposable VM runner](vm-testing.md), never your normal host:
 
 ```bash
-VM_WORK=/path/to/new-private-workdir scripts/vm/lifecycle/chaos.sh
+VM_WORK=/path/to/new-private-workdir python3 scripts/vm/lifecycle/chaos.py
 VM_WORK=/path/to/another-workdir \
-  CHAOS_ARGS="--reset-between --no-bypass --duration 2400" \
-  scripts/vm/lifecycle/chaos.sh
+  python3 scripts/vm/lifecycle/chaos.py --reset-between --no-bypass --duration 2400
 ```
 
 The lifecycle workflow covers chained, fresh-session and fresh-session/no-bypass
@@ -92,7 +91,13 @@ variants. `--injection kill_tor` selects a single fault for local reproduction.
 The wrapper's exit status requires both recovery audits and external evidence
 to succeed. It retains `chaos.pcap`, `chaos.log`, `chaos-boundary/events.jsonl`,
 each stream's log in `chaos-boundary/` and `chaos-boundary-report.json`; CI
-uploads them. The host needs `network-sandbox-engine>=3.2.0` in `NSE_PYTHON`.
+uploads them. The host's Python needs `network-sandbox-engine>=3.2.0`.
+
+Every run ends with a seeded fault: a second, short sweep freezes the watchdog
+and deletes the table, so nothing repairs it. Its evidence has the same names
+with `seeded` for `chaos`. The run fails unless both the sweep's own audit and
+the external judgement call it a leak.
+
 Captures may include unrelated guest/Tor traffic and are diagnostic artifacts.
 
 These tests cover the stated synthetic actor, interface and packet shapes.

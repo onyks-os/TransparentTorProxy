@@ -49,7 +49,7 @@ def loopback(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class Sweep:
-    """What chaos.sh collects: events, stream logs, stream IDs and a pcap."""
+    """What chaos.py collects: events, stream logs, stream IDs and a pcap."""
 
     def __init__(self, directory: Path) -> None:
         self.dir = directory

@@ -757,3 +757,24 @@ def test_a_watchdog_restart_must_not_reopen_the_latch(monkeypatch, held) -> None
         with pytest.raises(RuntimeError, match="reopened a latched emergency"):
             chaos_monkey.inject_restart_over_latch()
     assert calls[:2] == ["readback_failed", ["systemctl", "restart", "ttp-watchdog"]]
+
+
+# ---------------------------------------------------------------------------
+# The seeded fault of the chaos VM job (#245): nothing repairs it.
+# ---------------------------------------------------------------------------
+
+
+def test_the_seeded_fault_is_swept_only_by_name() -> None:
+    assert plan_injections("seeded_unrepaired") == ["seeded_unrepaired"]
+    assert "seeded_unrepaired" not in plan_injections() + plan_injections(internal=True)
+
+
+def test_the_seeded_fault_freezes_the_watchdog_before_it_deletes_the_table(monkeypatch) -> None:
+    from tests import chaos_monkey
+
+    calls = []
+    monkeypatch.setattr(chaos_monkey, "watchdog_pid", lambda: 4242)
+    monkeypatch.setattr(chaos_monkey.subprocess, "run", lambda argv, check: calls.append((argv, check)))
+    chaos_monkey.EVERY_INJECTION["seeded_unrepaired"]("ens3")
+    # check=True on both: a fault that was not applied must stop the sweep.
+    assert calls == [(["kill", "-STOP", "4242"], True), (["nft", "delete", "table", "inet", "ttp"], True)]

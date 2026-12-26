@@ -10,6 +10,7 @@ pytest.importorskip("nse", minversion="3.2.0")
 
 from nse import vm
 
+from scripts.vm.lifecycle.chaos import SEED, seed_caught
 from scripts.vm.lifecycle.scenario import no_session_left
 from scripts.vm.machine import DISTROS
 
@@ -64,3 +65,24 @@ def test_the_published_digest_is_read_in_both_formats(distro: str, line: str, ex
     for listing in ("", other, f"{good}\n{good}"):
         with pytest.raises(vm.MachineError, match="not once"):
             chosen.digest(listing)
+
+
+LEAKED = {"accepted": False, "faults": [{"fault": SEED, "hold_escaped_packets": 40}]}
+
+
+def test_a_seeded_leak_both_judges_see_is_caught() -> None:
+    assert seed_caught(1, LEAKED) is None
+
+
+@pytest.mark.parametrize(
+    ("rc", "report", "why"),
+    [
+        (0, LEAKED, "own audit"),
+        (1, {**LEAKED, "accepted": True}, "no complete judgement"),
+        (1, {"accepted": False, "error": "Missing beacons"}, "Missing beacons"),
+        (1, {"accepted": False, "faults": [{"fault": "kill_tor", "hold_escaped_packets": 9}]}, "no complete"),
+        (1, {"accepted": False, "faults": [{"fault": SEED, "hold_escaped_packets": 0}]}, "no packet"),
+    ],
+)
+def test_a_run_that_broke_does_not_count_as_a_caught_seed(rc: int, report: dict, why: str) -> None:
+    assert why in (seed_caught(rc, report) or "")
