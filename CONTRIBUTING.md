@@ -14,6 +14,7 @@ First off, thank you for considering contributing to TTP! It's people like you w
   - [Architectural Principles](#architectural-principles)
   - [Testing](#testing)
     - [When Tests Run](#when-tests-run)
+    - [Make Targets](#make-targets)
     - [Interpreting Results](#interpreting-results)
     - [Flaky Tests](#flaky-tests)
     - [Test Policy for Major Changes](#test-policy-for-major-changes)
@@ -137,7 +138,32 @@ module, and again after, to check the tests you expected to go red actually did.
   - a release rehearsal (`make packages`)
   - plus DCO sign-off, CodeQL, dependency review, a vulnerability scan and property-based fuzzing in their own workflows
 - **Pull requests that touch the firewall, commands, DNS or watchdog code, weekly, and on demand** (`.github/workflows/lifecycle.yml`): the lifecycle transitions and the watchdog chaos sweep, in disposable VMs.
-- **Locally**: `make verify` before every push (lint, unit tests, dependency audit). See the [README](README.md#development--testing) for the other targets.
+- **Locally**: `make verify` before every push (lint, unit tests, dependency audit). The other targets are [below](#make-targets).
+
+### Make Targets
+
+| Command | Goal |
+| :--- | :--- |
+| `make verify` | The gate to run before every push: lint (ruff, mypy, ShellCheck, markdownlint, secret scan), unit tests, dependency audit. |
+| `make test` | Unit tests only (no root needed, fully mocked). |
+| `make coverage` | Unit tests with a coverage report; fails below the ratchet. |
+| `make test-nse` | The zero-leak ruleset suite in a network namespace (root, `.[nse]` extra, and the packages below). |
+| `make integration-debian` | Integration tests in a fresh VM (also `-fedora`, `-arch`, `-all`). |
+| `make chaos-monkey` | The watchdog chaos sweep on a disposable host (root). |
+| `make verify-full` | The pre-release suite: lint, unit, integration and packages. |
+| `make packages` | Builds the native `.deb` and `.rpm` packages (`make build` builds the Python distributions). |
+| `make clean` | Removes all build artifacts, caches, and temp files. |
+
+`make test-nse` needs libpcap's development package, because Scapy loads the
+unversioned `libpcap.so` that only that package ships:
+
+```bash
+sudo apt install nftables iproute2 conntrack libpcap0.8 libpcap-dev   # Debian/Ubuntu
+sudo dnf install nftables iproute2 conntrack libpcap libpcap-devel    # Fedora/RHEL
+pip install -e ".[nse]"
+```
+
+To run the VM suites locally, see [VM & Chaos Testing](docs/web/how-to/vm-testing.md).
 
 ### Interpreting Results
 
