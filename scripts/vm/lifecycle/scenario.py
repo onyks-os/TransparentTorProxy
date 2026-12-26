@@ -101,28 +101,28 @@ class Scenario:
 
     # -------------------------------------------------------------- observation
 
-    def beacon_command(self, label: str) -> str:
+    def beacon_command(self, label: str, iface: str | None = None) -> str:
         """The guest command that sends a clocked beacon and prints its report."""
-        return f"python3 -I -S {AGENTS}/beacon-agent.py {observer.beacon_plan(label, self.iface)}"
+        return f"python3 -I -S {AGENTS}/beacon-agent.py {observer.beacon_plan(label, iface or self.iface)}"
 
-    def beacon(self, label: str) -> None:
+    def beacon(self, label: str, iface: str | None = None) -> None:
         # A failed send leaves a report the verdict reads as inconclusive.
-        _status, out = self.m.execute(self.beacon_command(label), timeout=60)
+        _status, out = self.m.execute(self.beacon_command(label, iface), timeout=60)
         (self.obs / f"{label}.beacon").write_text(out)
 
-    def streams_command(self, phase: str) -> str:
-        """The guest commands that start a UDP and a TCP stream as the ordinary user."""
+    def streams_command(self, phase: str, transports: tuple[str, ...] = TRANSPORTS) -> str:
+        """The guest commands that start the phase's streams (UDP and TCP) as the ordinary user."""
         return "\n".join(
             f"systemd-run --quiet --uid=ttp --unit=ttp-stream-{phase}-{transport} "
             f"-p StandardOutput=truncate:/var/tmp/ttp-stream-{phase}-{transport}.log "
             f"python3 -I -S {AGENTS}/stimulus-agent.py "
             f"{observer.stream_plan(self.obs, f'{phase}-{transport}', transport)}"
-            for transport in TRANSPORTS
+            for transport in transports
         )
 
-    def streams_stop(self, phase: str) -> None:
+    def streams_stop(self, phase: str, transports: tuple[str, ...] = TRANSPORTS) -> None:
         """SIGTERM ends each stream with its end event; then collect its log."""
-        for transport in TRANSPORTS:
+        for transport in transports:
             name = f"{phase}-{transport}"
             self.m.execute(f"systemctl stop ttp-stream-{name}.service")
             self.fetch(f"/var/tmp/ttp-stream-{name}.log", self.obs / f"{name}.log")

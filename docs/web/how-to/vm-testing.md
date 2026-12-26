@@ -181,6 +181,22 @@ VM_WORK=~/.cache/ttp-heal-vm scripts/vm/lifecycle/heal.py packaging/transparent-
 These scripts run in CI from `.github/workflows/lifecycle.yml`. See
 `docs/security-assessment.md` section 4.3 for what it asserts and what it found.
 
+### Network changes during a session
+
+`scripts/vm/lifecycle/network_changes.py` plugs a second NIC into the running guest
+and changes the network under a session while an ordinary user's IPv4 and IPv6
+streams run: a new preferred default route, new addresses, a deleted route with
+fallback to the other NIC, a DHCP lease held past its expiry, a restart of systemd-networkd, and IPv6
+enabled after the start. Both NICs are captured. Each change is first made without
+TTP, where the streams must be seen on the NIC it selects; under TTP none may be on
+either. While the LAN is closed (the default) TTP blocks the unicast DHCP renewal;
+the client renews by broadcast later, before the lease ends, and the job checks that
+the address stays. Debian only for now:
+
+```bash
+VM_WORK=~/.cache/ttp-network-vm python3 scripts/vm/lifecycle/network_changes.py
+```
+
 ### Required VPN with real Tor
 
 `scripts/vm/vpn/run.py` provisions two fresh Debian 13 cloud VMs. One runs a

@@ -446,3 +446,13 @@ def test_streams_that_stopped_before_the_release_did_not_test_it(run: Run) -> No
     code, reason = judge_order(run)
     assert code == observer.INCONCLUSIVE, reason
     assert "without an attempt before the release" in reason
+
+
+# ---------------------------------------------------------------- several NICs
+
+
+def test_ipv6_streams_go_to_the_ipv6_destination() -> None:
+    for transport in ("udp6", "tcp6"):
+        assert observer.stream_for(transport).stimulus.host == observer.PROBE_DST6
+    with pytest.raises(ValueError, match="unknown transport"):
+        observer.stream_for("sctp")
