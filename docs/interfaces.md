@@ -251,7 +251,7 @@ All TTP runtime state is stored in tmpfs paths that **disappear on reboot**, ens
 | `/run/ttp/`                                | Session root directory. Always root-owned: `0750` with group `ttp-watchdog` so the watchdog can read the lock, `0700` when that account does not exist | Reboot or `ttp stop` |
 | `/run/ttp/ttp.lock`                        | JSON session lock. `0640` root:`ttp-watchdog` (read-only for the watchdog), else `0600` | `ttp stop`           |
 | `/run/ttp/watchdog/`                       | The watchdog's own writable directory, `0700` `ttp-watchdog`  | Reboot or `ttp stop` |
-| `/run/ttp/ttp.log`                         | Rolling log (1 MB limit, restricted via `0600` inside dir)   | Reboot               |
+| `/run/ttp/ttp.log`                         | Rolling log (1 MiB, plus one rotated file; restricted via `0600` inside dir)   | Reboot               |
 | `/run/ttp/resolv.conf`                     | DNS resolver file for bind-mount overlay                     | Reboot               |
 | `/run/tor/ttp/torrc`                       | Generated Tor configuration                                  | Reboot               |
 | `/run/tor/ttp/control.sock`                | Tor control Unix socket                                      | Tor shutdown         |

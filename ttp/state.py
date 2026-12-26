@@ -18,6 +18,7 @@ Lock File: /run/ttp/ttp.lock (volatile - tmpfs).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -28,14 +29,24 @@ from typing import Any
 
 from ttp.exceptions import StateError
 
+logger = logging.getLogger("ttp")
+
 LOCK_DIR = Path("/run/ttp")
 LOCK_PATH = LOCK_DIR / "ttp.lock"
 
 # The only part of the runtime directory the unprivileged watchdog owns.
 WATCHDOG_DIR = LOCK_DIR / "watchdog"
 
-# Minimum required free space on /run (tmpfs): 5 MB.
+#: Free space /run must have before a start. At its largest TTP holds there its
+#: log, 2 MiB at the cap (commands/_logging.py), and TMPFS_RECORDS_BYTES of
+#: everything else. The threshold is at least twice their sum, so the space can
+#: shrink after the check without an ENOSPC in the middle of a session.
 MIN_TMPFS_BYTES = 5 * 1024 * 1024
+#: Everything but the log: lock, torrc, resolv.conf, volatile units and records.
+#: Measured by scripts/vm/lifecycle/tmpfs.py (#353): /run grew by 76 KiB at the
+#: peak, over restarts, an emergency and an interrupted start with sixteen bypass
+#: entries. Rounded up to 256 KiB.
+TMPFS_RECORDS_BYTES = 256 * 1024
 
 
 def _watchdog_gid() -> int | None:
@@ -114,10 +125,11 @@ def check_tmpfs_space(min_bytes: int = MIN_TMPFS_BYTES) -> None:
                 f"minimum {min_mb:.1f}MB required. "
                 f"Free space before starting TTP."
             )
-    except OSError:
-        # Cannot stat /run - non-fatal, proceed with best effort. (StateError is
-        # not an OSError, so the error raised above is never caught here.)
-        pass
+    except OSError as exc:
+        # Not fatal: a /run that cannot be used fails at the first write, before
+        # any rule is loaded. (StateError is not an OSError, so the error raised
+        # above is never caught here.)
+        logger.warning("Cannot check the free space on /run: %s", exc)
 
 
 def write_lock(

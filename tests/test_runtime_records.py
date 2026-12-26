@@ -29,6 +29,37 @@ def test_atomic_replacement_leaves_open_reader_on_complete_old_record(store):
     assert (store.directory / store._filename("emergency", "session")).stat().st_mode & 0o777 == 0o600
 
 
+def test_a_new_session_removes_the_records_of_earlier_ones_only(store):
+    for session in ("first", "second", "current"):
+        store.write("verification", session, {"n": 1})
+        store.write("watchdog", session, {"n": 1})
+    store.write("emergency", "first", {"requested": True})
+    with store.transition():
+        pass
+    (store.directory / "verification.not-a-record.json").write_text("{}")
+    store.prune("current")
+    assert sorted(p.name for p in store.directory.iterdir()) == sorted(
+        [
+            store._filename("verification", "current"),
+            store._filename("watchdog", "current"),
+            "transition.lock",
+            "verification.not-a-record.json",
+        ]
+    )
+    assert store.read("watchdog", "current")["data"] == {"n": 1}
+
+
+def test_records_that_cannot_be_removed_are_reported(store):
+    store.write("watchdog", "old", {})
+    store.directory.chmod(0o755)
+    with pytest.raises(StateError, match="unsafe"):
+        store.prune("current")
+    store.directory.chmod(0o700)
+    (store.directory / store._filename("emergency", "odd")).mkdir()
+    with pytest.raises(StateError, match="Cannot remove old observations"):
+        store.prune("current")
+
+
 def test_absence_foreign_session_and_previous_boot_are_not_current(store, monkeypatch):
     assert store.read("emergency", "s") is None
     store.write("emergency", "s", {"requested": True})

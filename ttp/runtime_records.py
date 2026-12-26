@@ -16,11 +16,12 @@ import hashlib
 import json
 import math
 import os
+import re
 import stat
 import time
 import uuid
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ from ttp.exceptions import StateError
 
 MAX_RECORD_BYTES = 65536
 _NAMES = {"emergency", "watchdog", "verification", "notifications"}
+_RECORD_FILE = re.compile(rf"(?:{'|'.join(sorted(_NAMES))})\.[0-9a-f]{{64}}\.json")
 BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
 
 
@@ -141,6 +143,29 @@ class RecordStore:
                         pass
         except (OSError, ValueError, TypeError) as exc:
             raise StateError(f"Cannot publish {name} observation: {exc}") from exc
+
+    def prune(self, session_id: str) -> None:
+        """Delete the records of every session but *session_id*; other files are left alone.
+
+        Each session leaves up to one record per name behind, and ``/run`` keeps
+        them until a reboot. Only the current session's records are ever read, so
+        a new session removes the others once it is recorded.
+
+        Raises
+        ------
+        StateError
+            If the directory is unsafe or an old record cannot be removed.
+        """
+        keep = {self._filename(name, session_id) for name in _NAMES}
+        try:
+            with self._directory() as directory_fd:
+                for entry in os.listdir(directory_fd):
+                    if _RECORD_FILE.fullmatch(entry) and entry not in keep:
+                        # The watchdog owns the directory and may remove one first.
+                        with suppress(FileNotFoundError):
+                            os.unlink(entry, dir_fd=directory_fd)
+        except OSError as exc:
+            raise StateError(f"Cannot remove old observations: {exc}") from exc
 
     def read(self, name: str, session_id: str) -> dict[str, Any] | None:
         """Return record *name* of *session_id*, or ``None`` if absent or written in another boot or session.

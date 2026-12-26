@@ -183,11 +183,19 @@ def test_check_tmpfs_space_insufficient():
             state.check_tmpfs_space()
 
 
-def test_check_tmpfs_space_os_error():
-    """check_tmpfs_space silently passes when /run cannot be stat'd."""
+def test_check_tmpfs_space_os_error(caplog):
+    """A /run that cannot be stat'd does not stop the start, and is not silent."""
     with patch("ttp.state.shutil.disk_usage", side_effect=OSError("No such file")):
-        # Should not raise - best-effort
         state.check_tmpfs_space()
+    assert "Cannot check the free space on /run: No such file" in caplog.text
+
+
+def test_the_tmpfs_threshold_covers_twice_what_ttp_can_hold():
+    """#353: the log at its cap plus the measured peak of everything else."""
+    from ttp.commands._logging import LOG_BACKUPS, LOG_MAX_BYTES
+
+    held = LOG_MAX_BYTES * (LOG_BACKUPS + 1) + state.TMPFS_RECORDS_BYTES
+    assert 2 * held <= state.MIN_TMPFS_BYTES
 
 
 def test_write_lock_with_bridges(_use_tmp_lock):

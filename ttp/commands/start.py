@@ -529,6 +529,11 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     if lock is None:
         _print_error("Session Tracking Failed", "Session intent disappeared after setup; containment is unconfirmed.")
         raise typer.Exit(code=int(ExitCode.CONTAINMENT_UNCONFIRMED))
+    try:
+        session_store().prune(lock["session_id"])
+    except StateError as exc:
+        # Space on /run, not protection: the session goes on.
+        logger.warning("Records of earlier sessions stay in /run: %s", exc)
     if target is not None:
         from ttp.notifications.service import start_agent
 

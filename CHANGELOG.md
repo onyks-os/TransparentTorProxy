@@ -212,6 +212,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in again was enough. It is not: the rule matches the group a process runs
   under, not supplementary groups. The guide now shows `sg`. Nothing leaked: such
   a user's traffic went through Tor.
+- Observation records of earlier sessions no longer accumulate in
+  `/run/ttp/watchdog`: each session left two or more small files there until the
+  reboot, and a new session now deletes them. Found by measuring what TTP keeps
+  on `/run` with the new `scripts/vm/lifecycle/tmpfs.py`. The 5 MiB pre-flight
+  check stays, now with a stated basis (twice the log's cap plus the measured
+  rest) and a test that holds it to that; a `/run` whose free space cannot be
+  read is logged instead of ignored silently (#353).
 - `ttp check` no longer exits 0 after an interrupted `ttp stop`. It ran no
   probe and printed `not_run`, but its exit code read as success, even once
   the rules had been released. It now exits 1 with `session.stopping` and says
