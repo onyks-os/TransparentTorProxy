@@ -15,6 +15,7 @@ SPDX-License-Identifier: MIT
   <a href="https://github.com/onyks-os/TransparentTorProxy/releases/latest"><img src="https://img.shields.io/github/v/release/onyks-os/TransparentTorProxy?style=flat-square" alt="Latest release"></a>
   <a href="https://github.com/onyks-os/TransparentTorProxy/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/onyks-os/TransparentTorProxy/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status"></a>
   <a href="https://www.bestpractices.dev/projects/13164"><img src="https://img.shields.io/cii/level/13164?style=flat-square&label=OpenSSF" alt="OpenSSF Best Practices"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/onyks-os/TransparentTorProxy"><img src="https://img.shields.io/ossf-scorecard/github.com/onyks-os/TransparentTorProxy?style=flat-square&label=Scorecard" alt="OpenSSF Scorecard"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT license"></a>
 </p>
 
