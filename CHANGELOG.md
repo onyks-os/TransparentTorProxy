@@ -327,6 +327,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so in its log, when Tor could not be verified (exit 3). No fault has been
   injected at that point. A start that fails for any other reason, or with an
   emergency engaged, is still reported at once.
+- A VM job changes the network under a session (N01): a new default route on a
+  second NIC, new addresses, a deleted route, a DHCP lease held past its expiry,
+  a restart of systemd-networkd, and IPv6 enabled after the start. Both NICs are
+  captured, in both address families
+  (`scripts/vm/lifecycle/network_changes.py`, #225).
 - The watchdog chaos VM job runs on `nse.vm`, over the guest agent, and its
   capture window must be one NSE vouches for. Every variant now ends with a
   seeded fault: with the watchdog frozen and the table deleted, the sweep's own

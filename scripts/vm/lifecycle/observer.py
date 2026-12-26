@@ -77,6 +77,8 @@ from nse.formats import pcap
 #: TEST-NET-2 (RFC 5737): never a Tor relay, and nothing on the guest talks to
 #: it on its own. The same destination as probe.py.
 PROBE_DST = "198.51.100.7"
+#: The documentation prefix (RFC 3849), for the scenarios that also stream IPv6.
+PROBE_DST6 = "2001:db8:100::7"
 PORTS = {"udp": 53, "tcp": 80}
 #: L02's live sockets: a port no stream uses, so any frame to it is theirs.
 SOCKET_PORT = 8000
@@ -93,11 +95,12 @@ PASS, FAIL, INCONCLUSIVE = 0, 1, 2
 
 
 def stream_for(transport: str) -> StimulusStream:
-    """The stream a phase runs; rebuilt identically to parse its log."""
-    if transport == "udp":
-        stimulus = stimuli.udp(PROBE_DST, PORTS["udp"])
-    elif transport == "tcp":
-        stimulus = stimuli.tcp_connect(PROBE_DST, PORTS["tcp"])
+    """The stream a phase runs; rebuilt identically to parse its log. ``udp6`` and ``tcp6`` are IPv6."""
+    destination = PROBE_DST6 if transport.endswith("6") else PROBE_DST
+    if transport in ("udp", "udp6"):
+        stimulus = stimuli.udp(destination, PORTS["udp"])
+    elif transport in ("tcp", "tcp6"):
+        stimulus = stimuli.tcp_connect(destination, PORTS["tcp"])
     else:
         raise ValueError(f"unknown transport {transport!r}")
     return StimulusStream(stimulus, period=PERIOD)
@@ -167,13 +170,30 @@ def _brief(problems) -> str:
     return "; ".join(items[:3]) + (f" (+{len(items) - 3} more)" if len(items) > 3 else "")
 
 
-def judge(obs: Path, phase: str, expect: str, pcaps: list[Path], *, allow_suspend: bool) -> tuple[int, str]:
-    """The verdict for *phase* and a one-line reason."""
+def judge(
+    obs: Path,
+    phase: str,
+    expect: str,
+    pcaps: list[Path],
+    *,
+    allow_suspend: bool,
+    transports: tuple[str, ...] = ("udp", "tcp"),
+    nic: str = "",
+) -> tuple[int, str]:
+    """The verdict for *phase* and a one-line reason.
+
+    *nic* names the interface *pcaps* were captured on, when the guest has
+    several: each capture is bounded by the beacons sent on its own interface
+    (``<phase>@<nic>-open``), while the streams are the phase's.
+    """
+    window_name = f"{phase}@{nic}" if nic else phase
     try:
-        expected = [beacons.agent_report((obs / f"{phase}-{edge}.beacon").read_bytes()) for edge in ("open", "close")]
+        expected = [
+            beacons.agent_report((obs / f"{window_name}-{edge}.beacon").read_bytes()) for edge in ("open", "close")
+        ]
     except (OSError, ValueError) as exc:
         raise Inconclusive(f"beacon agent: {exc}") from None
-    source = joined(pcaps, obs / f"{phase}.joined.pcap")
+    source = joined(pcaps, obs / f"{window_name}.joined.pcap")
     report, packets = CaptureReport.from_pcap(source, required_bytes=REQUIRED_BYTES, expected_beacons=expected)
     tokens = {beacon.token for beacon in expected}
     ours = [seen for seen in report.beacons_seen if seen.token in tokens]
@@ -189,7 +209,7 @@ def judge(obs: Path, phase: str, expect: str, pcaps: list[Path], *, allow_suspen
             "the capture cannot vouch for an absence: "
             + _brief([*report.errors, *(f"beacon {label} missing" for label in report.beacons_missing)])
         )
-    for transport in ("udp", "tcp"):
+    for transport in transports:
         name = f"{phase}-{transport}"
         try:
             meta = json.loads((obs / f"{name}.stream.json").read_text())
