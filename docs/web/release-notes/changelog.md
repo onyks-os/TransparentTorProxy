@@ -318,12 +318,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The guide on other firewalls says not to restart `nftables.service` during a
+  session: its stock file flushes TTP's table too, and traffic can leave until the
+  watchdog engages the killswitch (#225).
 - The user bypass guide says that a service under a bypassed account sends for
   every local user who can reach it, and that a second Tor under Tor's account is
   exempt (THR-BYP-3).
 
 ### Tests
 
+- A VM job reloads and restarts the machine's own firewall managers during a
+  session (N03): ufw, firewalld, Docker and `wg-quick`, in both address families,
+  and `nftables.service`, whose exposure it reports
+  (`scripts/vm/lifecycle/firewall_managers.py`, #225).
 - The zero-leak suite covers egress through somebody else, in both address
   families: a local relay under an exempt or an ordinary identity (E04), a second
   Tor, and routed, bridged, macvlan and ipvlan guests (E05). Connections open
