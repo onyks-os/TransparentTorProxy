@@ -316,8 +316,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copied over, so modules a release removed do not linger. CI installs the
   runtime twice into one venv.
 
+### Documentation
+
+- The user bypass guide says that a service under a bypassed account sends for
+  every local user who can reach it, and that a second Tor under Tor's account is
+  exempt (THR-BYP-3).
+
 ### Tests
 
+- The zero-leak suite covers egress through somebody else, in both address
+  families: a local relay under an exempt or an ordinary identity (E04), a second
+  Tor, and routed, bridged, macvlan and ipvlan guests (E05). Connections open
+  before the start are also tested silent then resumed, over IPv6, and with a
+  record of what the far side received (T02)
+  (`tests/test_nse_boundaries.py`, `tests/test_nse_rules.py`; #224, #226).
 - The `nse` extra leaves out `network-sandbox-engine` 3.3.0, which calls every TCP
   stream under TTP inconclusive: Tor answers it on the same machine.
 - The watchdog chaos sweep starts a session again, up to three times and saying

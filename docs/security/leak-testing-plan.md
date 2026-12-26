@@ -311,7 +311,7 @@ missing when only part of a scenario is covered.
 | D02, D03, D05 | planned | Older NSE-suite resolver UID tests | Every row |
 | T03 | measured | `tests/test_nse_transports.py`: arbitrary UDP, STUN, QUIC and ICMP in both families; TCP answered through a listener on the TransPort, and refused without one, with nothing on the wire | — |
 | T04 | measured | `tests/test_nse_transports.py`: IPv4 and IPv6 fragments, extension headers, eight TCP flag sets, SCTP, GRE and other protocols, each first seen on the wire without TTP | — |
-| T02 | implemented | `tests/test_nse_rules.py`: a sending and a receive-only connection open before the start, public and LAN | Idle then resumed; IPv6 |
+| T02 | measured | `tests/test_nse_rules.py`: a sending, a receive-only and a silent then resumed connection open before the start, public and LAN, both families; the far side records that none of the data sent after the start arrives | — |
 | T01, T05 | planned | — | Every row |
 | F01 | measured | #149, #195: three chaos variants with six continuous NSE streams, judged per fault window from outside the guest | — |
 | F02 | measured | #216: watchdog SIGKILL and SIGSTOP in the three chaos variants, zero egress required; #218: a timed-out check, a lost netlink or inotify subscription and a restart over an emergency latch, inside the watchdog, in the `internal-faults` chaos job (an in-memory test module, never in the package) | — |
@@ -324,7 +324,8 @@ missing when only part of a scenario is covered.
 | E01 | measured | #150: automap ranges reserved ahead of LAN bypass; the onion automap VM job, with a warm-up since #214 | — |
 | E02 | implemented | `tests/test_nse_exceptions.py`: UID, GID, a supplementary group (does not bypass), root with and without `--allow-root`, and a neighbouring identity, both families | Cgroup children of `ttp bypass` |
 | E03 | measured | `tests/test_nse_exceptions.py`: on-link and routed private destinations, open and closed, and the first address past each range; LAN DNS in D01 | IPv6 link-local |
-| E04, E05 | planned | Forwarding drop in `tests/test_nse_rules.py` | Every row |
+| E04 | implemented | `tests/test_nse_boundaries.py`: a relay under an exempt identity sends for an ordinary process, one under an ordinary identity does not, a root one only with `--allow-root`; the trust boundary is in the user bypass guide and THR-BYP-3 | Permissions of the control socket on an installed system |
+| E05 | implemented | `tests/test_nse_boundaries.py`: a routed guest is contained; bridged, macvlan and ipvlan guests are outside, as documented; a second Tor is exempt only under the first one's account, all in both families | A real container engine; `br_netfilter`; an external Tor (`--external-daemon`) on a real system |
 | A01–A03 | planned | — | Every row |
 | V01 | measured | 0.5.0 gates: six topologies, obfs4 bridge, suspend and reboot in CI; ParrotOS by hand | — |
 | V02–V03 | planned | — | Every row |
