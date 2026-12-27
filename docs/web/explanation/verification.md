@@ -57,7 +57,7 @@ Each of these is a path by which a transparent proxy is known to leak:
 | Stimulus | What it proves |
 | :--- | :--- |
 | UDP DNS to a public resolver | plain DNS is redirected to Tor's DNSPort |
-| TCP DNS (port 53) | the other DNS path, redirected separately |
+| TCP DNS (port 53) | the other DNS path, redirected separately; Tor's DNSPort does not listen on TCP, so it is refused, not answered |
 | TCP to a web port | ordinary traffic reaches Tor's TransPort |
 | DoT (TCP 853) | it never reaches the WAN in cleartext: like any TCP it is redirected to Tor |
 | QUIC DoH (UDP 443) | the gap NAT cannot close - UDP is not redirected, so the reject must stop it |

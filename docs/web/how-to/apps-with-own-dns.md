@@ -22,7 +22,8 @@ For every process that is **not** bypassed, TTP makes one structural guarantee
 ([ADR 0012](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0012-doh-dot-and-browser-leaks-are-out-of-scope.md)):
 
 1. all TCP is redirected to Tor's `TransPort`;
-2. DNS on port 53, UDP or TCP, is redirected to Tor's `DNSPort`;
+2. DNS on port 53, UDP or TCP, is redirected to Tor's `DNSPort`, which answers
+   over UDP only;
 3. every other packet is rejected.
 
 So the question for any application is never "does TTP know this resolver?", only
@@ -43,6 +44,8 @@ three outcomes:
 | :--- | :--- | :--- |
 | **Firefox DoH** (`network.trr.mode` 2 or 3) | DoH is HTTPS on TCP/443, so it goes to Tor like any connection. In managed mode TTP also maps a few well-known DoH hostnames (`cloudflare-dns.com`, `dns.google`, `dns.quad9.net`, `doh.opendns.com`, `dns.adguard.com`) and Firefox's canary domain to `0.0.0.0` in `torrc`. A provider reached by one of those names cannot be resolved: mode 2 falls back to the system resolver, mode 3 has no fallback. | Through Tor; mode 3 against a mapped provider is **blocked, not leaking** |
 | **Chrome / Chromium "Secure DNS"** (`DnsOverHttpsMode`) | Same transport: TCP/443 to Tor. In the default *automatic* mode Chrome only upgrades to DoH when the system resolver is a known DoH provider, and under TTP the system resolver is loopback. | Through Tor |
+| **Plain DNS over UDP** (UDP/53), to any resolver | Tor answers A, AAAA and PTR, whatever resolver was asked. For any other type, such as TXT, MX, SRV or DNSKEY, it replies `NOTIMP`. | Through Tor; other types are **blocked, not leaking** |
+| **Plain DNS over TCP** (TCP/53) | Redirected to the `DNSPort`, where Tor does not listen on TCP: the connection is refused at once. `dig +tcp`, or a resolver set to use only TCP, gets no answer. | Blocked, not leaking |
 | **DoH over QUIC** (UDP/443) | UDP is not redirected, so the catch-all rejects it; browsers retry over TCP. | Blocked, not leaking; then through Tor |
 | **DoT from an application** (TCP/853) | TCP, so it goes to Tor. The `dot_rejected` rule only fires if that redirect failed. | Through Tor |
 | **`systemd-resolved`, global settings** | TTP's volatile drop-in sets `DNS=127.0.0.1:<DNSPort>`, `Domains=~.` and `DNSOverTLS=no`, so the global path goes to Tor. | Through Tor |

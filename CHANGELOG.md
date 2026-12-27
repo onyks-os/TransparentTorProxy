@@ -323,6 +323,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The guide on applications with their own DNS says that DNS over TCP gets no
+  answer during a session, because Tor's DNSPort listens on UDP only, and which
+  record types Tor answers. Nothing leaks in either case (#223).
 - The guide on other firewalls says not to restart `nftables.service` during a
   session: its stock file flushes TTP's table too, and traffic can leave until the
   watchdog engages the killswitch (#225).
@@ -332,6 +335,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- A VM job asks for new names in every way a program can (D02, D03, D05), and
+  looks for them on the wire: in a default session, after the links and resolvers
+  change, and over a static `/etc/resolv.conf`
+  (`scripts/vm/lifecycle/dns_paths.py`, #223).
 - In the VM scenarios each TCP stream has source ports of its own. Consecutive
   phases shared them, so a phase could find its ports held by the connections of
   the one before, send nothing for over a second, and end inconclusive (#225).
