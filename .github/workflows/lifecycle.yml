@@ -137,8 +137,7 @@ jobs:
         env:
           VM_WORK: ${{ runner.temp }}/vm
           VM_DISTRO: ${{ matrix.distro }}
-          NSE_PYTHON: python
-        run: scripts/vm/lifecycle/run.sh
+        run: python scripts/vm/lifecycle/transitions.py
 
       - name: Upload captures, state and logs
         if: always()
@@ -146,11 +145,11 @@ jobs:
         with:
           name: lifecycle-vm-${{ matrix.distro }}
           path: |
-            ${{ runner.temp }}/vm/*.pcap
-            ${{ runner.temp }}/vm/*.txt
-            ${{ runner.temp }}/vm/observer/
-            ${{ runner.temp }}/vm/cloud-init.json
-            ${{ runner.temp }}/vm/*.log
+            ${{ runner.temp }}/vm/**/*.pcap
+            ${{ runner.temp }}/vm/**/*.txt
+            ${{ runner.temp }}/vm/**/observer/
+            ${{ runner.temp }}/vm/**/*.json
+            ${{ runner.temp }}/vm/**/*.log
           if-no-files-found: warn
 
   # L01: `ttp start` interrupted right after each phase, and the first barrier

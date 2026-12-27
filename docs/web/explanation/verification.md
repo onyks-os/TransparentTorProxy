@@ -126,9 +126,10 @@ code changes, and weekly:
   streams in the guest between two beacons that carry the guest's clocks. A
   probe seen on the wire always counts. An absence counts only when the capture
   is intact, holds both beacons, and covers every attempt, and when no stretch
-  of time went untested except a measured suspend. The power-off phase is still
-  judged by a stdlib reader, because a stream its machine kills never has a
-  complete log.
+  of time went untested except a measured suspend. The power-off phase
+  ends with the guest: heartbeats stand in for the closing beacon, up to one
+  or two seconds before the machine stops, and a second guest without TTP shows that
+  the same streams do leave during a shutdown.
 - **The watchdog chaos sweep**: every fault once against a live session. Each audit
   is paired with a **canary**, a bypassed user audited the same way in the same
   pass, which must be seen - the same positive-control rule, applied to a running

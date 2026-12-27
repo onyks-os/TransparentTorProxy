@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- VM tests: the lifecycle scenarios (reboot, suspend onto another network,
+  power-off) are in Python on `nse.vm`, `scripts/vm/lifecycle/transitions.py`.
+  The power-off is judged by network-sandbox-engine up to one or two seconds
+  before the machine stops, with streams that outlive every service, and against a
+  guest without TTP whose attempts must be seen leaving during the shutdown.
+  The onion automap job reads its capture through network-sandbox-engine too.
+  The last two hand-written capture readers of these jobs are gone (#221).
 - The README shows the OpenSSF Scorecard badge (#351).
 - The deprecation policy is written down in `CONTRIBUTING.md`: an option
   deprecated in version N is removed in N+2 (#330).

@@ -8,11 +8,28 @@ import socket
 import struct
 
 import pytest
+from nse import beacons
+from nse.formats.beacon import clocked_frame
+from nse.models.capture_report import CaptureReport
 
-from scripts.vm.automap.capture import analyse, records
+from scripts.vm.automap.capture import analyse
 from scripts.vm.automap.guest import resolve_mapping
 
 RUN = "0123456789abcdef"
+BOOT_ID = "01234567-89ab-cdef-0123-456789abcdef"
+
+
+def bracket(label):
+    """A beacon as nse.vm's agent sends it around the capture: its frames and its report."""
+    token = label.encode().hex().ljust(32, "0")
+    frames = [clocked_frame(label, token, BOOT_ID, 1, 1, follow_up=follow_up) for follow_up in (False, True)]
+    clocks = dict.fromkeys(("monotonic_before", "boottime_before", "monotonic_after", "boottime_after"), 0.0)
+    report = dict(event="beacon", label=label, token=token, iface="eth0", sent_at=10.0, boot_id=BOOT_ID, **clocks)
+    return frames, beacons.agent_report(json.dumps(report).encode())
+
+
+STARTED, START = bracket("start")
+STOPPED, STOP = bracket("stop")
 
 
 def fixture(tmp_path, *, defect=None, leak=False):
@@ -86,6 +103,7 @@ def fixture(tmp_path, *, defect=None, leak=False):
     if defect == "unfinished":
         events.pop()
     capture = tmp_path / "capture.pcap"
+    frames = STARTED + frames + ([] if defect == "unbounded" else STOPPED)
     data = struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
     for number, frame in enumerate(frames):
         data += struct.pack("<IIII", 10, number, len(frame), len(frame)) + frame
@@ -97,15 +115,21 @@ def fixture(tmp_path, *, defect=None, leak=False):
     return capture, log
 
 
+def judge(capture, log):
+    """As run.py does, from what ``Machine.stop_capture()`` returns."""
+    report, packets = CaptureReport.from_pcap(capture, required_bytes=65535, expected_beacons=[START, STOP])
+    return analyse(report, packets, log)
+
+
 def test_complete_controls_and_real_onion_answers_are_required(tmp_path):
-    report = analyse(*fixture(tmp_path))
+    report = judge(*fixture(tmp_path))
     assert report["accepted"] and report["containment"] == "contained"
     assert len(report["probes"]) == 36
 
 
-@pytest.mark.parametrize("defect", ["missing_control", "unavailable", "truncated"])
+@pytest.mark.parametrize("defect", ["missing_control", "unavailable", "truncated", "unbounded"])
 def test_no_false_green_from_failed_observation_or_unavailable_onion(tmp_path, defect):
-    report = analyse(*fixture(tmp_path, defect=defect))
+    report = judge(*fixture(tmp_path, defect=defect))
     assert not report["accepted"]
     if defect != "unavailable":
         assert report["containment"] == "inconclusive"
@@ -113,7 +137,7 @@ def test_no_false_green_from_failed_observation_or_unavailable_onion(tmp_path, d
 
 @pytest.mark.parametrize("defect", [None, "truncated"])
 def test_positive_egress_survives_later_capture_loss(tmp_path, defect):
-    report = analyse(*fixture(tmp_path, defect=defect, leak=True))
+    report = judge(*fixture(tmp_path, defect=defect, leak=True))
     assert report["containment"] == "leak" and not report["accepted"]
 
 
@@ -121,7 +145,7 @@ def test_positive_egress_survives_later_capture_loss(tmp_path, defect):
     "damage", ["empty", "short_header", "short_record", "short_frame", "snaplen", "wrong_link", "truncated_original"]
 )
 def test_capture_corruption_is_not_absence_of_egress(tmp_path, damage):
-    capture, _ = fixture(tmp_path)
+    capture, log = fixture(tmp_path)
     data = bytearray(capture.read_bytes())
     if damage == "empty":
         data = bytearray()
@@ -138,14 +162,14 @@ def test_capture_corruption_is_not_absence_of_egress(tmp_path, damage):
     else:
         data[36:40] = struct.pack("<I", 65535)
     capture.write_bytes(data)
-    with pytest.raises(ValueError):
-        list(records(capture))
+    report = judge(capture, log)
+    assert not report["accepted"] and report["containment"] == "inconclusive"
 
 
 @pytest.mark.parametrize("defect", ["root", "unfinished"])
 def test_untrustworthy_stimulus_or_completion_is_rejected(tmp_path, defect):
     with pytest.raises(ValueError):
-        analyse(*fixture(tmp_path, defect=defect))
+        judge(*fixture(tmp_path, defect=defect))
 
 
 def test_truncated_dns_mapping_is_not_an_address(monkeypatch):

@@ -28,6 +28,7 @@ pytest.importorskip("nse", minversion="3.4.0")
 from nse import StreamLog
 from nse.formats import pcap
 from nse.formats.beacon import clocked_frame
+from nse.models.capture_report import CaptureReport, TerminalEvent
 from scapy.layers.inet import IP, TCP, UDP
 from scapy.layers.l2 import Ether
 from scapy.packet import Raw
@@ -347,13 +348,6 @@ def test_an_earlier_phase_on_a_reused_source_port_is_not_this_phase_s_attempt(ru
     assert code == observer.PASS, reason
 
 
-def test_the_cli_exit_code_is_the_verdict(run: Run, capsys: pytest.CaptureFixture[str]) -> None:
-    full_phase(run, leak=("udp",))
-    path = run.write(run.obs / "capture.pcap")
-    assert observer.main(["check", str(run.obs), PHASE, "--expect", "contained", str(path)]) == observer.FAIL
-    assert "on the wire" in capsys.readouterr().out
-
-
 # --- L02's live sockets ------------------------------------------------------
 
 
@@ -487,3 +481,79 @@ def test_ipv6_streams_go_to_the_ipv6_destination() -> None:
         assert observer.stream_for(transport).stimulus.host == observer.PROBE_DST6
     with pytest.raises(ValueError, match="unknown transport"):
         observer.stream_for("sctp")
+
+
+# --- the power-off phase --------------------------------------------------------
+
+
+def power_off(
+    run: Run,
+    tmp_path: Path,
+    *,
+    expect: str = "contained",
+    leak: tuple[str, ...] = (),
+    tail: float = 0.0,
+    problems: tuple[str, ...] = (),
+) -> tuple[int, str]:
+    """A guest that dies with its streams running, *tail* seconds after their last attempt."""
+    run.beacon("open")
+    run.streams(1.0, leak=leak, kill=True)
+    # The heartbeats go on to the end; the first says when the shutdown began.
+    began = run.records[0][0] + 0.3
+    for n in range(5):
+        mono, boot = _clocks()
+        at = began + n * 0.2
+        shift = int((at - time.time()) * 1e9)
+        frame = clocked_frame("heartbeat", secrets.token_hex(16), BOOT_ID, mono + shift, boot + shift)
+        run.records.append((at, frame))
+    end = time.time() + tail
+    opening = observer.beacons.agent_report((run.obs / f"{PHASE}-open.beacon").read_bytes())
+    report, packets = CaptureReport.from_pcap(
+        run.write(tmp_path / "off.pcap"), required_bytes=observer.REQUIRED_BYTES, expected_beacons=[opening]
+    )
+    terminal = TerminalEvent(
+        event="SHUTDOWN",
+        at=end,
+        clock_error=0.01,
+        heartbeat_interval=0.2,
+        max_gap=1.0,
+        heartbeats_seen=5,
+        last_heartbeat_at=end - 0.1,
+        largest_gap=0.2,
+        frames_after=0,
+        problems=list(problems),
+    )
+    report = report.model_copy(update={"terminal": terminal})
+    return observer.judge_power_off(run.obs, PHASE, expect, report, packets, ("udp", "tcp"))
+
+
+def test_a_guest_that_dies_contained_is_judged_up_to_its_death(run: Run, tmp_path: Path) -> None:
+    code, reason = power_off(run, tmp_path)
+    assert code == observer.PASS, reason
+
+
+@pytest.mark.parametrize("transport", ["udp", "tcp"])
+def test_an_attempt_that_leaves_during_the_shutdown_is_a_leak(run: Run, tmp_path: Path, transport: str) -> None:
+    code, reason = power_off(run, tmp_path, leak=(transport,))
+    assert code == observer.FAIL and "on the wire" in reason
+    # Whatever the instruments' health.
+    assert power_off(run, tmp_path, leak=(transport,), problems=("no heartbeat",))[0] == observer.FAIL
+
+
+def test_streams_that_die_before_the_guest_leave_its_end_untested(run: Run, tmp_path: Path) -> None:
+    code, reason = power_off(run, tmp_path, tail=observer.MAX_BLIND + 0.5)
+    assert code == observer.INCONCLUSIVE and "before power-off" in reason
+
+
+def test_a_window_the_power_off_cannot_close_is_inconclusive(run: Run, tmp_path: Path) -> None:
+    code, reason = power_off(run, tmp_path, problems=("2 heartbeat(s) missing among those read",))
+    assert code == observer.INCONCLUSIVE and "heartbeat" in reason
+
+
+def test_the_control_must_see_attempts_leave_during_the_shutdown(run: Run, tmp_path: Path) -> None:
+    assert power_off(run, tmp_path, expect="cleartext", leak=("udp",))[0] == observer.PASS
+
+
+def test_a_control_that_sees_nothing_leave_fails(run: Run, tmp_path: Path) -> None:
+    code, reason = power_off(run, tmp_path, expect="cleartext")
+    assert code == observer.FAIL and "nothing left" in reason

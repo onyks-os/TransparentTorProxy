@@ -95,25 +95,26 @@ For full kernel-level, DNS mount, and `systemd` integration testing, use the pro
 
 ## 3. Lifecycle Transitions in a Disposable VM
 
-`scripts/vm/lifecycle/run.sh` takes a TTP session through shutdown, reboot and
-suspend/resume onto a new network, and judges each from a packet capture QEMU writes
-outside the guest. It needs KVM, `qemu-system-x86_64`, `genisoimage`, `curl` and a
-host Python with `network-sandbox-engine>=3.0.0` (`NSE_PYTHON`, default `python3`),
-and no root:
+`scripts/vm/lifecycle/transitions.py` takes a TTP session through a reboot, a
+suspend/resume onto a new network and a power-off, and judges each from a packet
+capture QEMU writes outside the guest. It needs KVM, `qemu-system-x86_64`,
+`genisoimage`, `curl` and the pinned `network-sandbox-engine`, and no root:
 
 ```bash
-NSE_PYTHON=venv/bin/python VM_WORK=~/.cache/ttp-lifecycle-vm scripts/vm/lifecycle/run.sh
+VM_WORK=~/.cache/ttp-lifecycle-vm venv/bin/python scripts/vm/lifecycle/transitions.py
 # the same on a guest whose network is managed by NetworkManager
-VM_DISTRO=fedora VM_WORK=~/.cache/ttp-lifecycle-vm-fedora scripts/vm/lifecycle/run.sh
+VM_DISTRO=fedora VM_WORK=~/.cache/ttp-lifecycle-vm-fedora venv/bin/python scripts/vm/lifecycle/transitions.py
 ```
 
 `VM_DISTRO` is `debian` (default; Debian 13, systemd-networkd) or `fedora` (Fedora 44,
 NetworkManager, SELinux enforcing). It downloads that cloud image once (verified against
 the distribution's published checksum list; the list's signature is not checked),
-installs TTP from the working tree, and writes `results.txt`, one capture per QEMU
-process, state snapshots and the observer's files (`observer/`) into `$VM_WORK`.
+installs TTP from the working tree, and writes `results.txt`, the captures, state
+snapshots and the observer's files (`observer/`) into `$VM_WORK`; the guest without
+TTP that is the power-off's control has its own under `$VM_WORK/control`.
 
-Each phase is observed with NSE's portable agents, run in the guest over SSH:
+Each phase is observed with NSE's portable agents, run in the guest over
+the guest agent:
 a clocked beacon, then a UDP and a TCP stimulus stream to `198.51.100.7` as the
 unprivileged, non-bypassed user, then a second beacon once the streams have
 stopped. `scripts/vm/lifecycle/observer.py` judges the phase once its capture is
@@ -128,18 +129,23 @@ these hold:
   suspended (`CLOCK_BOOTTIME` advancing while `CLOCK_MONOTONIC` stops).
 
 Anything else is inconclusive, which fails the check. When the guest moves to a new
-network, `vm_swap_network` waits until QEMU no longer lists the old NIC, stops the
-capture, and starts the next one on the new network before its NIC exists. The
-observer joins the two files.
+network, `nse.vm` starts the next capture before the new NIC exists and joins the
+two.
 
-The power-off phase is still judged by `scripts/vm/lifecycle/egress.py`, with
-`probe.py`: a stream its machine kills never has a complete log, so NSE cannot vouch
-for its absences. `egress.py <file.pcap>` summarises a capture by destination and
-streams the file. A capture it cannot vouch for is never summarised as clean: an
-empty, cut-short or non-Ethernet file, a frame snapped below its addresses, or a
-layout it does not parse (a VLAN tag, an unknown EtherType) prints
-`INCONCLUSIVE: <reason>` and exits 2. With `--require-control` it also needs the
-guest's own SSH traffic in the window.
+A guest that powers off cannot send a closing beacon, and systemd stops ordinary
+services first. So the streams of that phase run without systemd's default
+dependencies, and go on until the SIGTERM that systemd sends to every process left,
+after TTP, its rules and the network are gone. They log to a virtual serial port. NSE's
+heartbeats run beside them up to QEMU's `SHUTDOWN` event. What is left untested is the
+time from that SIGTERM to the power-off: 0.9 to 1.6 s measured on Debian 13 and
+Fedora 44, clock error included; more than 2 s is inconclusive. The control is a guest without TTP: its attempts
+must be seen leaving after the shutdown began.
+
+On Fedora, SELinux confines the guest agent every command goes through. The guests
+keep it enforcing and run the agent in the domain, and with the umask, of an
+administrator's login (`UNCONFINED_AGENT` in `scripts/vm/machine.py`), so `ttp` runs
+as it does from a shell.
+
 Transient download errors receive up to three retries. Downloads remain bounded
 by connection/transfer timeouts; checksum mismatches still fail the run.
 Guest readiness requires successful `cloud-init` completion. A timeout or error
