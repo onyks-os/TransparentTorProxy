@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+beacon_format = pytest.importorskip("nse.formats.beacon")
+
 _spec = importlib.util.spec_from_file_location(
     "vpn_vm_qemu", Path(__file__).resolve().parents[1] / "scripts/vm/vpn/qemu.py"
 )
@@ -273,3 +275,11 @@ def test_a_missing_protection_marker_is_inconclusive(tmp_path):
     path = capture(tmp_path, packet(), arp("172.31.250.1"))
     with pytest.raises(ValueError, match="marker"):
         qemu.inspect_capture(path, client_mac=CLIENT, endpoint="172.31.250.1", marker="172.31.250.99")
+
+
+def test_only_the_beacons_of_this_window_are_set_aside(tmp_path):
+    ours, forged = "11" * 16, "22" * 16
+    path = capture(tmp_path, beacon_format.frame("start", ours, CLIENT), beacon_format.frame("start", forged, CLIENT))
+    result = qemu.inspect_capture(path, client_mac=CLIENT, endpoint="172.31.250.1", beacons=[ours])
+    assert result["counts"] == {"outgoing": 2, "beacons": 1}
+    assert result["violations"] == {"ethertype:0x88b5": 1}

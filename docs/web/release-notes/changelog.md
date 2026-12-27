@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- VM tests: the required-VPN qualification runs its two machines on `nse.vm`,
+  without SSH. Beacons at both ends of each phase, except the reboot, show that
+  the capture covers it. `scripts/vm/harness.py` is gone: no VM test has a QEMU
+  driver of its own any more (#222).
 - VM tests: the integration suites' VM is started by
   `scripts/vm/run_integration_vm.py`, on `nse.vm`, instead of a shell script.
   It needs no SSH, and `scripts/vm/lifecycle/vm.sh` is gone (#222).

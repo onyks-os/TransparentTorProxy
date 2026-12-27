@@ -7,7 +7,11 @@ import inspect
 import sys
 from pathlib import Path
 
+import pytest
+
 from ttp.commands import lifecycle
+
+pytest.importorskip("nse.vm")
 
 VPN = Path(__file__).resolve().parents[1] / "scripts/vm/vpn"
 
