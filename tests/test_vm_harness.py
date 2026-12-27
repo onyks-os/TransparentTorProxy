@@ -98,9 +98,3 @@ def test_network_move_unplugs_before_the_new_network_and_hands_the_capture_over(
         assert added["file"] == str(tmp_path / "b3.pcap")
     assert calls[-1] == ("device_add", {"driver": "virtio-net-pci", "netdev": "n1", "id": "nic0"})
     assert (tmp_path / "netdev").read_text().strip() == "n1"
-
-
-def test_the_command_line_returns_the_guest_exit_code(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(harness.Machine, "execute", lambda self, script, timeout: (3, "guest output\n"))
-    assert harness.main([str(tmp_path), "execute", "false"]) == 3
-    assert capsys.readouterr().out == "guest output\n"

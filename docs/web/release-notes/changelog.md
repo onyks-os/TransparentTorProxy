@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- VM tests: the integration suites' VM is started by
+  `scripts/vm/run_integration_vm.py`, on `nse.vm`, instead of a shell script.
+  It needs no SSH, and `scripts/vm/lifecycle/vm.sh` is gone (#222).
 - VM tests: the lifecycle scenarios (reboot, suspend onto another network,
   power-off) are in Python on `nse.vm`, `scripts/vm/lifecycle/transitions.py`.
   The power-off is judged by network-sandbox-engine up to one or two seconds

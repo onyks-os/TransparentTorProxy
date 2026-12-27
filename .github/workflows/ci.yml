@@ -196,10 +196,19 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils genisoimage
           sudo chmod 0666 /dev/kvm
 
+      # The VM is driven by nse.vm (#222), from the reviewed lock.
+      - name: Set up Python for nse.vm
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install the locked dependencies
+        run: bash scripts/install_locked.sh python ci
+
       - name: Run ${{ matrix.label }} userspace integration tests in VM
         env:
           VM_WORK: ${{ runner.temp }}/integration-vm
-        run: scripts/vm/run_integration_vm.sh ${{ matrix.distro }}
+        run: python scripts/vm/run_integration_vm.py ${{ matrix.distro }}
 
       - name: Upload kernel and integration evidence
         if: always()

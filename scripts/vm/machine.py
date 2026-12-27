@@ -234,8 +234,8 @@ def wait_ready(m: vm.Machine, work: Path, timeout: float = 900) -> None:
     log("guest ready")
 
 
-def install_ttp(m: vm.Machine, source: Path = ROOT) -> None:
-    """Install the working tree under test in /opt/ttp, with its own venv.
+def copy_source(m: vm.Machine, source: Path = ROOT) -> None:
+    """Copy the working tree under test to /opt/ttp.
 
     Only what git considers part of the tree (tracked, plus new files that are
     not ignored): the ignored scripts/vms/ holds tens of GB of dev VM images.
@@ -251,7 +251,14 @@ def install_ttp(m: vm.Machine, source: Path = ROOT) -> None:
         subprocess.run(["tar", "--null", "-T", "-", "-czf", str(tarball)], cwd=source, input=files, check=True)
         m.copy_from_host(tarball, "/var/tmp/ttp.tar.gz")
     m.succeed(
-        "rm -rf /opt/ttp && mkdir -p /opt/ttp && tar -C /opt/ttp -xzf /var/tmp/ttp.tar.gz && rm /var/tmp/ttp.tar.gz",
+        "rm -rf /opt/ttp && mkdir -p /opt/ttp && tar -C /opt/ttp -xzf /var/tmp/ttp.tar.gz && rm /var/tmp/ttp.tar.gz"
+    )
+
+
+def install_ttp(m: vm.Machine, source: Path = ROOT) -> None:
+    """Install the working tree under test in /opt/ttp, with its own venv."""
+    copy_source(m, source)
+    m.succeed(
         "python3 -m venv /opt/ttp/venv && /opt/ttp/venv/bin/pip install -q /opt/ttp && ln -sf /opt/ttp/venv/bin/ttp /usr/local/bin/ttp",
         timeout=900,
     )

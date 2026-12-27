@@ -1,16 +1,8 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 onyks-os
 # SPDX-License-Identifier: MIT
-"""The one QEMU harness of the VM tests: boot, control, capture, network moves.
+"""The QEMU harness of the two-VM VPN qualification, the last scenario not on ``nse.vm`` (#222).
 
-Every VM scenario (lifecycle, chaos, heal, automap, startup, integration and
-the two-VM VPN qualification) drives its guests through this module, from
-Python as :class:`Machine` or from bash through the command line at the bottom.
-The method names follow the NixOS test driver's ``Machine`` (nixpkgs
-``nixos/lib/test-driver``), so the API can move to NSE unchanged (#222).
-
-A machine's state lives in files (``qemu.pid``, the sockets, ``netdev``), so a
-bash script can boot a guest in one process and capture or move it in another.
 The capture is QEMU's ``filter-dump``: it records the guest's frames below the
 guest's own firewall, where the software under test cannot touch them. Guest
 commands go over the QEMU guest agent on virtio-serial, never the network
@@ -20,7 +12,6 @@ https://www.qemu.org/docs/master/interop/qemu-ga-ref.html.
 
 from __future__ import annotations
 
-import argparse
 import base64
 import json
 import os
@@ -28,7 +19,6 @@ import secrets
 import signal
 import socket
 import subprocess
-import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -378,65 +368,3 @@ class Machine:
             self.wait_for_shutdown(5)
         if self.process is not None:
             self.process.wait(timeout=5)
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Command line for bash scenarios: ``harness.py WORK COMMAND [ARGS]``."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("work", type=Path)
-    commands = parser.add_subparsers(dest="command", required=True)
-    start = commands.add_parser("start", help="boot from disk.qcow2 and seed.iso in WORK")
-    start.add_argument("--memory", type=int, default=2048)
-    start.add_argument("--cpus", type=int, default=2)
-    start.add_argument("--netdev", action="append", required=True)
-    start.add_argument("--device", action="append", required=True)
-    commands.add_parser("overlay", help="WORK/disk.qcow2 over a base image").add_argument("base", type=Path)
-    commands.add_parser("seed", help="WORK/seed.iso from WORK/user-data and WORK/meta-data")
-    execute = commands.add_parser("execute", help="run a bash script as root over the guest agent")
-    execute.add_argument("script")
-    execute.add_argument("--timeout", type=int, default=30)
-    commands.add_parser("monitor", help="one HMP command").add_argument("line")
-    capture = commands.add_parser("start-capture")
-    capture.add_argument("name")
-    capture.add_argument("--maxlen", type=int, default=128)
-    commands.add_parser("stop-capture")
-    swap = commands.add_parser("swap-network")
-    swap.add_argument("subnet")
-    swap.add_argument("--hostfwd", required=True)
-    swap.add_argument("--capture")
-    swap.add_argument("--maxlen", type=int, default=128)
-    commands.add_parser("wait-for-shutdown").add_argument("--timeout", type=float, default=120)
-    commands.add_parser("release")
-    args = parser.parse_args(argv)
-    machine = Machine(args.work)
-    if args.command == "start":
-        machine.start(netdevs=args.netdev, devices=args.device, memory=args.memory, cpus=args.cpus)
-    elif args.command == "overlay":
-        create_overlay(args.base, args.work / "disk.qcow2")
-    elif args.command == "seed":
-        write_seed(args.work)
-    elif args.command == "execute":
-        code, output = machine.execute(args.script, timeout=args.timeout)
-        print(output, end="")
-        return code
-    elif args.command == "monitor":
-        print(machine.send_monitor_command(args.line), end="")
-    elif args.command == "start-capture":
-        machine.start_capture(args.name, maxlen=args.maxlen)
-    elif args.command == "stop-capture":
-        machine.stop_capture()
-    elif args.command == "swap-network":
-        machine.swap_network(args.subnet, hostfwd=args.hostfwd, capture=args.capture, maxlen=args.maxlen)
-    elif args.command == "wait-for-shutdown":
-        machine.wait_for_shutdown(args.timeout)
-    elif args.command == "release":
-        machine.release()
-    return 0
-
-
-if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except (OSError, RuntimeError, TimeoutError, ValueError) as error:
-        print(f"harness: {error}", file=sys.stderr)
-        sys.exit(1)
