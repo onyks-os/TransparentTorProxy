@@ -107,7 +107,9 @@ sudo nft list counters table inet ttp
 
 A non-zero `dot_rejected`, `doh_rejected` or `dns_unredirected_rejected` means a
 query reached the filter chain without being redirected. That is an alarm about
-TTP, not about your applications, and the watchdog treats it as one.
+TTP, not about your applications, and the watchdog treats it as one. Only the first
+packet of a new connection counts there: a query repeated on a socket opened before
+`ttp start` is refused too, but under `cleartext_rejected`.
 
 ---
 

@@ -204,6 +204,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A DNS query repeated after `ttp start` on a socket opened before it no longer
+  cuts the network off. Where another firewall (ufw, firewalld) already had the
+  kernel tracking connections, one unanswered query, or one retransmitted
+  connection to a DoT or known DoH address, was taken for a failed redirect and
+  latched the emergency killswitch until a restart. It is refused and no longer
+  counted as an alarm; a new query that is not redirected still is.
+- With `--lan-bypass`, DNS on a connection that a LAN resolver had answered
+  before `ttp start` went on in cleartext. It is refused now. Never released:
+  0.5.2 refuses it; the regression came with #315 (#385).
+- With the LAN bypass, a TCP segment to port 53 that the kernel places in no
+  connection, such as a reset for one it had forgotten, reached a LAN resolver.
+  It is dropped. No query left that way, short of a program with raw sockets
+  (root). It affects 0.5.2 and earlier (#385).
 - The guide to `--bypass-group` said that adding a user to the group and logging
   in again was enough. It is not: the rule matches the group a process runs
   under, not supplementary groups. The guide now shows `sg`. Nothing leaked: such
@@ -327,6 +340,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Questions asked before `ttp start` and repeated after it, on a real kernel: DNS,
+  DoT and DoH, both families, answered and not (`tests/test_nse_presession.py`).
+  The firewall managers' VM job also keeps the watchdog's journal.
 - In the VM scenarios each TCP stream has source ports of its own. Consecutive
   phases shared them, so a phase could find its ports held by the connections of
   the one before, send nothing for over a second, and end inconclusive (#225).

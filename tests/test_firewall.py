@@ -1184,6 +1184,9 @@ def test_alarm_counters_count_only_new_outbound_connections():
     for line in result.splitlines():
         if "counter name" in line and any(n in line for n in ("dot_rejected", "doh_rejected", "dns_unredirected")):
             assert "ct state new ct direction original" in line, line
+            # Unanswered, such a flow is still `new`: it must meet a refusal off the alarm first.
+            earlier = result[: result.index(line)]
+            assert "ct direction original ct status confirmed" in earlier, line
     # UDP is never redirected: a QUIC datagram to a DoH address is plain cleartext.
     assert 'udp dport 443 counter name "cleartext_rejected" reject' in result
 

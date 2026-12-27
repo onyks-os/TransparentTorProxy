@@ -93,7 +93,8 @@ table inet ttp {
         # bypass users, groups and the ttp bypass cgroup accept here
         meta skuid <resolved> ip daddr != 127.0.0.1 drop
         # DNS whose original destination was port 53 but that is not headed
-        # for Tor's DNSPort (a foreign NAT chain got to it first): reject
+        # for Tor's DNSPort (a foreign NAT chain got to it first, or the
+        # connection is older than the session): reject
         ip daddr { LAN ranges } accept
         ip daddr 127.0.0.0/8 accept
         fib daddr type local accept
@@ -118,7 +119,9 @@ comments included.
    `--bypass-group`) and the `ttp bypass` cgroup are accepted in both chains.
    Root is exempt only with `--allow-root`.
 2. **DNS**: UDP and TCP port 53 are redirected to Tor's DNSPort, *before* the LAN
-   bypass, so a LAN resolver cannot receive a cleartext query.
+   bypass, so a LAN resolver cannot receive a cleartext query. A connection the
+   kernel already knew before `ttp start` never passes the redirect: its DNS is
+   refused instead, also towards the LAN.
 3. **LAN and loopback**: loopback destinations are left alone, and with
    `--lan-bypass` RFC 1918 and link-local ones too (off by default).
 4. **TCP**: every remaining TCP connection is redirected to Tor's TransPort.

@@ -212,9 +212,10 @@ TTP creates a dedicated, isolated nftables table that does not interfere with an
 3. Exempt bypass users/groups (`meta skuid`/`meta skgid`) and the `ttp bypass` cgroup
 4. Drop every packet from `systemd-resolved`'s UID not addressed to loopback (when resolved is active)
 5. Exempt root processes (if `--allow-root` is set)
-6. Reject DNS whose original destination was port 53 but that is not headed for Tor's DNSPort - a foreign NAT chain redirected it first. Counted as `dns_unredirected_rejected`; must precede the LAN bypass
+6. Reject DNS whose original destination was port 53 but that is not headed for Tor's DNSPort - a foreign NAT chain redirected it first. Counted as `dns_unredirected_rejected`; must precede the LAN bypass. DNS on a connection the kernel knew before `ttp start` (`ct status confirmed`) is refused just before, whatever its state, and counted as `cleartext_rejected`: it never passes the redirect, so it says nothing about it. A packet to port 53 in no connection (`ct state invalid` or `untracked`) is dropped
 7. LAN bypass (only with `--lan-bypass`): accept RFC 1918, link-local and IPv6 unique-local/link-local destinations
 8. Accept loopback destinations, and destinations that are the host's own addresses (`fib daddr type local`)
+8b. Reset any other TCP connection opened before `ttp start`, answered or not, off the alarm counters below. Counted as `cleartext_rejected`
 9. Reject `tcp dport 853` and known DoH resolver IPs on 443 (TCP and UDP). Defence in depth only: a non-bypassed connection has already been redirected to `127.0.0.1` by `nat output`, so these fire only if that redirect failed. Counted as `dot_rejected` / `doh_rejected`
 10. **Kill-Switch**: reject everything else - TCP with a reset, so a connection opened before `ttp start` ends at its next packet; all other protocols with ICMP. Counted as `cleartext_rejected`
 

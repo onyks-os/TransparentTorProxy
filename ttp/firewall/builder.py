@@ -178,12 +178,29 @@ def _build_ruleset(
     # Original direction only: a reply on a redirected connection - the kernel's
     # RST when nothing listens on the DNSPort - still carries proto-dst 53 in its
     # original tuple, but is addressed to the client, not to loopback.
+    # A connection the kernel already knew when the table was loaded (`ct status
+    # confirmed`: this is not its first packet) never passes the redirect. That is
+    # no fault of the redirect, so it is refused first, off the alarm counter,
+    # whatever its state: a LAN resolver that answered before `ttp start` would
+    # otherwise go on being asked in cleartext through the LAN bypass.
+    known_conn = "ct direction original ct status confirmed"
+    # A packet the kernel places in no connection (a reset for one it forgot) has
+    # no original port to match, and the LAN bypass would accept it: by its own port.
+    stray_dns = "ct state { invalid, untracked } meta l4proto { tcp, udp } th dport 53"
+    dns_ipv4 = "ct original proto-dst 53 ip daddr != 127.0.0.0/8"
+    dns_ipv6 = "ct original proto-dst 53 ip6 daddr != ::1"
     unredirected_dns_ipv4 = (
-        "meta l4proto { tcp, udp } ct state new ct direction original ct original proto-dst 53 ip daddr != 127.0.0.0/8 "
+        f'{stray_dns} ip daddr != 127.0.0.0/8 counter name "cleartext_rejected" drop'
+        f'\n            meta l4proto tcp {known_conn} {dns_ipv4} counter name "cleartext_rejected" reject with tcp reset'
+        f'\n            meta l4proto udp {known_conn} {dns_ipv4} counter name "cleartext_rejected" reject'
+        f"\n            meta l4proto {{ tcp, udp }} ct state new ct direction original {dns_ipv4} "
         'counter name "dns_unredirected_rejected" reject'
     )
     unredirected_dns_ipv6 = (
-        "meta l4proto { tcp, udp } ct state new ct direction original ct original proto-dst 53 ip6 daddr != ::1 "
+        f'{stray_dns} ip6 daddr != ::1 counter name "cleartext_rejected" drop'
+        f'\n            meta l4proto tcp {known_conn} {dns_ipv6} counter name "cleartext_rejected" reject with tcp reset'
+        f'\n            meta l4proto udp {known_conn} {dns_ipv6} counter name "cleartext_rejected" reject'
+        f"\n            meta l4proto {{ tcp, udp }} ct state new ct direction original {dns_ipv6} "
         'counter name "dns_unredirected_rejected" reject'
         if ipv6_avail
         else ""
@@ -192,10 +209,11 @@ def _build_ruleset(
     # DoH IP blocks (TCP & QUIC/UDP 443)
     doh_ips_v4 = "{ 1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220 }"
     # The alarm counters (doh_rejected, dot_rejected, dns_unredirected_rejected)
-    # must be unreachable while the redirect works. Only a new connection in its
-    # original direction can show that: a flow opened before `ttp start` never
-    # passes NAT, and the host's reply to an inbound packet from port 853 or a
-    # spoofed DoH address is not a query. UDP is never redirected, so a QUIC
+    # must be unreachable while the redirect works. Only the first packet of a new
+    # connection in its original direction can show that: a flow opened before
+    # `ttp start` never passes NAT, and stays `new` until it is answered (the rule
+    # at 4b takes its packets), and the host's reply to an inbound packet from
+    # port 853 or a spoofed DoH address is not a query. UDP is never redirected, so a QUIC
     # datagram to a DoH address is ordinary blocked cleartext, not an alarm.
     new_conn = "ct state new ct direction original"
     doh_reject_ipv4 = f'ip daddr {doh_ips_v4} tcp dport 443 {new_conn} counter name "doh_rejected" reject'
@@ -349,6 +367,11 @@ def _build_ruleset(
             # until its own timeout. Below 1a and 2a on purpose: IPv6 to a local v6
             # address and DNS DNATed to a local address must still be rejected there.
             fib daddr type local accept
+
+            # 4b. A TCP connection opened before `ttp start`, unanswered or not, never passed
+            # the redirect: refuse it here, before the alarm counters below, which one
+            # retransmitted SYN would otherwise trip. The reset is the one of rule 8.
+            meta l4proto tcp {known_conn} counter name "cleartext_rejected" reject with tcp reset
 
             # 5. DoT (DNS-over-TLS) Leak Prevention: Block direct connections to port 853.
             tcp dport 853 {new_conn} counter name "dot_rejected" reject
