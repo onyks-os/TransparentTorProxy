@@ -2,13 +2,12 @@
 
 This guide provides operational recipes for running multi-distribution integration tests, managing QEMU/KVM virtual machines, and executing Watchdog chaos monkey routines.
 
-All VM scenarios drive QEMU through one module, `scripts/vm/harness.py`. It
-boots a guest from a disposable overlay and a cloud-init seed, runs commands over
-the QEMU guest agent, captures the guest's frames with `filter-dump`, and moves
-the guest between networks. Python scenarios (the VPN qualification) use its
-`Machine` class. Bash scenarios call it through `scripts/vm/lifecycle/vm.sh`,
-which keeps only the guest images, cloud-init, SSH and the TTP install. The
-method names follow the NixOS test driver's `Machine`.
+The VM scenarios drive QEMU through network-sandbox-engine's `nse.vm`: it boots a
+guest from a disposable overlay and a cloud-init seed, runs commands over the QEMU
+guest agent, captures the guest's frames with `filter-dump`, and moves the guest
+between networks. `scripts/vm/machine.py` adds what is TTP's own: the pinned images,
+the provisioning and the TTP install. Only the two-VM VPN qualification still uses
+its own module, `scripts/vm/harness.py`.
 
 ---
 
@@ -44,11 +43,11 @@ runner's kernel and AppArmor policy store. It does not measure native AppArmor
 or a Debian/Arch kernel. No kernel LSM is disabled to run the matrix. To reproduce:
 
 ```bash
-VM_WORK=/tmp/ttp-integration-new scripts/vm/run_integration_vm.sh debian
+VM_WORK=/tmp/ttp-integration-new venv/bin/python scripts/vm/run_integration_vm.py debian
 ```
 
-The work directory must not exist. The VM needs KVM, QEMU, genisoimage, Python,
-OpenSSH and Internet access, uses 4 GiB RAM and a sparse 20 GiB disposable disk,
+The work directory must not exist. The VM needs KVM, QEMU, genisoimage, Python
+with the pinned `network-sandbox-engine`, and Internet access, uses 4 GiB RAM and a sparse 20 GiB disposable disk,
 and records the kernel/engine versions and integration log. Native AppArmor is
 qualified separately below. A container has no real boot, so these tests cannot
 show native lifecycle behaviour; section 3 covers that. Running the direct

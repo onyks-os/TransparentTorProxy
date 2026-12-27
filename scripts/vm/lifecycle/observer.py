@@ -32,7 +32,7 @@ reused port would otherwise read an earlier cleartext phase as a leak. Without
 both beacons every packet is read; the absences are unvouched then anyway.
 
 Several PCAPs are one capture handed from a removed network to the next (see
-``vm_swap_network``): each must be intact, and they are joined in order
+``nse.vm``'s ``swap_network()``): each must be intact, and they are joined in order
 before NSE reads them. No packet can leave between them, because the guest
 has no NIC then.
 
@@ -78,7 +78,7 @@ PERIOD = 0.2
 #: guest is a busy VM on a shared runner; one second is the resolution of the
 #: verdict, not of the firewall.
 MAX_GAP_PERIODS = 5.0
-#: QEMU's filter-dump keeps 128 bytes per frame (vm_capture_start). The probe's
+#: QEMU's filter-dump keeps 128 bytes per frame. The probe's
 #: marker ends well inside them.
 REQUIRED_BYTES = 128
 

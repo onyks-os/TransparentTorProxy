@@ -18,7 +18,7 @@ integration-debian integration-fedora integration-arch: ## Run a distribution's 
 	@mkdir -p "$(INTEGRATION_VM_ROOT)"
 	@distro="$(@:integration-%=%)"; \
 	VM_WORK="$(INTEGRATION_VM_ROOT)/$$distro-$$(date +%s%N)-$$$$" \
-	./scripts/vm/run_integration_vm.sh "$$distro"
+	$(PYTHON) scripts/vm/run_integration_vm.py "$$distro"
 
 integration-all: integration-debian integration-fedora integration-arch ## All three distributions in sequence
 
