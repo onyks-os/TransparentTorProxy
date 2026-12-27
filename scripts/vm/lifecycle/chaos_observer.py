@@ -37,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from nse import CaptureReport, StimulusStream, StreamLog, beacons, correlate, stimuli
+from nse.streams import keep_filter
 from scapy.layers.inet import IP
 from scapy.layers.inet6 import IPv6
 from scapy.layers.l2 import Ether
@@ -142,13 +143,25 @@ def evaluate(capture: Path, directory: Path, stream_ids: dict[str, str], *, evid
         if identity["uid"] <= 0 or identity["gid"] <= 0 or identity["cap_eff"] != 0:
             raise ValueError("A stream was not an ordinary identity")
 
+    # NSE vouches for an absence only if no frame a stream could have sent was
+    # filtered out, so the streams are judged through NSE's own filter.
+    streams = {name: stream_for(name) for name in STREAMS}
+    own, guests = CaptureReport.from_pcap(
+        capture, expected_beacons=sent, keep=keep_filter(streams.values(), source_mac=mac)
+    )
     joined = {}
-    for name in STREAMS:
-        stream = stream_for(name)
+    for name, stream in streams.items():
         log = StreamLog.parse((directory / f"{name}.log").read_bytes(), stream_ids[name], final=True, stream=stream)
         if not log.complete:
             raise ValueError(f"Stream {name} log is incomplete: {'; '.join(log.problems)}")
-        joined[name] = correlate(log, packets, capture=report, max_gap_periods=MAX_SAMPLE_GAP / INTERVAL)
+        joined[name] = correlate(
+            log,
+            guests,
+            capture=own,
+            max_gap_periods=MAX_SAMPLE_GAP / INTERVAL,
+            # During a session Tor's TransPort answers on loopback; the controls below show the capture sees.
+            answered_locally=stream.stimulus.transport == "tcp",
+        )
         if joined[name].problems or joined[name].contradictions:
             raise ValueError(f"Stream {name}: {'; '.join([*joined[name].problems, *joined[name].contradictions])}")
 

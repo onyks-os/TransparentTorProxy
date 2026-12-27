@@ -368,8 +368,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the start are also tested silent then resumed, over IPv6, and with a
   record of what the far side received (T02)
   (`tests/test_nse_boundaries.py`, `tests/test_nse_rules.py`; #224, #226).
-- The `nse` extra leaves out `network-sandbox-engine` 3.3.0, which calls every TCP
-  stream under TTP inconclusive: Tor answers it on the same machine.
+- The `nse` extra requires `network-sandbox-engine>=3.4.0`. The VM observers declare
+  that Tor's TransPort answers TCP on the same machine, only where a session is up,
+  and leave the source ports of each stream to NSE. The scenarios set the guest's disk
+  size instead of layering a larger image over the verified one, and the chaos judge
+  reads the capture through NSE's own filter, without which NSE does not vouch for an
+  absence.
 - The watchdog chaos sweep starts a session again, up to three times and saying
   so in its log, when Tor could not be verified (exit 3). No fault has been
   injected at that point. A start that fails for any other reason, or with an

@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 
 import observer  # noqa: E402
-from machine import DISTROS, base_image, install_package, install_ttp, log, user_data, wait_ready  # noqa: E402
+from machine import DISTROS, MIN_DISK_BYTES, base_image, install_package, install_ttp, log, user_data, wait_ready  # noqa: E402
 from nse import vm  # noqa: E402
 
 AGENTS = "/usr/local/lib/ttp-nse"
@@ -163,7 +163,7 @@ def scenario(
     work.mkdir(parents=True, exist_ok=True)
     chosen = DISTROS[distro]
     image = base_image(work, chosen, cache)
-    with vm.Machine(name, image, work, nics=["user"], memory=2048, cpus=2, user_data=user_data(chosen)) as m:
+    with vm.Machine(name, image, work, memory=2048, cpus=2, user_data=user_data(chosen), disk_size=MIN_DISK_BYTES) as m:
         m.start()
         log("booted")
         wait_ready(m, work)
