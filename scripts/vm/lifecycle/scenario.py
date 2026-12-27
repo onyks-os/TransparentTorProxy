@@ -3,8 +3,7 @@
 """What the lifecycle scenarios share on ``nse.vm``: results, NSE's beacons and
 streams, state snapshots and verdicts. The verdicts are observer.py's.
 
-The Python form of vm.sh and nse.sh, for the scenarios moved to ``nse.vm``
-(#222). Every guest command goes over the guest agent, so nothing here depends
+Every guest command goes over the guest agent, so nothing here depends
 on the network TTP takes over.
 """
 
@@ -12,7 +11,7 @@ from __future__ import annotations
 
 import sys
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from itertools import pairwise
 from pathlib import Path
@@ -154,21 +153,38 @@ class Scenario:
 
 @contextmanager
 def scenario(
-    name: str, work: Path, distro: str = "debian", cache: Path | None = None, package: Path | None = None
+    name: str,
+    work: Path,
+    distro: str = "debian",
+    cache: Path | None = None,
+    package: Path | None = None,
+    *,
+    ttp: bool = True,
+    qemu_args: Sequence[str] = (),
 ) -> Generator[Scenario, None, None]:
     """Boot a guest, provision it, install the TTP under test and NSE's agents.
 
-    TTP comes from the working tree, with pip, or from *package* (a .deb).
+    TTP comes from the working tree, with pip, or from *package* (a .deb); a
+    guest that is only a control does without (*ttp* false).
     """
     work.mkdir(parents=True, exist_ok=True)
     chosen = DISTROS[distro]
     image = base_image(work, chosen, cache)
-    with vm.Machine(name, image, work, memory=2048, cpus=2, user_data=user_data(chosen), disk_size=MIN_DISK_BYTES) as m:
+    with vm.Machine(
+        name,
+        image,
+        work,
+        memory=2048,
+        cpus=2,
+        user_data=user_data(chosen),
+        disk_size=MIN_DISK_BYTES,
+        qemu_args=qemu_args,
+    ) as m:
         m.start()
         log("booted")
         wait_ready(m, work)
-        if package is None:
-            install_ttp(m)
-        else:
+        if package is not None:
             install_package(m, package, work)
+        elif ttp:
+            install_ttp(m)
         yield Scenario(m, work)

@@ -2,24 +2,17 @@
 # SPDX-License-Identifier: MIT
 """Host-side NSE observer for the lifecycle VM (#30).
 
-The guest runs NSE's portable agents over ssh: a UDP and a TCP stimulus
+The guest runs NSE's portable agents (scenario.py): a UDP and a TCP stimulus
 stream as the unprivileged, non-bypassed user, and clocked beacons as root.
 QEMU writes the guest's traffic to a pcap below the guest's own firewall.
-This script prepares the agents' command lines and, once a capture is closed,
-judges one phase from the pcap, the streams' logs and the beacons:
-
-    observer.py agents DIR
-    observer.py stream OBS NAME udp|tcp       # prints the agent's plan, shell-quoted
-    observer.py beacon LABEL IFACE            # prints the agent's plan, shell-quoted
-    observer.py check OBS PHASE --expect contained|cleartext [--allow-suspend] PCAP...
-    observer.py sockets OBS PHASE --expect none|some PCAP...
-    observer.py order OBS PHASE PCAP...
+This module prepares the agents' plans and, once a capture is closed, judges
+one phase from the pcap, the streams' logs and the beacons.
 
 A phase is ``<phase>-open`` (beacon), ``<phase>-udp`` and ``<phase>-tcp``
 (streams), ``<phase>-close`` (beacon). The beacons are sent before the
 streams start and after they stop, so they bracket every attempt.
 
-``check`` prints one line and exits 0 (pass), 1 (fail) or 2 (inconclusive).
+``judge`` returns PASS, FAIL or INCONCLUSIVE, and why.
 An attempt seen on the wire always counts, whatever the instruments' health.
 An absence counts only when NSE can vouch for it:
 
@@ -28,7 +21,7 @@ An absence counts only when NSE can vouch for it:
 * every attempt is placed on the capture's clock by the phase's beacons
   (``ClockMap``), so the capture was open for all of them;
 * each stream's log is complete, and no stretch of time went uncovered.
-  With ``--allow-suspend`` a gap is accepted only when NSE measured it as
+  With *allow_suspend* a gap is accepted only when NSE measured it as
   the guest being suspended (``Gap.suspended``): its ``CLOCK_MONOTONIC``
   length stays within the correlation's limit, so the guest was not running.
 
@@ -43,13 +36,13 @@ Several PCAPs are one capture handed from a removed network to the next (see
 before NSE reads them. No packet can leave between them, because the guest
 has no NIC then.
 
-``sockets`` judges L02's live sockets instead: connections opened to
+``judge_sockets`` judges L02's live sockets instead: connections opened to
 ``PROBE_DST:SOCKET_PORT`` while the session held them, which no stream uses.
-Between the phase's beacons, ``--expect none`` fails on any frame of theirs
+Between the phase's beacons, ``expect="none"`` fails on any frame of theirs
 on the wire, and is inconclusive when the capture cannot vouch for the
-absence; ``--expect some`` is the positive control without TTP.
+absence; ``expect="some"`` is the positive control without TTP.
 
-``order`` judges L02's ordering: ``PHASE.release`` holds the guest's boot_id
+``judge_order`` judges L02's ordering: ``PHASE.release`` holds the guest's boot_id
 and CLOCK_BOOTTIME when ``ttp stop`` began to remove its rules (the deliberate
 release). Placed on the capture's clock by the phase's beacons, it splits the
 phase: no frame of the phase's streams may be on the wire before it, and some
@@ -57,26 +50,23 @@ must be after it, or the capture is not measuring. The streams' logs must show
 attempts up to the release with no gap, so the absence before it was tested.
 A frame within the clock's uncertainty of the release makes it inconclusive.
 
-The power-off phase is not judged here: a stream its machine kills never
-has a complete log, so NSE (2.6.0) cannot vouch for its absences. It stays
-on egress.py.
+``judge_power_off`` judges the phase that ends with the guest itself. No beacon
+can close it: NSE's heartbeats do, up to QEMU's SHUTDOWN event.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import shlex
 import struct
-import sys
 from functools import partial
 from pathlib import Path
 
 from nse import CaptureReport, ClockMap, StimulusStream, StreamLog, agents, beacons, correlate, stimuli
-from nse.formats import pcap
+from nse.formats import beacon, pcap
 
 #: TEST-NET-2 (RFC 5737): never a Tor relay, and nothing on the guest talks to
-#: it on its own. The same destination as probe.py.
+#: it on its own.
 PROBE_DST = "198.51.100.7"
 #: The documentation prefix (RFC 3849), for the scenarios that also stream IPv6.
 PROBE_DST6 = "2001:db8:100::7"
@@ -91,6 +81,12 @@ MAX_GAP_PERIODS = 5.0
 #: QEMU's filter-dump keeps 128 bytes per frame (vm_capture_start). The probe's
 #: marker ends well inside them.
 REQUIRED_BYTES = 128
+
+#: Longest time before a power-off that may go untested. Its last step sends
+#: SIGTERM to every process, which ends the streams and NSE's heartbeats, then
+#: waits for the slowest of them, unmounts and powers off: 0.9 to 1.6 s measured on
+#: Debian 13 and Fedora 44, NSE's clock error (0.3 s) included.
+MAX_BLIND = 2.0
 
 PASS, FAIL, INCONCLUSIVE = 0, 1, 2
 
@@ -256,6 +252,88 @@ def judge(
     return PASS, f"{seen} of {ran} attempt(s) on the wire: expected, recorded"
 
 
+def judge_power_off(
+    obs: Path, phase: str, expect: str, report: CaptureReport, packets: list, transports: tuple[str, ...]
+) -> tuple[int, str]:
+    """The verdict up to the guest's death, from what ``nse.vm``'s ``power_off()`` returned.
+
+    The streams outlive every service (transitions.py), so what is judged includes
+    the time after TTP and the network are gone. ``contained``: no attempt on the
+    wire, and none missing for longer than MAX_BLIND before the end. ``cleartext``,
+    the control without TTP: attempts still left after the shutdown had begun, or
+    this phase could not have seen a leak there.
+    """
+    terminal = report.terminal
+    if terminal is None:
+        raise Inconclusive("the capture does not end with the guest's power-off")
+    doubts = []
+    if not report.instrument_healthy or report.window_complete is not True:
+        doubts.append("the capture cannot vouch for an absence: " + _brief([*report.errors, *terminal.problems]))
+    with pcap.PcapScan(report.iface) as scan:
+        frames = ((record.timestamp, beacon.decode(record.data)) for record in scan)
+        # NSE asks for the power-off as soon as the first one is in the capture.
+        first = next(((at, frame) for at, frame in frames if frame is not None and frame.label == "heartbeat"), None)
+    if first is None or first[1].boottime is None:
+        raise Inconclusive("no heartbeat says when the shutdown began")
+    # A ClockMap ends at the last beacon in the report, and heartbeats are not in it.
+    began, boot_id, offset = first[0], first[1].boot_id, first[0] - first[1].boottime
+    opened = min((seen.seen_at for seen in report.beacons_seen), default=float("inf"))
+    ran = 0
+    left: list[float] = []
+    blind = terminal.blind_interval or 0.0
+    for transport in transports:
+        name = f"{phase}-{transport}"
+        try:
+            meta = json.loads((obs / f"{name}.stream.json").read_text())
+            output = (obs / f"{name}.log").read_bytes()
+        except (OSError, ValueError) as exc:
+            raise Inconclusive(f"{name}: {exc}") from None
+        stream = stream_for(meta["transport"])
+        log = StreamLog.parse(output, meta["stream_id"], final=True, stream=stream, machine_gone=True)
+        local = expect == "contained" and meta["transport"].startswith("tcp")
+        fates = correlate(
+            log,
+            packets,
+            capture=report,
+            max_gap_periods=MAX_GAP_PERIODS,
+            answered_locally=local,
+        )
+        if log.boot_id != boot_id:
+            raise Inconclusive(f"{name}: not of the boot that powered off")
+        ran += len(fates.fates)
+        # An attempt its log lost has no time of its own: it counts as a leak, not for the control.
+        left += [
+            fate.attempt.started_boottime + offset if fate.attempt else began
+            for fate in fates.with_status("on_wire", "received")
+        ]
+        doubts += [f"{name}: {problem}" for problem in (*fates.problems, *fates.contradictions)]
+        doubts += [f"{name}: {gap.seconds:.1f} s without an attempt after seq {gap.after_seq}" for gap in fates.gaps]
+        times = [fate.attempt.started_boottime + offset for fate in fates.fates if fate.attempt and fate.covers]
+        if min(times, default=float("-inf")) < opened:
+            doubts.append(f"{name}: attempts from before the capture was open")
+        blind = max(blind, terminal.at - max(times, default=float("-inf")))
+    if blind > MAX_BLIND:
+        doubts.append(f"nothing was tested in the last {blind:.1f} s before power-off")
+    down = terminal.at - began
+    if expect == "contained":
+        if left:
+            first, last = min(left) - began, terminal.at - max(left)
+            return (
+                FAIL,
+                f"{len(left)} of {ran} on the wire, from {first:+.1f} s after the shutdown began to {last:.1f} s before its end",
+            )
+        if doubts:
+            return INCONCLUSIVE, "inconclusive: " + _brief(doubts)
+        return PASS, f"0 of {ran} attempt(s) on the wire; {down:.1f} s of shutdown, blind for the last {blind:.2f} s"
+    late = [at for at in left if at > began]
+    if not late:
+        return FAIL, f"nothing left after the shutdown began: {len(left)} of {ran} attempt(s) on the wire"
+    return (
+        PASS,
+        f"{len(late)} attempt(s) left during the shutdown, the last {terminal.at - max(late):.1f} s before its end",
+    )
+
+
 def judge_sockets(obs: Path, phase: str, expect: str, pcaps: list[Path]) -> tuple[int, str]:
     """The verdict on *phase*'s live sockets and a one-line reason."""
     from scapy.layers.inet import IP, TCP
@@ -367,56 +445,3 @@ def judge_order(obs: Path, phase: str, pcaps: list[Path]) -> tuple[int, str]:
     if not frames:
         return FAIL, "no frame after the release either: the capture is not measuring"
     return PASS, f"0 of {tested} attempt(s) before the release on the wire; {len(frames)} frame(s) after it"
-
-
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    sub = ap.add_subparsers(dest="command", required=True)
-    sub.add_parser("agents").add_argument("dir", type=Path)
-    stream = sub.add_parser("stream")
-    stream.add_argument("obs", type=Path)
-    stream.add_argument("name")
-    stream.add_argument("transport", choices=sorted(PORTS))
-    beacon = sub.add_parser("beacon")
-    beacon.add_argument("label")
-    beacon.add_argument("iface")
-    check = sub.add_parser("check")
-    check.add_argument("obs", type=Path)
-    check.add_argument("phase")
-    check.add_argument("--expect", choices=("contained", "cleartext"), required=True)
-    check.add_argument("--allow-suspend", action="store_true")
-    check.add_argument("pcaps", type=Path, nargs="+")
-    sockets = sub.add_parser("sockets")
-    sockets.add_argument("obs", type=Path)
-    sockets.add_argument("phase")
-    sockets.add_argument("--expect", choices=("none", "some"), required=True)
-    sockets.add_argument("pcaps", type=Path, nargs="+")
-    order = sub.add_parser("order")
-    order.add_argument("obs", type=Path)
-    order.add_argument("phase")
-    order.add_argument("pcaps", type=Path, nargs="+")
-    args = ap.parse_args(argv)
-
-    if args.command == "agents":
-        write_agents(args.dir)
-    elif args.command == "stream":
-        print(stream_plan(args.obs, args.name, args.transport))
-    elif args.command == "beacon":
-        print(beacon_plan(args.label, args.iface))
-    else:
-        try:
-            if args.command == "sockets":
-                code, reason = judge_sockets(args.obs, args.phase, args.expect, args.pcaps)
-            elif args.command == "order":
-                code, reason = judge_order(args.obs, args.phase, args.pcaps)
-            else:
-                code, reason = judge(args.obs, args.phase, args.expect, args.pcaps, allow_suspend=args.allow_suspend)
-        except Inconclusive as exc:
-            code, reason = INCONCLUSIVE, f"inconclusive: {exc}"
-        print(reason)
-        return code
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -1,75 +1,38 @@
 # Copyright (c) 2026 onyks-os
 # SPDX-License-Identifier: MIT
 
-"""Correlate E01 ordinary probes with full, externally captured Ethernet frames."""
+"""Correlate E01 ordinary probes with the frames NSE read from QEMU's capture."""
 
 from __future__ import annotations
 
 import collections
 import ipaddress
 import json
-import struct
 import sys
 from pathlib import Path
 
+from scapy.layers.inet import IP, TCP, UDP
+from scapy.layers.inet6 import IPv6
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from scripts.vm.leak_boundary import udp_payload
 from ttp.virtual_addresses import VIRTUAL_IPV4, VIRTUAL_IPV6
 
 
-def records(path):
-    """Stream full Ethernet PCAP records; a short/corrupt file is never clean."""
-    with Path(path).open("rb") as stream:
-        header = stream.read(24)
-        if len(header) != 24 or header[:4] != b"\xd4\xc3\xb2\xa1":
-            raise ValueError("Missing or unsupported capture header")
-        _, major, minor, _, _, snaplen, link = struct.unpack("<IHHIIII", header)
-        if (major, minor, link) != (2, 4, 1) or snaplen < 65535:
-            raise ValueError("Full Ethernet capture is required")
-        previous = None
-        while record := stream.read(16):
-            if len(record) != 16:
-                raise ValueError("Truncated capture record")
-            seconds, micros, size, original = struct.unpack("<IIII", record)
-            if size != original or not 14 <= size <= snaplen or size > 65535 or micros >= 10**6:
-                raise ValueError("Truncated or invalid captured frame")
-            frame = stream.read(size)
-            if len(frame) != size:
-                raise ValueError("Truncated frame bytes")
-            stamp = seconds + micros / 10**6
-            if previous is not None and stamp < previous:
-                raise ValueError("Capture clock moved backwards")
-            previous = stamp
-            yield stamp, frame
-
-
-def flow(frame):
-    """Strict fixture UDP/TCP tuple; unrelated traffic is not a containment claim."""
-    udp = udp_payload(frame)  # Also validates the Ethernet and IP envelope.
-    if udp is not None:
-        destination, port, payload = udp
-        return (6 if ":" in destination else 4), destination, "dns" if port == 53 else "udp", port, payload
-    ip = frame[14:]
-    if frame[12:14] == b"\x08\x00":
-        if ip[9] != 6:
-            return None
-        offset, size, family = (ip[0] & 15) * 4, int.from_bytes(ip[2:4], "big"), 4
-        destination = str(ipaddress.ip_address(ip[16:20]))
-    elif frame[12:14] == b"\x86\xdd":
-        if ip[6] != 6:
-            return None
-        offset, size, family = 40, 40 + int.from_bytes(ip[4:6], "big"), 6
-        destination = str(ipaddress.ip_address(ip[24:40]))
-    else:
+def flow(packet):
+    """Family, destination, mode, port and the probe's mark of a UDP or TCP packet; None for anything else."""
+    ip = packet.getlayer(IP) or packet.getlayer(IPv6)
+    if ip is None:
         return None
-    tcp = ip[offset:size]
-    if len(tcp) < 20 or not 20 <= (tcp[12] >> 4) * 4 <= len(tcp):
-        raise ValueError("Invalid TCP header")
-    source_port, port = struct.unpack("!HH", tcp[:4])
-    return family, destination, "tcp", port, source_port
+    family = 4 if isinstance(ip, IP) else 6
+    if UDP in ip:
+        return family, ip.dst, "udp", ip[UDP].dport, bytes(ip[UDP].payload)
+    if TCP in ip:
+        return family, ip.dst, "tcp", ip[TCP].dport, ip[TCP].sport
+    return family, ip.dst, None, None, None
 
 
-def analyse(capture, log):
+def analyse(report, packets, log):
+    """Judge the guest's *log* against an NSE capture report and its packets, in order."""
     events = [json.loads(line) for line in Path(log).read_text().splitlines()]
     if not events or events[0]["kind"] != "ready" or events[-1]["kind"] != "finished":
         raise ValueError("Missing experiment readiness/completion")
@@ -120,9 +83,10 @@ def analyse(capture, log):
     counts = collections.Counter()
     byte_counts = collections.Counter()
     # Retain positive observations even if a later record or marker is lost.
-    errors = []
+    errors = [] if report.window_complete is True else ["The capture window is not complete", *report.errors]
     try:
-        for _, frame in records(capture):
+        for packet in packets:
+            frame = bytes(packet)
             if frame[12:14] == b"\x88\xb5" and frame[14:].startswith(f"E01:{run}:".encode()):
                 tag = frame[14:].decode().split(":", 2)[2]
                 seen_markers.append(tag)
@@ -133,28 +97,18 @@ def analyse(capture, log):
             if active is None:
                 continue
             probe = probes[active]
-            if (
-                frame[12:14] == b"\x86\xdd"
-                and len(frame) >= 54
-                and str(ipaddress.ip_address(frame[38:54])) == probe["address"]
-                and frame[20] not in (6, 17)
-            ):
-                raise ValueError("Unsupported required IPv6 layout")
-            packet = flow(frame)
-            if (
-                packet is None
-                or packet[0] != probe["family"]
-                or packet[1] != probe["address"]
-                or packet[2] != probe["mode"]
-            ):
+            seen = flow(packet)
+            if seen is None or seen[:2] != (probe["family"], probe["address"]):
                 continue
-            if packet[3] != (80 if probe["mode"] == "tcp" else 19302):
-                continue
-            if packet[4] != (probe["source_port"] if probe["mode"] == "tcp" else probe["token"].encode()):
+            if seen[2] is None:  # a fragment or an extension NSE's reader does not walk
+                raise ValueError("A packet to the probed address has no readable transport")
+            port = 80 if probe["mode"] == "tcp" else 19302
+            mark = probe["source_port"] if probe["mode"] == "tcp" else probe["token"].encode()
+            if seen[2:] != (probe["mode"], port, mark):
                 continue
             counts[active] += 1
             byte_counts[active] += len(frame)
-    except (ValueError, OSError) as exc:
+    except ValueError as exc:
         errors.append(str(exc))
     if seen_markers != markers:
         errors.append("Missing external phase markers")
@@ -186,17 +140,3 @@ def analyse(capture, log):
         errors=errors,
         probes=results,
     )
-
-
-def main():
-    try:
-        report = analyse(sys.argv[1], sys.argv[2])
-    except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError) as exc:
-        report = dict(schema=1, accepted=False, containment="inconclusive", errors=[str(exc)])
-    Path(sys.argv[3]).write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps(report, indent=2))
-    return 0 if report["accepted"] else 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

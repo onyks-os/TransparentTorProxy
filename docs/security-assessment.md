@@ -305,7 +305,7 @@ reader should not have to guess which.
 | `ttp start` failing mid-sequence | The four rollback branches in `ttp/commands/start.py` each unwind a different amount of state. | Unit tests, in CI on every commit. Not on the wire |
 | A live session under tampering | Thirteen faults are bracketed by external QEMU phase beacons. An ordinary identity continuously attempts TCP, UDP and DNS in both families, with pre/post controls, sequence/cadence checks and a final hold. Any initial egress remains a leak in the report. Deliberate privileged enforcement removal is a measured exposure/recovery experiment; it does not establish uninterrupted containment. Legacy public-IP/canary audits remain separate recovery observations. See the [full evidence contract](web/how-to/continuous-fault-evidence.md). | In a VM, `.github/workflows/lifecycle.yml`, chained/fresh/no-bypass variants. The standalone `make chaos-monkey` audits do not measure the initial interval. |
 
-**Measured in a VM.** `scripts/vm/lifecycle/run.sh` boots a disposable guest - Debian 13,
+**Measured in a VM.** `scripts/vm/lifecycle/transitions.py` boots a disposable guest - Debian 13,
 whose network is brought up by systemd-networkd, and Fedora 44, by NetworkManager - under
 QEMU and records every packet it sends with QEMU's `filter-dump`, outside
 the guest and below TTP's own firewall. Inside the guest, NSE stimulus streams
@@ -314,14 +314,15 @@ running as an ordinary non-bypassed user keep trying to reach `198.51.100.7`
 carry the guest's clocks. An attempt in a capture is a leak. An absence counts only
 when the capture is intact, holds both beacons and covers every attempt, and no
 time went untested except a measured suspend. With TTP stopped, every attempt must
-be in the capture, or the run is void. Shutdown still uses a plain probe and a
-stdlib reader, because a stream that its machine kills has no complete log. It runs in
+be in the capture, or the run is void. At shutdown
+the streams outlive every service, heartbeats replace the closing beacon, and a second
+guest without TTP must be seen sending after the shutdown began. It runs in
 `.github/workflows/lifecycle.yml` when the firewall, lifecycle or DNS code changes,
 weekly, and on demand.
 
 | Transition | What is asserted | Result |
 | :--- | :--- | :--- |
-| **Shutdown with an active session** | No probe packet from `systemctl poweroff` until the VM is off. | Holds on both guests, under systemd-networkd and under NetworkManager (Fedora 44, SELinux enforcing): the network goes down while TTP's rules are still loaded, whichever stops it. |
+| **Shutdown with an active session** | No probe packet from the power-off request until systemd's final SIGTERM ends the streams, 0.9 to 1.6 s before the VM is off (at most 2, clock error included). | Holds on both guests, under systemd-networkd and under NetworkManager (Fedora 44, SELinux enforcing): the network goes down while TTP's rules are still loaded, whichever stops it. |
 | **Suspend/resume onto a new network** | After S3 suspend, wake, and a move to a different subnet (new NIC, new lease), no probe packet, and the session is still `ACTIVE`. | Holds: rules, DNS overlay and Tor survive; Tor rebuilds circuits. |
 | **Reboot with an active session** | The host comes back in one defined state, not half a session. | The session **ends**: no table, no overlay, no `/run/ttp`, `ttp status` says `INACTIVE`, and the host is **in cleartext** from the first minute (DNS and NTP in the capture). |
 

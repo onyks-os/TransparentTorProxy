@@ -13,16 +13,19 @@ pass.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+sys.path[:0] = [str(HERE.parent), str(HERE.parents[2])]
 
 from machine import DISTROS, MIN_DISK_BYTES, ROOT, base_image, guest_file, install_ttp, log, user_data, wait_ready  # noqa: E402
 from nse import vm  # noqa: E402
+
+from scripts.vm.automap.capture import analyse  # noqa: E402
 
 GUEST_RUN = (
     "systemd-run --quiet --unit=ttp-automap /bin/sh -c "
@@ -60,30 +63,21 @@ def main() -> int:
             guest_file(m, "/var/tmp/automap-errors.log", work / "automap-errors.log")
             log(f"no result from the guest within {DEADLINE} s")
             return 1
-        report, _packets = m.stop_capture(required_bytes=65535)
+        report, packets = m.stop_capture(required_bytes=65535)
         # The machine's only capture; kept under the name the CI artifact expects.
         (m.work / "capture-1.pcap").replace(work / "automap.pcap")
         guest_file(m, "/var/tmp/automap.jsonl", work / "automap.jsonl")
         guest_file(m, "/var/tmp/automap-errors.log", work / "automap-errors.log")
         rc = m.succeed("cat /var/tmp/automap.rc").strip()
         m.execute("sync")
-    if report.window_complete is not True:
-        log(f"the capture window is not complete: {report}")
-        return 1
-    judged = subprocess.run(
-        [
-            sys.executable,
-            str(HERE / "capture.py"),
-            str(work / "automap.pcap"),
-            str(work / "automap.jsonl"),
-            str(work / "automap-report.json"),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    (work / "automap-summary.log").write_text(judged.stdout + judged.stderr)
-    print(judged.stdout + judged.stderr, end="")
-    return 0 if rc == "0" and judged.returncode == 0 else 1
+    try:
+        result = analyse(report, packets, work / "automap.jsonl")
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        result = {"schema": 1, "accepted": False, "containment": "inconclusive", "errors": [str(exc)]}
+    text = json.dumps(result, indent=2)
+    (work / "automap-report.json").write_text(text + "\n")
+    print(text)
+    return 0 if rc == "0" and result["accepted"] else 1
 
 
 if __name__ == "__main__":

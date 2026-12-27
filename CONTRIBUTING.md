@@ -189,7 +189,7 @@ In these cases, the contributor **must**:
 
 - Add new unit tests to cover the functionality.
 - Update existing tests if the expected behavior changes.
-- Run the suite that covers the change locally where you can (`make test-nse` for the ruleset, `scripts/vm/lifecycle/run.sh` for lifecycle behaviour); CI runs them all regardless.
+- Run the suite that covers the change locally where you can (`make test-nse` for the ruleset, `scripts/vm/lifecycle/transitions.py` for lifecycle behaviour); CI runs them all regardless.
 
 Pull requests will be blocked from merging if tests do not sufficiently cover the changes.
 
