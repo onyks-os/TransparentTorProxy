@@ -8,6 +8,9 @@ import socket
 import struct
 
 import pytest
+
+pytest.importorskip("nse", minversion="3.4.0")
+
 from nse import beacons
 from nse.formats.beacon import clocked_frame
 from nse.models.capture_report import CaptureReport

@@ -177,6 +177,21 @@ def user_data(distro: Distro) -> str:
     )
 
 
+def _wait_for_commands(m: vm.Machine, timeout: float = 120) -> None:
+    """Wait until the guest agent may run commands. On SELinux it answers before it
+    may, and is restarted meanwhile (UNCONFINED_AGENT): a call then gets no reply."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if m.execute("cloud-init --version", timeout=30)[0] == 0:
+                return
+        except (OSError, TimeoutError, vm.MachineError) as exc:
+            log(f"the guest agent dropped a command: {exc}")
+        if time.monotonic() > deadline:
+            raise vm.MachineError(f"the guest agent runs no command after {timeout:g} s")
+        time.sleep(1)
+
+
 def wait_ready(m: vm.Machine, work: Path, timeout: float = 900) -> None:
     """Wait for the guest agent, then for cloud-init to finish without a real error.
 
@@ -188,8 +203,7 @@ def wait_ready(m: vm.Machine, work: Path, timeout: float = 900) -> None:
     keeps failing.
     """
     m.wait_for_agent(timeout)
-    # On SELinux the agent answers before it may run anything (UNCONFINED_AGENT).
-    m.wait_until_succeeds("cloud-init --version", 120)
+    _wait_for_commands(m)
     report = work / "cloud-init.txt"
     status, out = m.execute("timeout 900 cloud-init status --wait --long 2>&1", timeout=960)
     report.write_text(out)
