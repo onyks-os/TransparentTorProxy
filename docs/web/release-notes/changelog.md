@@ -327,6 +327,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- In the VM scenarios each TCP stream has source ports of its own. Consecutive
+  phases shared them, so a phase could find its ports held by the connections of
+  the one before, send nothing for over a second, and end inconclusive (#225).
 - A VM job reloads and restarts the machine's own firewall managers during a
   session (N03): ufw, firewalld, Docker and `wg-quick`, in both address families,
   and `nftables.service`, whose exposure it reports

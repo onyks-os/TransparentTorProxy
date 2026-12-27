@@ -11,6 +11,7 @@ time and requires the verdict to say so.
 
 from __future__ import annotations
 
+import itertools
 import json
 import secrets
 import shlex
@@ -456,3 +457,18 @@ def test_ipv6_streams_go_to_the_ipv6_destination() -> None:
         assert observer.stream_for(transport).stimulus.host == observer.PROBE_DST6
     with pytest.raises(ValueError, match="unknown transport"):
         observer.stream_for("sctp")
+
+
+def test_tcp_streams_of_one_run_never_share_source_ports(tmp_path) -> None:
+    """A phase must not meet the ports the one before left in TIME_WAIT: its attempts could not run."""
+    transports = ["udp", "tcp", "udp6", "tcp6"] * 3
+    starts = []
+    for number, transport in enumerate(transports):
+        plan = json.loads(shlex.split(observer.stream_plan(tmp_path, f"{number}-{transport}", transport))[0])
+        if transport.startswith("tcp"):
+            starts.append(plan["source_port"])
+    assert min(b - a for a, b in itertools.pairwise(sorted(starts))) >= observer.SOURCE_PORTS
+    # Linux picks the ports of other programs from 32768 up.
+    assert min(starts) > 1024 and max(starts) + observer.SOURCE_PORTS < 32768
+    last = observer.FIRST_SOURCE_PORT + observer.SOURCE_PORTS * observer.SOURCE_RANGES
+    assert last <= 32768
