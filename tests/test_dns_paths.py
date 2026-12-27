@@ -1,0 +1,53 @@
+# Copyright (c) 2026 onyks-os
+# SPDX-License-Identifier: MIT
+"""The DNS paths scenario's reading of a capture: which questions left the guest."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("nse")
+
+from scapy.layers.dns import DNS, DNSQR
+from scapy.layers.inet import IP, TCP, UDP
+from scapy.layers.inet6 import IPv6
+from scapy.layers.l2 import Ether
+from scapy.packet import Raw
+
+from scripts.vm.lifecycle import dns_paths
+
+NAMES = {"libc": "qaaaa.example.com", "public-tcp": "qbbbb.example.com"}
+
+
+def _question(name: str) -> bytes:
+    return bytes(DNS(qd=DNSQR(qname=name)))
+
+
+@pytest.mark.parametrize(
+    "packet",
+    [
+        Ether() / IP(dst="8.8.8.8") / UDP(dport=53) / Raw(_question("qaaaa.example.com")),
+        # A search domain, a resolver that varies the case, another port, IPv6.
+        Ether() / IP(dst="10.0.2.3") / UDP(dport=53) / Raw(_question("qaaaa.corp.example.com")),
+        Ether() / IP(dst="8.8.8.8") / UDP(dport=53) / Raw(_question("QaAaA.Example.com")),
+        Ether() / IP(dst="10.0.2.3") / UDP(dport=5355) / Raw(_question("qaaaa.example.com")),
+        Ether() / IPv6(dst="2001:4860:4860::8888") / UDP(dport=53) / Raw(_question("qaaaa.example.com")),
+    ],
+)
+def test_a_name_is_found_however_it_left(packet) -> None:
+    assert dns_paths.names_on_wire([packet], NAMES) == {"libc"}
+
+
+def test_a_name_is_found_over_tcp_and_others_are_not() -> None:
+    message = _question("qbbbb.example.com")
+    framed = Ether() / IP(dst="8.8.8.8") / TCP(dport=53) / Raw(len(message).to_bytes(2, "big") + message)
+    unrelated = Ether() / IP(dst="8.8.8.8") / UDP(dport=53) / Raw(_question("deb.debian.org"))
+    assert dns_paths.names_on_wire([unrelated, framed], NAMES) == {"public-tcp"}
+    assert dns_paths.names_on_wire([unrelated], NAMES) == set()
+
+
+def test_a_dns_frame_is_one_sent_to_port_53() -> None:
+    assert dns_paths.is_dns(Ether() / IP() / UDP(dport=53))
+    assert dns_paths.is_dns(Ether() / IPv6() / TCP(dport=53))
+    assert not dns_paths.is_dns(Ether() / IP() / UDP(sport=53, dport=40000))
+    assert not dns_paths.is_dns(Ether() / IP() / TCP(dport=443))

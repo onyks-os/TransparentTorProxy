@@ -211,6 +211,20 @@ Debian only:
 VM_WORK=~/.cache/ttp-firewall-vm python3 scripts/vm/lifecycle/firewall_managers.py
 ```
 
+### DNS paths
+
+`scripts/vm/lifecycle/dns_paths.py` asks for names in every way an ordinary program
+can: libc, systemd-resolved, and `dig` straight to public and LAN resolvers over UDP
+and TCP. Every name is new, so no cache answers it, and is then looked for in the
+capture. It does so without TTP, in a default session, after a second link and a new
+resolver appear, over a static `/etc/resolv.conf`, and with TTP's table deleted. It
+also checks which record types are answered, that an explicit `DNSSEC=yes` refuses the
+start, and that `/etc/resolv.conf` comes back as it was. Debian only:
+
+```bash
+VM_WORK=~/.cache/ttp-dns-vm python3 scripts/vm/lifecycle/dns_paths.py
+```
+
 ### Required VPN with real Tor
 
 `scripts/vm/vpn/run.py` provisions two fresh Debian 13 cloud VMs. One runs a
