@@ -96,7 +96,11 @@ def observe(s: Scenario, phase: str, setup: str, change: str, after: float = AFT
     time.sleep(after)
     s.streams_stop(phase, FOUR)
     s.beacon(f"{phase}-close")
-    _status, state = s.m.execute("ip route; ip -6 route; nft list ruleset; ttp status")
+    # The status names the failed component; only the journal says what failed.
+    _status, state = s.m.execute(
+        "ip route; ip -6 route; nft list ruleset; ttp status; "
+        "journalctl -b -u ttp-watchdog --no-pager -o short-precise | tail -n 60"
+    )
     (s.work / f"firewall-{phase}.txt").write_text(state)
 
 

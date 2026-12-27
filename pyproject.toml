@@ -84,7 +84,9 @@ nse = [
     # capture, which is every TCP stream under TTP (NetworkSandboxEngine#159).
     # The upper bound is a real bound: 2.0.0 already rewrote
     # run_test_pipeline's signature once.
-    "network-sandbox-engine>=3.2.0,!=3.3.0,<4",
+    # Below 3.4 only until the chaos judge reads captures through NSE's own filter,
+    # which 3.4.0 requires; the next change to this file lifts it.
+    "network-sandbox-engine>=3.2.0,!=3.3.0,<3.4",
     "pyroute2",
 ]
 

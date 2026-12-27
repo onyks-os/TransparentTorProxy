@@ -139,7 +139,7 @@ What they assert and what they found is in section 4.3 of the
 
 ## The dependency, and why it is pinned hard
 
-`network-sandbox-engine>=3.2.0,!=3.3.0,<4`. The floor is not a preference. 3.3.0 is left
+`network-sandbox-engine>=3.2.0,!=3.3.0,<3.4`. The floor is not a preference. 3.3.0 is left
 out because it cannot judge a stream that a proxy on the same machine answers
 ([NetworkSandboxEngine#159](https://github.com/onyks-os/NetworkSandboxEngine/issues/159)).
 
