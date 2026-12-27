@@ -6,8 +6,7 @@ The VM scenarios drive QEMU through network-sandbox-engine's `nse.vm`: it boots 
 guest from a disposable overlay and a cloud-init seed, runs commands over the QEMU
 guest agent, captures the guest's frames with `filter-dump`, and moves the guest
 between networks. `scripts/vm/machine.py` adds what is TTP's own: the pinned images,
-the provisioning and the TTP install. Only the two-VM VPN qualification still uses
-its own module, `scripts/vm/harness.py`.
+the provisioning and the TTP install.
 
 ---
 
@@ -235,12 +234,13 @@ VM_WORK=~/.cache/ttp-dns-vm python3 scripts/vm/lifecycle/dns_paths.py
 `scripts/vm/vpn/run.py` provisions two fresh Debian 13 cloud VMs. One runs a
 WireGuard peer, DHCP and Internet forwarding; the other runs NetworkManager,
 the required VPN and TTP. Nothing changes the host's firewall or resolver.
-The client's provisioning NIC is disabled before measurements. QEMU Guest
-Agent controls the protected guest over virtio-serial, so the test needs no
-SSH exception in the VPN guard.
+The client's provisioning NIC is disabled before measurements. All commands and
+copies go through the QEMU guest agent, over virtio-serial: no SSH is involved,
+and the VPN guard needs no exception for the test.
 
-Requirements: Python 3.12+, KVM access, `qemu-system-x86_64`, `qemu-img`,
-`genisoimage`, OpenSSH and Internet access from the guests. Supply the official
+Requirements: Python 3.12+ with the locked `network-sandbox-engine`, KVM access,
+`qemu-system-x86_64`, `qemu-img`, `genisoimage` and Internet access from the
+guests. Supply the official
 Debian 13 genericcloud AMD64 image and its matching published `SHA512SUMS`:
 
 ```bash
@@ -253,7 +253,9 @@ python3 scripts/vm/vpn/run.py \
 
 The work directory must not exist. The base image is read-only and its checksum
 is checked before boot; this harness does not authenticate the checksum list's
-signature. Obtain both from the [Debian cloud image service](https://cloud.debian.org/images/cloud/).
+signature. `nse.vm` also refuses an image that another user could replace,
+directly or through a directory above it.
+Obtain both from the [Debian cloud image service](https://cloud.debian.org/images/cloud/).
 Source installation uses the repository's hashed dependency locks. Only tracked
 files are copied into the guest. Public network or Tor failures fail the run;
 there is no automatic fallback to an offline success.
@@ -266,8 +268,10 @@ empty captures fail visibly. A real non-exempt HTTPS request must resolve its
 hostname and return `IsTor=true`; encrypted tunnel packets must be observed.
 The harness also checks DHCP renewal, tunnel loss, verified emergency containment,
 reconnection without reopening and explicit stop with guard removal.
-Each phase ends with a controlled ARP request so that even an isolated guest
-must produce observable link-layer traffic. This adds no IP exception. DHCP
+Each phase opens and closes with a beacon, an Ethernet frame the guest sends and
+the capture must contain, so even an isolated guest shows that the capture
+covers the phase; otherwise the phase is inconclusive. This adds no IP exception,
+and a beacon the harness did not send counts as a violation. DHCP
 renewal requires a matching DHCPREQUEST/DHCPACK transaction, not just retries.
 The JSON report marks protected phases explicitly. A protected start phase
 counts violations from the moment the guard exists: the harness polls for
@@ -350,7 +354,8 @@ packets and inner-tunnel arrivals. With protection active, the guest then
 suspends to RAM for longer than the DHCP lease and WireGuard's session limit,
 and the capture covers the whole sleep and resume. A second protected session
 is rebooted: QEMU pauses the guest at its reboot request, so the capture covers
-the entire shutdown sequence with the probe running. After boot the harness
+the entire shutdown sequence with the probe running. That phase has no closing
+beacon, since a paused guest cannot send one. After boot the harness
 requires no retained session, guard, intent or table, then starts a new session.
 
 The same scenarios run on relevant pull requests, weekly and on demand in
@@ -391,16 +396,16 @@ the original read-only. Verify the original signed hashes and the signing key's
 full fingerprint using Parrot's [verification instructions](https://docs.parrotsec.org/docs/configuration/hash-and-key-verification/).
 For Home 7.4, the pinned primary fingerprint is
 `B711822346552E4D92DA02DF7A8286AF0E81EE4A`. Verify the signature and fingerprint
-before accepting the compressed image's SHA512, then decompress it. Preserve
-the overlay's backing image and directory relationship; a checksum of the
-overlay alone does not authenticate its backing chain.
+before accepting the compressed image's SHA512, then decompress it. When the
+guest is ready, merge the overlay and its backing image into one file with
+`qemu-img convert -O qcow2`: an image that names another file is refused,
+because its checksum would not cover that file.
 
-The prepared guest needs `cloud-init`, `openssh-server`, `sudo` and
-`qemu-guest-agent`, with SSH available for provisioning. Configure a headless
+The prepared guest needs `cloud-init` and `qemu-guest-agent`. Configure a headless
 `multi-user.target` if required by the image; preserve NetworkManager,
 AppArmor and distribution security settings. Install the current verified
 Parrot archive key if the image's packaged key has expired. Shut down the guest
-before hashing the prepared overlay with `sha512sum disk.qcow2 > SHA512SUMS`.
+before merging it, and hash the merged image with `sha512sum disk.qcow2 > SHA512SUMS`.
 The harness checks this derived checksum separately; retain the original
 signature evidence, image digest and preparation log alongside it.
 
@@ -419,9 +424,8 @@ Secure Boot, other editions, bridge transports or other IPv6 topologies.
 See [AppArmor's contract and limits](apparmor.md).
 
 Both QEMU processes are stopped on normal completion or an exception. The
-private work directory (mode `0700`) retains disks and captures for investigation;
-the guest disks contain throwaway WireGuard keys. Share the reports and captures,
-not VM disks or cloud-init material. Captures retain the first 768 bytes of
+private directory of each guest (mode `0700`) keeps its logs and captures; the
+disks, which hold throwaway WireGuard keys, are deleted. Captures retain the first 768 bytes of
 each frame, sufficient to inspect the DHCP exchange; treat them as test data.
 
 ---

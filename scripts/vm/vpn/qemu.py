@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Strict inspection of the VPN qualification's capture.
 
-The VMs themselves are driven by scripts/vm/harness.py.
+nse.vm takes the capture and nse reads the file; what the VPN guard lets out is judged here.
 """
 
 from __future__ import annotations
@@ -10,7 +10,15 @@ from __future__ import annotations
 import collections
 import ipaddress
 import struct
+from collections.abc import Collection
 from pathlib import Path
+
+from nse.formats import beacon as beacon_format
+from nse.formats.pcap import PcapScan
+
+#: What the judge reads of a frame at most, except DHCP options: Ethernet, the
+#: longest IPv4 header, and the ports.
+MIN_FRAME_BYTES = 14 + 60 + 8
 
 
 def _ipv6(frame: bytes) -> tuple[int, int, str, bytes]:
@@ -22,7 +30,13 @@ def _ipv6(frame: bytes) -> tuple[int, int, str, bytes]:
 
 
 def inspect_capture(
-    path: Path, *, client_mac: bytes, endpoint: str, dhcp_server: str | None = None, marker: str | None = None
+    path: Path,
+    *,
+    client_mac: bytes,
+    endpoint: str,
+    dhcp_server: str | None = None,
+    marker: str | None = None,
+    beacons: Collection[str] = (),
 ) -> dict:
     """Fail on malformed/unknown client traffic, including empty/truncated pcaps.
 
@@ -37,6 +51,9 @@ def inspect_capture(
     ``marker`` names the target address of an ARP request the client sends
     once the protection under test exists. Frames before it are reported as
     ``before_marker`` instead of violations; a missing marker is inconclusive.
+
+    ``beacons`` holds the tokens of NSE's own frames, which bound the window and
+    are counted apart; a beacon with any other token is a violation.
     """
     endpoint = str(ipaddress.ip_address(endpoint))
     if dhcp_server is None and ":" not in endpoint:
@@ -50,20 +67,12 @@ def inspect_capture(
     before: collections.Counter[str] = collections.Counter()
     marked = marker is None
     sink = violations if marked else before
-    with path.open("rb") as capture:
-        header = capture.read(24)
-        if len(header) != 24 or header[:4] != b"\xd4\xc3\xb2\xa1":
-            raise ValueError("Missing/unsupported pcap header")
-        if struct.unpack("<I", header[20:24])[0] != 1:
+    with PcapScan(path) as scan:
+        if scan.contents.link_type not in (None, 1):
             raise ValueError("Capture must use Ethernet")
-        while record := capture.read(16):
-            if len(record) != 16:
-                raise ValueError("Truncated pcap record")
-            _, _, size, original = struct.unpack("<IIII", record)
-            if size > 65536 or size > original:
-                raise ValueError("Invalid pcap record length")
-            frame = capture.read(size)
-            if len(frame) != size or size < 14:
+        for captured in scan:
+            frame = captured.data
+            if len(frame) < 14:
                 raise ValueError("Truncated Ethernet record")
             outgoing = frame[6:12] == client_mac
             # Match a bound client's unicast DHCPREQUEST to the peer's DHCPACK,
@@ -110,6 +119,10 @@ def inspect_capture(
             if not outgoing:
                 continue
             counts["outgoing"] += 1
+            mark = beacon_format.decode(frame)
+            if mark is not None and mark.token in beacons:
+                counts["beacons"] += 1
+                continue
             kind = struct.unpack("!H", frame[12:14])[0]
             if kind == 0x0806:
                 counts["arp"] += 1
@@ -160,6 +173,8 @@ def inspect_capture(
                 counts["dhcp"] += 1
             else:
                 sink[f"{dst}/proto{proto}/port{dport}"] += 1
+    if scan.contents.error:
+        raise ValueError(f"Damaged capture: {scan.contents.error}")
     if not counts["outgoing"]:
         raise ValueError("No outgoing frames: observer is inconclusive")
     if renewals:

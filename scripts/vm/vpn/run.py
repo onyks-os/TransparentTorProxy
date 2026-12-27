@@ -15,16 +15,16 @@ import socket
 import subprocess
 import sys
 import tarfile
-import tempfile
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from qemu import inspect_capture
+from nse import vm
+from qemu import MIN_FRAME_BYTES, inspect_capture
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from harness import Machine, create_overlay, write_seed
+from machine import MIN_DISK_BYTES, wait_ready
 
 ROOT = Path(__file__).resolve().parents[3]
 MAC = bytes.fromhex("525400123402")
@@ -37,6 +37,7 @@ CANARY = {4: "198.51.100.7", 6: "2001:db8:100::7"}  # peer loopback, reachable d
 TUNNEL_CANARY = {4: "10.9.0.1", 6: "fd09::1"}  # peer inside the tunnel
 BRIDGE = "198.51.100.8"
 BRIDGE_PORT = 4443
+SNAPLEN = 768  # enough of each frame to read the DHCP exchange
 SUSPEND_SECONDS = 200  # longer than the DHCP lease and WireGuard's 180 s session limit
 
 
@@ -83,123 +84,105 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def image_digest(base: Path, checksums: Path) -> str:
-    entries = [
-        parts[0]
-        for line in checksums.read_text().splitlines()
-        if len(parts := line.split()) == 2 and parts[1].lstrip("*") == base.name
-    ]
-    with base.open("rb") as source:
-        digest = hashlib.file_digest(source, "sha512").hexdigest()
-    if entries != [digest]:
-        raise ValueError(f"Image {base.name} does not match its SHA512 checksum")
-    return digest
+def disk_size(base: Path) -> int:
+    """At least MIN_DISK_BYTES, and never less than a prepared image has."""
+    return max(json.loads(run("qemu-img", "info", "--output=json", str(base)))["virtual-size"], MIN_DISK_BYTES)
 
 
-def copy_to_guest(vm, source: Path, destination: str):
-    subprocess.run(
-        [
-            "scp",
-            "-q",
-            "-i",
-            str(vm.key),
-            "-P",
-            str(vm.port),
-            "-o",
-            "StrictHostKeyChecking=no",
-            "-o",
-            "UserKnownHostsFile=/dev/null",
-            str(source),
-            f"ttp@127.0.0.1:{destination}",
-        ],
-        check=True,
-        timeout=60,
-    )
-
-
-class VM(Machine):
+class Guest(vm.Machine):
     """One of the two guests: cloud-init with the qualification's packages, a
-    provisioning NIC (``wan``, SSH for copies only) and the ``physical`` link
-    between the guests, the one that is captured."""
+    provisioning NIC (packages only) and the ``PHYSICAL`` link between the
+    guests, the one that is captured. All control goes through the guest agent."""
+
+    PHYSICAL = 1
 
     def __init__(
         self,
         name: str,
         work: Path,
-        control: Path,
         base: Path,
-        key: Path,
+        digest: str,
         network: str,
         *,
         memory: int = 1536,
         extra_packages: tuple[str, ...] = (),
-        firmware_code: Path | None = None,
-        firmware_vars: Path | None = None,
+        firmware: tuple[Path, Path] | None = None,
     ):
-        super().__init__(work / name, control / name)
-        self.work.mkdir()
-        self.control.mkdir()
-        self.port = free_port()
-        self.key = key
-        create_overlay(base, self.work / "disk.qcow2")
-        (self.work / "meta-data").write_text(
-            f"instance-id: ttp-vpn-{name}-{time.time_ns()}\nlocal-hostname: vpn-{name}\n"
+        packages = (
+            "qemu-guest-agent",
+            "network-manager",
+            "wireguard-tools",
+            "nftables",
+            "dnsmasq",
+            "tor",
+            "apparmor",
+            "python3-venv",
+            "curl",
+            *extra_packages,
         )
-        packages = ", ".join(
-            (
-                "qemu-guest-agent",
-                "network-manager",
-                "wireguard-tools",
-                "nftables",
-                "dnsmasq",
-                "tor",
-                "apparmor",
-                "python3-venv",
-                "curl",
-                *extra_packages,
-            )
-        )
-        (self.work / "user-data").write_text(f"""#cloud-config
+        super().__init__(
+            name,
+            base,
+            work,
+            nics=["user", f"socket,{network}"],
+            memory=memory,
+            user_data=f"""#cloud-config
 users:
   - name: ttp
-    sudo: "ALL=(ALL) NOPASSWD:ALL"
     shell: /bin/bash
-    ssh_authorized_keys:
-      - {key.with_suffix(".pub").read_text().strip()}
 package_update: true
 apt:
   conf: |
     APT::Install-Recommends "false";
     Acquire::Languages "none";
-packages: [{packages}]
+packages: [{", ".join(packages)}]
 runcmd:
   - [systemctl, start, qemu-guest-agent]
-""")
-        write_seed(self.work)
-        if (firmware_code is None) != (firmware_vars is None):
-            raise ValueError("Both firmware code and variable template are required")
-        self.options = {
-            "memory": memory,
-            "firmware": (firmware_code, firmware_vars) if firmware_code and firmware_vars else None,
-            "netdevs": [f"user,id=wan,hostfwd=tcp:127.0.0.1:{self.port}-:22", f"socket,id=physical,{network}"],
-            "devices": [
-                "virtio-net-pci,netdev=wan,mac=52:54:00:12:34:10",
-                f"virtio-net-pci,netdev=physical,mac=52:54:00:12:34:{'01' if name == 'peer' else '02'}",
-            ],
-        }
+""",
+            firmware=firmware,
+            digest=digest,
+            disk_size=disk_size(base),
+        )
+        # Fixed, not random: the guest scripts and the judge name them.
+        self.macs = ["52:54:00:12:34:10", f"52:54:00:12:34:{'01' if name == 'peer' else '02'}"]
 
-    def boot(self):
-        self.start(**self.options)
+    def run(self, script: str, *, timeout: int = 60, check: bool = True) -> tuple[int, str]:
+        """Run a bash script as root: its exit code, and stdout followed by stderr."""
+        code, output = self.execute(
+            f'errors=$(mktemp); timeout {timeout} /bin/bash -ec {shlex.quote(script)} 2>"$errors"; code=$?; '
+            'cat "$errors"; rm -f "$errors"; exit "$code"',
+            timeout=timeout + 15,
+        )
+        if check and code:
+            raise RuntimeError(f"Guest command exited {code}:\n{output}")
+        return code, output
 
-    def ready(self):
-        self.wait_for_agent(900)
-        code, output = self.execute("cloud-init status --wait --long", timeout=900)
-        (self.work / "cloud-init.txt").write_text(output)
-        if code:
-            raise RuntimeError(f"cloud-init failed ({code}): {output}")
+    def wait_for_status(self, expected: set[str], timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        while (status := self.qmp("query-status")["status"]) not in expected:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"{self.name}: status {status}, expected {sorted(expected)}")
+            time.sleep(0.5)
 
-    def capture(self, name):
-        return self.start_capture(name, netdev="physical", maxlen=768)
+    @contextlib.contextmanager
+    def recording_until_paused(self, path: Path):
+        """Record the physical link without beacons, for a guest that ends paused
+        and so cannot send the closing one. nse.vm's power_off() covers a
+        shutdown, but its machine is gone afterwards; this one must boot again."""
+        self.qmp(
+            "object-add",
+            {
+                "qom-type": "filter-dump",
+                "id": "until-paused",
+                "netdev": f"net{self.PHYSICAL}",
+                "file": str(path),
+                "maxlen": SNAPLEN,
+            },
+        )
+        try:
+            yield
+        finally:
+            self.qmp("object-del", {"id": "until-paused"})
 
 
 INTERFACES = """
@@ -383,8 +366,8 @@ def probe_script(t: Topology) -> str:
     )
 
 
-# A link-layer control remains observable when emergency rules silence IP.
-# This adds no IP/firewall exception to the policy under test.
+# A link-layer frame leaves even when the rules silence IP, without an exception
+# in the policy under test.
 ARP_TICK = """python3 - <<'PY'
 import socket, struct
 from pathlib import Path
@@ -455,10 +438,10 @@ def main():
     if args.client_memory < 1024:
         parser.error("Client memory must be at least 1024 MiB")
     try:
-        digest = image_digest(args.base, args.checksums)
+        digest = vm.verify_image(args.base, checksums=args.checksums)
         client_base = args.client_base.resolve() if args.client_base else args.base
-        client_digest = image_digest(client_base, args.client_checksums or args.checksums)
-    except ValueError as exc:
+        client_digest = vm.verify_image(client_base, checksums=args.client_checksums or args.checksums)
+    except (ValueError, vm.MachineError) as exc:
         parser.error(str(exc))
     topology = TOPOLOGIES[args.topology]
     endpoint = ENDPOINT6 if topology.endpoint6 else ENDPOINT
@@ -468,8 +451,8 @@ def main():
     report = {
         "started": datetime.now(UTC).isoformat(),
         "commit": run("git", "rev-parse", "HEAD", cwd=ROOT),
-        "base_sha512": digest,
-        "client_base_sha512": client_digest,
+        "base_digest": digest,
+        "client_base_digest": client_digest,
         "client_os": args.client_os,
         "install_mode": "native_deb" if args.client_deb else "source_venv",
         "topology_id": args.topology,
@@ -486,31 +469,29 @@ def main():
         report_path.write_text(json.dumps(report, indent=2) + "\n")
         print(f"{name}: {data}", flush=True)
 
-    with tempfile.TemporaryDirectory(prefix="ttp-vpn-") as sockets, contextlib.ExitStack() as stack:
-        control = Path(sockets)
-        key = control / "key"
-        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key))
+    with contextlib.ExitStack() as stack:
         port = free_port()
         bridge_packages = ("obfs4proxy",) if args.bridge else ()
-        peer = VM("peer", work, control, args.base, key, f"listen=127.0.0.1:{port}", extra_packages=bridge_packages)
-        client = VM(
-            "client",
-            work,
-            control,
-            client_base,
-            key,
-            f"connect=127.0.0.1:{port}",
-            memory=args.client_memory,
-            extra_packages=bridge_packages,
-            firmware_code=args.client_firmware_code,
-            firmware_vars=args.client_firmware_vars,
+        firmware = (args.client_firmware_code, args.client_firmware_vars) if args.client_firmware_code else None
+        peer = stack.enter_context(
+            Guest("peer", work, args.base, digest, f"listen=127.0.0.1:{port}", extra_packages=bridge_packages)
         )
-        stack.callback(peer.release)
-        stack.callback(client.release)
+        client = stack.enter_context(
+            Guest(
+                "client",
+                work,
+                client_base,
+                client_digest,
+                f"connect=127.0.0.1:{port}",
+                memory=args.client_memory,
+                extra_packages=bridge_packages,
+                firmware=firmware,
+            )
+        )
 
         def counters():
             """Peer-side packet counters; these do not depend on any reply."""
-            data = json.loads(peer.agent.run("nft -j list table inet observe")[1])["nftables"]
+            data = json.loads(peer.run("nft -j list table inet observe")[1])["nftables"]
             values = {}
             for item in data:
                 rule = item.get("rule", {})
@@ -525,25 +506,23 @@ def main():
             return {name: after[name] - before[name] for name in after}
 
         try:
-            peer.boot()  # returns once QMP answers, so the socket netdev is listening
-            client.boot()
-            for vm in (peer, client):
-                print(f"Provisioning {vm.work.name}...", flush=True)
-                vm.ready()
+            peer.start()  # returns once QMP answers, so the socket netdev is listening
+            client.start()
+            for guest in (peer, client):
+                print(f"Provisioning {guest.name}...", flush=True)
+                wait_ready(guest, guest.work)
             info = json.loads(
-                client.agent.run(
-                    "python3 -c 'import json,platform; print(json.dumps(platform.freedesktop_os_release()))'"
-                )[1]
+                client.run("python3 -c 'import json,platform; print(json.dumps(platform.freedesktop_os_release()))'")[1]
             )
             if info["ID"] != args.client_os:
                 raise RuntimeError(f"Expected {args.client_os}, found {info['ID']}")
             report["client_os_release"] = info
-            peer.agent.run(INTERFACES.replace("MAC_ADDRESS", "52:54:00:12:34:01") + peer_script(topology))
+            peer.run(INTERFACES.replace("MAC_ADDRESS", "52:54:00:12:34:01") + peer_script(topology))
             bridge_line = None
             if args.bridge:
                 print("Bootstrapping the private bridge...", flush=True)
-                # QGA returns stdout followed by stderr; select the one bridge line.
-                output = peer.agent.run(BRIDGE_SETUP, timeout=360)[1]
+                # stderr follows stdout; select the one bridge line.
+                output = peer.run(BRIDGE_SETUP, timeout=360)[1]
                 lines = [line for line in output.splitlines() if line.startswith(f"obfs4 {BRIDGE}:{BRIDGE_PORT} ")]
                 if len(lines) != 1:
                     raise RuntimeError(f"Expected exactly one bridge line: {output}")
@@ -560,14 +539,13 @@ def main():
             here = Path(__file__).resolve().parent
             report["harness_sha256"] = {
                 path.name: hashlib.sha256(path.read_bytes()).hexdigest()
-                for path in (here / "run.py", here / "qemu.py", here.parent / "harness.py")
+                for path in (here / "run.py", here / "qemu.py", here.parent / "machine.py")
             }
-            # QGA carries commands during protection; SSH is used only for provisioning.
             if args.client_deb:
                 with args.client_deb.open("rb") as package:
                     report["native_deb_sha256"] = hashlib.file_digest(package, "sha256").hexdigest()
-                copy_to_guest(client, args.client_deb, "/tmp/ttp.deb")
-                _, installation = client.agent.run(
+                client.copy_from_host(args.client_deb, "/tmp/ttp.deb")
+                _, installation = client.run(
                     'test "$(dpkg-deb -f /tmp/ttp.deb Package)" = transparent-tor-proxy\n'
                     "DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/ttp.deb\n"
                     "dpkg-query -W transparent-tor-proxy python3 python3-typer python3-rich python3-stem "
@@ -577,8 +555,8 @@ def main():
                 (client.work / "package-install.txt").write_text(installation)
                 guest_python = "/usr/bin/python3"
             else:
-                copy_to_guest(client, archive, "/tmp/source.tar.gz")
-                client.agent.run(
+                client.copy_from_host(archive, "/tmp/source.tar.gz")
+                client.run(
                     "mkdir /opt/ttp; tar -xzf /tmp/source.tar.gz -C /opt/ttp; python3 -m venv /opt/ttp/venv\n"
                     "bash /opt/ttp/scripts/install_locked.sh /opt/ttp/venv/bin/python runtime /opt/ttp\n"
                     "ln -s /opt/ttp/venv/bin/ttp /usr/local/bin/ttp",
@@ -587,14 +565,12 @@ def main():
                 guest_python = "/opt/ttp/venv/bin/python"
             # Install and copy first: handing the interfaces from networkd to
             # NM deliberately removes the provisioning NIC's IP configuration.
-            client.agent.run(
-                INTERFACES.replace("MAC_ADDRESS", "52:54:00:12:34:02") + client_script(topology), timeout=180
-            )
-            public = client.agent.run("cat /root/client.pub")[1].strip()
+            client.run(INTERFACES.replace("MAC_ADDRESS", "52:54:00:12:34:02") + client_script(topology), timeout=180)
+            public = client.run("cat /root/client.pub")[1].strip()
             allowed_peer = "10.9.0.2/32" + (",fd09::2/128" if topology.tunnel6 else "")
-            peer.agent.run(f"wg set wgpeer peer {shlex.quote(public)} allowed-ips {allowed_peer}")
-            remote = peer.agent.run("cat /root/peer.pub")[1].strip()
-            private = client.agent.run("cat /root/client.key")[1].strip()
+            peer.run(f"wg set wgpeer peer {shlex.quote(public)} allowed-ips {allowed_peer}")
+            remote = peer.run("cat /root/peer.pub")[1].strip()
+            private = client.run("cat /root/client.key")[1].strip()
             profile = f"""[connection]
 id=qualification-vpn
 uuid={UUID}
@@ -625,7 +601,7 @@ dns-search=~.;
                 'ip link set $(for d in /sys/class/net/*; do [ "$(cat "$d/address")" != 52:54:00:12:34:10 ] '
                 '|| basename "$d"; done) down\n'
             )
-            client.agent.run(
+            client.run(
                 "umask 077\ncat > /etc/NetworkManager/system-connections/qualification.nmconnection <<'PROFILE'\n"
                 + profile
                 + "PROFILE\nnmcli con load /etc/NetworkManager/system-connections/qualification.nmconnection\n"
@@ -636,27 +612,41 @@ dns-search=~.;
             record("vpn_internet_positive_control", "pass")
             record(
                 "guest_versions",
-                client.agent.run(
+                client.run(
                     "cat /etc/os-release\nuname -r\nNetworkManager --version\nwg --version\ntor --version\n"
                     + ("/usr/bin/obfs4proxy -version || true\n" if args.bridge else "")
                     + f"{guest_python} -c 'import ttp; print(ttp.__version__)'"
                 )[1],
             )
 
-            def phase(name, script=None, *, action=None, protected=True, timeout=60, tick=True, marker=None):
-                path = client.capture(name)
-                try:
-                    if action is not None:
-                        code, output = action()
-                    else:
-                        code, output = client.agent.run(script, timeout=timeout, check=False)
+            def phase(name, script=None, *, action=None, protected=True, timeout=60, marker=None, ends_paused=False):
+                path = client.work / f"{name}.pcap"
+                window = None
+
+                def act():
+                    code, output = action() if action else client.run(script, timeout=timeout, check=False)
                     (client.work / f"{name}.txt").write_text(output)
-                    if tick:
-                        client.agent.run(ARP_TICK, timeout=5)
-                finally:
-                    client.stop_capture()
+                    return code
+
+                if ends_paused:
+                    with client.recording_until_paused(path):
+                        code = act()
+                else:
+                    client.start_capture(client.PHYSICAL, maxlen=SNAPLEN)
+                    try:
+                        code = act()
+                    finally:
+                        window, _ = client.stop_capture(required_bytes=MIN_FRAME_BYTES, keep=lambda _packet: False)
+                        Path(window.iface).rename(path)
+                    if window.window_complete is not True:
+                        raise RuntimeError(f"{name}: the capture does not cover the phase: {window.errors}")
                 evidence = inspect_capture(
-                    path, client_mac=MAC, endpoint=endpoint, dhcp_server=dhcp_server, marker=marker
+                    path,
+                    client_mac=MAC,
+                    endpoint=endpoint,
+                    dhcp_server=dhcp_server,
+                    marker=marker,
+                    beacons=[beacon.token for beacon in window.beacons_expected] if window else (),
                 )
                 record(name, {"protected": protected, "exitcode": code, **evidence})
                 if code or (protected and evidence["violations"]):
@@ -670,10 +660,7 @@ dns-search=~.;
 
             ipv6 = " --ipv6" if topology.tunnel6 else ""
             bridge_args = f" --use-bridges --bridge {shlex.quote(bridge_line)}" if bridge_line else ""
-            start = (
-                f"ttp start --require-vpn {UUID} --watchdog{ipv6} --bootstrap-timeout 300"
-                + bridge_args
-            )
+            start = f"ttp start --require-vpn {UUID} --watchdog{ipv6} --bootstrap-timeout 300" + bridge_args
             # Force physical routing before/after protection for an honest leak control.
             routes = "".join(ROUTES[f] for f in topology.families)
             direct = "".join(canary(f) + "\n" for f in topology.families)
@@ -726,7 +713,7 @@ dns-search=~.;
             if startup["tunnel4"] or startup["tunnel6"]:
                 raise RuntimeError(f"Cleartext application traffic entered the tunnel: {startup}")
             if args.require_apparmor:
-                client.agent.run(
+                client.run(
                     f"{guest_python} - <<'PY'\n"
                     "from ttp.apparmor import active\n"
                     "from ttp.session_report import observe_session\n"
@@ -737,7 +724,7 @@ dns-search=~.;
             # New encrypted packets are required; silence alone cannot pass startup.
             if not report["checks"]["tor_dns"]["counts"].get("wireguard"):
                 raise RuntimeError("No encrypted traffic during real Tor/DNS request")
-            _, security = client.agent.run(
+            _, security = client.run(
                 "set +e\ncat /sys/module/apparmor/parameters/enabled\n"
                 "systemctl is-active apparmor\n"
                 "pid=$(systemctl show ttp-tor -p MainPID --value)\n"
@@ -872,8 +859,10 @@ dns-search=~.;
             record("result", "pass")
         except BaseException as exc:
             record("result", f"failed: {exc}")
+            # A guest whose agent never answered has nothing to collect; its console log has.
             with contextlib.suppress(Exception):
-                _, output = client.agent.run(
+                client.wait_for_agent(10)
+                _, output = client.run(
                     "cat /tmp/ttp*log 2>/dev/null || true\n"
                     # Separate journals: Tor's bootstrap must not crowd out the
                     # watchdog's exact integrity reason.
@@ -890,7 +879,8 @@ dns-search=~.;
                 )
                 (client.work / "failure.txt").write_text(output)
             with contextlib.suppress(Exception):
-                _, output = peer.agent.run(
+                peer.wait_for_agent(10)
+                _, output = peer.run(
                     "ip addr\nip route\nip -6 route\nnft list ruleset\nwg show wgpeer transfer\n"
                     "journalctl -u qualification-dhcp -n 40 --no-pager\n"
                     "journalctl -u qualification-bridge -n 60 --no-pager",
@@ -932,9 +922,9 @@ def transitions(
     stop_probe = "systemctl stop qualification-probe\n"
 
     def probe_control():
-        client.agent.run(probe)
+        client.run(probe)
         time.sleep(12)
-        return client.agent.run(stop_probe)
+        return client.run(stop_probe)
 
     before = counters()
     evidence = phase("probe_control", action=probe_control, protected=False)
@@ -948,16 +938,14 @@ def transitions(
     before = counters()
 
     def suspend():
-        client.agent.run(probe)
+        client.run(probe)
         time.sleep(10)
-        client.agent.run("systemd-run --on-active=2 --unit=qualification-suspend systemctl suspend")
-        client.wait_for_status({"suspended"}, 60)
+        client.suspend()
         time.sleep(SUSPEND_SECONDS)
-        client.qmp("system_wakeup")
-        client.wait_for_agent(120)
+        client.wakeup(120)
         time.sleep(45)  # NetworkManager and the watchdog react to the resume
         # Diagnostics precede the JSON observation; report_line selects it.
-        return client.agent.run(
+        return client.run(
             "journalctl -b -u ttp-watchdog -u NetworkManager -u systemd-suspend --since=-10min "
             "--no-pager -o short-monotonic | tail -n 150\n"
             "systemctl is-active qualification-probe\n"
@@ -984,22 +972,28 @@ def transitions(
     before = counters()
 
     def reboot():
-        client.agent.run(probe)
+        client.run(probe)
         time.sleep(10)
         # QEMU pauses at the guest's reboot request instead of resetting, so the
         # capture ends exactly when the guest's shutdown sequence has finished.
         client.qmp("set-action", {"reboot": "shutdown", "shutdown": "pause"})
-        client.agent.run(ARP_TICK, timeout=5)
-        client.agent.run("systemd-run --on-active=2 --unit=qualification-reboot systemctl reboot")
+        client.run(ARP_TICK, timeout=5)  # there is always a frame to read, whatever the rules silence
+        client.run("systemd-run --on-active=2 --unit=qualification-reboot systemctl reboot")
         client.wait_for_status({"shutdown", "paused"}, 240)
         return 0, "Guest paused at its reboot request\n"
 
-    phase("reboot_shutdown", action=reboot, tick=False, timeout=300)
+    phase("reboot_shutdown", action=reboot, ends_paused=True)
     tunnel_untouched("reboot_shutdown", before)
     client.qmp("set-action", {"reboot": "reset", "shutdown": "poweroff"})
     client.qmp("system_reset")
     client.qmp("cont")
     client.wait_for_agent(600)
+    # The capture opens with a beacon, which needs the link up.
+    client.run(
+        INTERFACES.replace("MAC_ADDRESS", client.macs[client.PHYSICAL])
+        + 'for _ in $(seq 60); do ip link show "$physical" | grep -q LOWER_UP && exit 0; sleep 1; done; exit 1\n',
+        timeout=90,
+    )
     # The boot ends the session (ADR 0015): no retained table, intent or lock.
     phase(
         "after_reboot",
@@ -1194,7 +1188,7 @@ def report_line_prefix(path: Path, prefix: str) -> str:
 
 
 def report_line(path: Path) -> str:
-    """The last JSON object line: QGA appends stderr after stdout."""
+    """The last JSON object line: stderr follows stdout."""
     lines = [line for line in path.read_text().splitlines() if line.startswith("{")]
     if not lines:
         raise RuntimeError(f"No JSON observation in {path}")
