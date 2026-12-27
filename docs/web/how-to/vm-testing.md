@@ -197,6 +197,20 @@ the address stays. Debian only for now:
 VM_WORK=~/.cache/ttp-network-vm python3 scripts/vm/lifecycle/network_changes.py
 ```
 
+### Firewall managers during a session
+
+`scripts/vm/lifecycle/firewall_managers.py` installs ufw, firewalld, Docker and
+WireGuard's `wg-quick` in the guest, and enables, reloads and restarts them under a
+session while an ordinary user's IPv4 and IPv6 streams run. Nothing may be on the
+wire and the session must stay healthy. Then it restarts `nftables.service`, whose
+stock file flushes every table, TTP's included: the job reports how many attempts
+left before the watchdog engaged the killswitch, and requires silence afterwards.
+Debian only:
+
+```bash
+VM_WORK=~/.cache/ttp-firewall-vm python3 scripts/vm/lifecycle/firewall_managers.py
+```
+
 ### Required VPN with real Tor
 
 `scripts/vm/vpn/run.py` provisions two fresh Debian 13 cloud VMs. One runs a

@@ -33,7 +33,17 @@ order. Two consequences matter:
 Both are tested, not assumed: the zero-leak suite runs TTP's real ruleset alongside
 Docker-, ufw-, firewalld- (a captured firewalld 2.4.4 ruleset) and WireGuard-
 (`wg-quick`, captured) shaped rulesets, and with a foreign DNAT chain. See
-[How the zero-leak claim is verified](../explanation/verification.md).
+[How the zero-leak claim is verified](../explanation/verification.md). In a Debian 13
+VM the real managers also reload and restart during a session: ufw, firewalld,
+Docker, and `wg-quick` taking a full tunnel down. Nothing leaves.
+
+!!! warning "Do not restart `nftables.service` during a session"
+    The stock `/etc/nftables.conf` starts with `flush ruleset`, which removes every
+    table on the machine, TTP's included. The same holds for `nft flush ruleset`. The
+    watchdog (on by default) then engages the emergency killswitch, and you have to
+    run `sudo ttp stop` and start again. Until it does, traffic can leave in
+    cleartext: in two VM runs one and two attempts did, of about 500 across the
+    restart. With `--no-watchdog` nothing stops it. Stop TTP first.
 
 ---
 
