@@ -80,13 +80,12 @@ nse = [
     # Before 3.2.0, the capture thread of the root process dissected the
     # sandbox's traffic with Scapy, and a frame the network would not carry
     # (a probe ID past the IP datagram's length) could count as the probe.
-    # 3.3.0 calls a stream that a proxy on the same machine answers a blind
-    # capture, which is every TCP stream under TTP (NetworkSandboxEngine#159).
+    # Before 3.4.0, consecutive TCP streams met each other's busy ports, and a
+    # stream that a proxy on the same machine answers, which is every TCP stream
+    # under TTP, could not be declared as such (3.3.0 called its capture blind).
     # The upper bound is a real bound: 2.0.0 already rewrote
     # run_test_pipeline's signature once.
-    # Below 3.4 only until the chaos judge reads captures through NSE's own filter,
-    # which 3.4.0 requires; the next change to this file lifts it.
-    "network-sandbox-engine>=3.2.0,!=3.3.0,<3.4",
+    "network-sandbox-engine>=3.4.0,<4",
     "pyroute2",
 ]
 

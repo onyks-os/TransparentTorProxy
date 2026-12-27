@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-pytest.importorskip("nse", minversion="3.2.0")
+pytest.importorskip("nse", minversion="3.4.0")
 
 from nse import vm
 

@@ -114,12 +114,10 @@ def _download(url: str, target: Path, timeout: float) -> None:
 
 
 def base_image(work: Path, distro: Distro, cache: Path | None = None) -> Path:
-    """The verified base image in *work*, grown to ``MIN_DISK_BYTES``.
+    """The verified base image in *work*; ``MIN_DISK_BYTES`` is the machine's ``disk_size``.
 
     Downloaded once (or copied from *cache*), then checked against the
-    published checksum on every run. The returned image is a copy-on-write
-    layer over the verified base with the larger virtual size, so the
-    machine's own overlay inherits it.
+    published checksum on every run.
     """
     work.mkdir(parents=True, exist_ok=True)
     sums = work / distro.sums
@@ -137,18 +135,7 @@ def base_image(work: Path, distro: Distro, cache: Path | None = None) -> Path:
             _download(f"{distro.url}/{distro.image}", base, timeout=900)
         vm.verify_image(base, digest=digest)
     log(f"{distro.image}: {digest}")
-    grown = work / f"grown-{distro.image}"
-    info = json.loads(
-        subprocess.run(
-            ["qemu-img", "info", "--output=json", str(base)], check=True, capture_output=True, text=True
-        ).stdout
-    )
-    size = max(int(info["virtual-size"]), MIN_DISK_BYTES)
-    grown.unlink(missing_ok=True)
-    subprocess.run(
-        ["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", str(base), str(grown), str(size)], check=True
-    )
-    return grown
+    return base
 
 
 def user_data(distro: Distro) -> str:

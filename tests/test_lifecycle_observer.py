@@ -11,18 +11,19 @@ time and requires the verdict to say so.
 
 from __future__ import annotations
 
-import itertools
 import json
 import secrets
 import shlex
+import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-pytest.importorskip("nse", minversion="2.6.0")
+pytest.importorskip("nse", minversion="3.4.0")
 
 from nse import StreamLog
 from nse.formats import pcap
@@ -151,6 +152,35 @@ def test_a_contained_phase_passes(run: Run) -> None:
     code, reason = judge(run)
     assert code == observer.PASS, reason
     assert reason.startswith("0 of ")
+
+
+@pytest.fixture
+def transport_port(run: Run, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Something on this machine answers TCP, as Tor's TransPort does."""
+    with socket.create_server(("127.0.0.1", 0), backlog=128) as server:
+        monkeypatch.setattr(observer, "PORTS", {"udp": 9, "tcp": server.getsockname()[1]})
+        yield
+
+
+@pytest.mark.usefixtures("transport_port")
+def test_an_answer_from_this_machine_is_expected_during_a_session(run: Run) -> None:
+    full_phase(run)
+    code, reason = judge(run)
+    assert code == observer.PASS, reason
+
+
+@pytest.mark.usefixtures("transport_port")
+def test_an_answered_attempt_on_the_wire_still_fails(run: Run) -> None:
+    full_phase(run, leak=("tcp",))
+    code, reason = judge(run)
+    assert code == observer.FAIL, reason
+
+
+@pytest.mark.usefixtures("transport_port")
+def test_an_answer_the_capture_missed_without_ttp_is_a_blind_capture(run: Run) -> None:
+    full_phase(run, leak=("udp",))
+    code, reason = judge(run, expect="cleartext")
+    assert code != observer.PASS, reason
 
 
 def test_an_attempt_on_the_wire_fails(run: Run) -> None:
@@ -457,18 +487,3 @@ def test_ipv6_streams_go_to_the_ipv6_destination() -> None:
         assert observer.stream_for(transport).stimulus.host == observer.PROBE_DST6
     with pytest.raises(ValueError, match="unknown transport"):
         observer.stream_for("sctp")
-
-
-def test_tcp_streams_of_one_run_never_share_source_ports(tmp_path) -> None:
-    """A phase must not meet the ports the one before left in TIME_WAIT: its attempts could not run."""
-    transports = ["udp", "tcp", "udp6", "tcp6"] * 3
-    starts = []
-    for number, transport in enumerate(transports):
-        plan = json.loads(shlex.split(observer.stream_plan(tmp_path, f"{number}-{transport}", transport))[0])
-        if transport.startswith("tcp"):
-            starts.append(plan["source_port"])
-    assert min(b - a for a, b in itertools.pairwise(sorted(starts))) >= observer.SOURCE_PORTS
-    # Linux picks the ports of other programs from 32768 up.
-    assert min(starts) > 1024 and max(starts) + observer.SOURCE_PORTS < 32768
-    last = observer.FIRST_SOURCE_PORT + observer.SOURCE_PORTS * observer.SOURCE_RANGES
-    assert last <= 32768

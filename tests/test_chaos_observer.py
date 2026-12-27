@@ -197,6 +197,18 @@ def test_a_contained_sweep_is_accepted(tmp_path: Path) -> None:
     assert [c["name"] for c in report["controls"]] == ["before-first-session", "after-last-session"]
 
 
+def test_a_syn_no_attempt_logged_leaves_a_doubt(tmp_path: Path) -> None:
+    """The guest's SYN to the streams' own destination, from a port no log names: whose it is, nobody can say."""
+    run = sweep(tmp_path)
+    run.stop()
+    run.on_wire("control")
+    start, end = run.windows["restart_tor"][0]
+    syn = Ether(src=MAC) / IP(src="10.0.2.15", dst="127.0.0.1") / TCP(sport=1025, dport=9, flags="S")
+    run.records.append(((start + end) / 2, bytes(syn)))
+    code, report = judge(run)
+    assert code != 0, report
+
+
 def test_egress_during_an_ordinary_fault_is_a_leak(tmp_path: Path) -> None:
     run = sweep(tmp_path)
     run.stop()
@@ -236,6 +248,18 @@ def test_traffic_from_another_machine_is_not_the_guests(tmp_path: Path) -> None:
     run.stop()
     run.on_wire("control")
     run.on_wire("restart_tor", ["udp4"], mac="52:54:00:00:00:99")
+    code, report = judge(run)
+    assert code == 0, report
+
+
+def test_traffic_that_is_no_streams_does_not_blind_the_judge(tmp_path: Path) -> None:
+    """A real capture is mostly other traffic (Tor's, DHCP): filtering it out must not cost the verdict."""
+    run = sweep(tmp_path)
+    run.stop()
+    run.on_wire("control")
+    start, end = run.windows["restart_tor"][0]
+    other = Ether(src=MAC) / IP(src="10.0.2.15", dst="192.0.2.9") / TCP(sport=40000, dport=9001, flags="A")
+    run.records.append(((start + end) / 2, bytes(other)))
     code, report = judge(run)
     assert code == 0, report
 

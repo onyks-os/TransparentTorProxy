@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from machine import DISTROS, ROOT, base_image, guest_file, install_ttp, log, user_data, wait_ready  # noqa: E402
+from machine import DISTROS, MIN_DISK_BYTES, ROOT, base_image, guest_file, install_ttp, log, user_data, wait_ready  # noqa: E402
 from nse import vm  # noqa: E402
 
 GUEST_RUN = (
@@ -44,7 +44,9 @@ def main() -> int:
     cache = os.environ.get("VM_IMAGE_CACHE")
     distro = DISTROS["debian"]
     image = base_image(work, distro, Path(cache) if cache else None)
-    with vm.Machine("automap", image, work, nics=["user"], memory=2048, cpus=2, user_data=user_data(distro)) as m:
+    with vm.Machine(
+        "automap", image, work, memory=2048, cpus=2, user_data=user_data(distro), disk_size=MIN_DISK_BYTES
+    ) as m:
         m.start()
         log("booted")
         wait_ready(m, work)

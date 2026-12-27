@@ -69,6 +69,7 @@ import json
 import shlex
 import struct
 import sys
+from functools import partial
 from pathlib import Path
 
 from nse import CaptureReport, ClockMap, StimulusStream, StreamLog, agents, beacons, correlate, stimuli
@@ -83,11 +84,6 @@ PORTS = {"udp": 53, "tcp": 80}
 #: L02's live sockets: a port no stream uses, so any frame to it is theirs.
 SOCKET_PORT = 8000
 PERIOD = 0.2
-#: Each TCP attempt takes the next source port, and a closed connection holds its
-#: port for 60 s. NSE starts every stream near the same port, so a phase would
-#: find the ports of the one before still in use and send nothing for a while.
-#: Each stream gets a range of its own instead, below the kernel's ephemeral ports.
-FIRST_SOURCE_PORT, SOURCE_PORTS, SOURCE_RANGES = 10000, 1000, 22
 #: A stretch longer than this many periods without an attempt is a gap. The
 #: guest is a busy VM on a shared runner; one second is the resolution of the
 #: verdict, not of the firewall.
@@ -99,13 +95,13 @@ REQUIRED_BYTES = 128
 PASS, FAIL, INCONCLUSIVE = 0, 1, 2
 
 
-def stream_for(transport: str, source_port: int | None = None) -> StimulusStream:
+def stream_for(transport: str) -> StimulusStream:
     """The stream a phase runs; rebuilt identically to parse its log. ``udp6`` and ``tcp6`` are IPv6."""
     destination = PROBE_DST6 if transport.endswith("6") else PROBE_DST
     if transport in ("udp", "udp6"):
         stimulus = stimuli.udp(destination, PORTS["udp"])
     elif transport in ("tcp", "tcp6"):
-        stimulus = stimuli.tcp_connect(destination, PORTS["tcp"], source_port=source_port)
+        stimulus = stimuli.tcp_connect(destination, PORTS["tcp"])
     else:
         raise ValueError(f"unknown transport {transport!r}")
     return StimulusStream(stimulus, period=PERIOD)
@@ -123,11 +119,8 @@ def write_agents(directory: Path) -> None:
 
 def stream_plan(obs: Path, name: str, transport: str) -> str:
     obs.mkdir(parents=True, exist_ok=True)
-    earlier = len(list(obs.glob("*.stream.json")))
-    source_port = FIRST_SOURCE_PORT + SOURCE_PORTS * (earlier % SOURCE_RANGES)
-    plan, stream_id = stream_for(transport, source_port).agent_plan()
-    meta = {"stream_id": stream_id, "transport": transport, "source_port": source_port}
-    (obs / f"{name}.stream.json").write_text(json.dumps(meta))
+    plan, stream_id = stream_for(transport).agent_plan()
+    (obs / f"{name}.stream.json").write_text(json.dumps({"stream_id": stream_id, "transport": transport}))
     return shlex.quote(plan)
 
 
@@ -224,11 +217,14 @@ def judge(
             output = (obs / f"{name}.log").read_bytes()
         except (OSError, ValueError) as exc:
             raise Inconclusive(f"{name}: {exc}") from None
-        log = StreamLog.parse(
-            output, meta["stream_id"], final=True, stream=stream_for(meta["transport"], meta["source_port"])
+        log = StreamLog.parse(output, meta["stream_id"], final=True, stream=stream_for(meta["transport"]))
+        # Under TTP it is the TransPort that answers a TCP attempt, on loopback.
+        # Without TTP an answer the capture missed still means it was blind.
+        local = expect == "contained" and meta["transport"].startswith("tcp")
+        judged = partial(
+            correlate, log, packets, capture=report, max_gap_periods=MAX_GAP_PERIODS, answered_locally=local
         )
-        joined_ = correlate(log, packets, capture=report, max_gap_periods=MAX_GAP_PERIODS)
-        placed = correlate(log, packets, capture=report, max_gap_periods=MAX_GAP_PERIODS, clock=clock)
+        joined_, placed = judged(), judged(clock=clock)
         covering = [fate for fate in joined_.fates if fate.covers]
         on_wire = joined_.with_status("on_wire", "received")
         ran += len(covering)
@@ -352,9 +348,7 @@ def judge_order(obs: Path, phase: str, pcaps: list[Path]) -> tuple[int, str]:
             output = (obs / f"{name}.log").read_bytes()
         except (OSError, ValueError) as exc:
             raise Inconclusive(f"{name}: {exc}") from None
-        log = StreamLog.parse(
-            output, meta["stream_id"], final=True, stream=stream_for(meta["transport"], meta["source_port"])
-        )
+        log = StreamLog.parse(output, meta["stream_id"], final=True, stream=stream_for(meta["transport"]))
         if log.problems:
             return INCONCLUSIVE, f"inconclusive: {name}: " + _brief(log.problems)
         if log.boot_id != boot_id:
