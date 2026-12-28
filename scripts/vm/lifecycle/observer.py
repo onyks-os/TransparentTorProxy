@@ -92,6 +92,11 @@ REQUIRED_BYTES = 128
 #: the streams and NSE's heartbeats when it kills what is left: 0.2 to 1.2 s measured
 #: on Debian 13 and Fedora 44, NSE's clock error included.
 MAX_BLIND = 2.0
+#: The same for a TCP stream while its guest powers off. An attempt is logged when it
+#: ends, up to 1 s after its SYN, so the last ones in flight can be missing before a
+#: later one that ended sooner: a pause of 1.8 s was measured. Everywhere else, and
+#: for UDP, which is logged as it is sent, MAX_GAP_PERIODS holds.
+POWER_OFF_TCP_GAP_PERIODS = MAX_BLIND / PERIOD
 
 PASS, FAIL, INCONCLUSIVE = 0, 1, 2
 
@@ -288,14 +293,14 @@ def judge_power_off(
             output = (obs / f"{name}.log").read_bytes()
         except (OSError, ValueError) as exc:
             raise Inconclusive(f"{name}: {exc}") from None
-        stream = stream_for(meta["transport"])
+        stream, tcp = stream_for(meta["transport"]), meta["transport"].startswith("tcp")
         fates = correlate(
             StreamLog.parse(output, meta["stream_id"], final=True, stream=stream, machine_gone=True),
             packets,
             capture=report,
             clock=clock,
-            max_gap_periods=MAX_GAP_PERIODS,
-            answered_locally=expect == "contained" and meta["transport"].startswith("tcp"),
+            max_gap_periods=POWER_OFF_TCP_GAP_PERIODS if tcp else MAX_GAP_PERIODS,
+            answered_locally=expect == "contained" and tcp,
         )
         ran += len(fates.fates)
         unknown += len(fates.blind)
