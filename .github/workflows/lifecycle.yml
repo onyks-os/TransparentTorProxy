@@ -305,9 +305,13 @@ jobs:
           if-no-files-found: warn
 
   network-changes:
-    name: Network changes during a session (VM, debian)
+    name: Network changes during a session (VM, ${{ matrix.distro }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [debian, fedora]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -329,12 +333,13 @@ jobs:
       - name: Change the network under a session
         env:
           VM_WORK: ${{ runner.temp }}/vm
+          VM_DISTRO: ${{ matrix.distro }}
         run: python scripts/vm/lifecycle/network_changes.py
       - name: Upload captures, state and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: network-changes-vm
+          name: network-changes-vm-${{ matrix.distro }}
           path: |
             ${{ runner.temp }}/vm/*.pcap
             ${{ runner.temp }}/vm/*.txt
@@ -343,9 +348,13 @@ jobs:
           if-no-files-found: warn
 
   firewall-managers:
-    name: Firewall managers during a session (VM, debian)
+    name: Firewall managers during a session (VM, ${{ matrix.distro }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [debian, fedora]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -367,12 +376,13 @@ jobs:
       - name: Reload the firewall managers under a session
         env:
           VM_WORK: ${{ runner.temp }}/vm
+          VM_DISTRO: ${{ matrix.distro }}
         run: python scripts/vm/lifecycle/firewall_managers.py
       - name: Upload captures, state and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: firewall-managers-vm
+          name: firewall-managers-vm-${{ matrix.distro }}
           path: |
             ${{ runner.temp }}/vm/*.pcap
             ${{ runner.temp }}/vm/*.txt

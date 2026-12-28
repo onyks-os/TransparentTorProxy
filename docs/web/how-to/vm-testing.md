@@ -190,15 +190,17 @@ These scripts run in CI from `.github/workflows/lifecycle.yml`. See
 `scripts/vm/lifecycle/network_changes.py` plugs a second NIC into the running guest
 and changes the network under a session while an ordinary user's IPv4 and IPv6
 streams run: a new preferred default route, new addresses, a deleted route with
-fallback to the other NIC, a DHCP lease held past its expiry, a restart of systemd-networkd, and IPv6
-enabled after the start. Both NICs are captured. Each change is first made without
+fallback to the other NIC, a DHCP lease held past its expiry, a restart of the network
+manager (systemd-networkd on Debian, NetworkManager on Fedora), and IPv6 enabled after
+the start. Both NICs are captured. Each change is first made without
 TTP, where the streams must be seen on the NIC it selects; under TTP none may be on
 either. While the LAN is closed (the default) TTP blocks the unicast DHCP renewal;
 the client renews by broadcast later, before the lease ends, and the job checks that
-the address stays. Debian only for now:
+the address stays:
 
 ```bash
 VM_WORK=~/.cache/ttp-network-vm python3 scripts/vm/lifecycle/network_changes.py
+VM_DISTRO=fedora VM_WORK=~/.cache/ttp-network-vm-fedora python3 scripts/vm/lifecycle/network_changes.py
 ```
 
 ### Firewall managers during a session
@@ -208,11 +210,11 @@ WireGuard's `wg-quick` in the guest, and enables, reloads and restarts them unde
 session while an ordinary user's IPv4 and IPv6 streams run. Nothing may be on the
 wire and the session must stay healthy. Then it restarts `nftables.service`, whose
 stock file flushes every table, TTP's included: the job reports how many attempts
-left before the watchdog engaged the killswitch, and requires silence afterwards.
-Debian only:
+left before the watchdog engaged the killswitch, and requires silence afterwards:
 
 ```bash
 VM_WORK=~/.cache/ttp-firewall-vm python3 scripts/vm/lifecycle/firewall_managers.py
+VM_DISTRO=fedora VM_WORK=~/.cache/ttp-firewall-vm-fedora python3 scripts/vm/lifecycle/firewall_managers.py
 ```
 
 ### DNS paths

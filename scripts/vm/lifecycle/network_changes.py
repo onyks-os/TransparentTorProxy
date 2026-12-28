@@ -58,18 +58,34 @@ BEFORE, AFTER = 3, 10
 #: guest. It gets no default route, so no stream can leave through it.
 LEASED, LEASE = "lease0", 120
 LEASE_SETUP = f"""set -e
-DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=10 install -y -q --no-install-recommends dnsmasq-base
+if command -v apt-get >/dev/null; then
+    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=10 install -y -q --no-install-recommends dnsmasq-base
+else
+    dnf install -y -q --setopt=retries=10 --setopt=install_weak_deps=False dnsmasq
+fi
 ip netns add lan
 ip link add {LEASED} type veth peer name server0 netns lan
 ip -n lan addr add 10.77.0.1/24 dev server0
 ip -n lan link set server0 up
-printf '[Match]\\nName={LEASED}\\n[Network]\\nDHCP=ipv4\\n[DHCPv4]\\nUseRoutes=no\\nUseDNS=no\\n' \\
+systemctl is-active --quiet NetworkManager || printf '[Match]\\nName={LEASED}\\n[Network]\\nDHCP=ipv4\\n[DHCPv4]\\nUseRoutes=no\\nUseDNS=no\\n' \\
     > /etc/systemd/network/05-lease.network
-systemd-run --unit=n01-dhcp ip netns exec lan dnsmasq --keep-in-foreground --port=0 --interface=server0 \\
+systemd-run --unit=n01-dhcp -p NetworkNamespacePath=/run/netns/lan dnsmasq --keep-in-foreground --port=0 --interface=server0 \\
     --bind-interfaces --dhcp-range=10.77.0.50,10.77.0.60,{LEASE}s --leasefile-ro
-networkctl reload
+sleep 1
+systemctl is-active n01-dhcp
+if systemctl is-active --quiet NetworkManager; then
+    nmcli connection add type ethernet ifname {LEASED} con-name {LEASED} autoconnect no \\
+        ipv4.method auto ipv4.never-default yes ipv4.ignore-auto-dns yes ipv6.method disabled
+    # NetworkManager leaves veth interfaces alone unless told.
+    nmcli device set {LEASED} managed yes
+else
+    networkctl reload
+fi
 ip link set {LEASED} up
 """
+#: Ask for a new lease from whichever manager runs the guest.
+RENEW = f"""if systemctl is-active --quiet NetworkManager; then nmcli connection up {LEASED}
+else networkctl reconfigure {LEASED}; fi"""
 
 SECOND_MAC = "52:54:00:4e:01:02"
 SECOND_BACKEND = "user,net=10.0.3.0/24,ipv6-prefix=fd13::,ipv6-prefixlen=64"
@@ -112,7 +128,7 @@ ip -6 route replace {observer.PROBE_DST6} via {FIRST_GATEWAYS[1]} dev {first} sr
             "first",
         ),
         "route-deletion": (preferred + fallback, CLEAN, "first"),
-        "dhcp-lease": (f"{preferred}\nnetworkctl reconfigure {LEASED}\nsleep 4", "true", "second"),
+        "dhcp-lease": (f"{preferred}\n{RENEW}\nsleep 4", "true", "second"),
         "manager-restart": (preferred, f"systemctl restart {manager}", "second"),
     }
 
