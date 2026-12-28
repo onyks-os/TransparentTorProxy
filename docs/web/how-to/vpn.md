@@ -233,6 +233,7 @@ to work around; close sensitive applications before stopping.
 | DHCPv4 renewal with matching request/ACK and retained emergency across reconnect | Implemented in the external QEMU VM fixture |
 | IPv4, IPv6 and dual-stack underlays (DHCPv4, RA and stateful DHCPv6 renewal) with IPv4 or IPv6 endpoints, IPv4 or dual-stack tunnels | Qualified in Debian 13 VMs: six topologies, no cleartext application traffic into the tunnel |
 | Private obfs4 bridge through the tunnel, transport child confined by `ttp-tor` | Qualified in Debian 13 VMs; snowflake, meek and public bridges not qualified |
+| Tunnel removed, route lost, interface replaced, endpoint changed, NetworkManager restarted, watchdog killed or frozen, with a continuous probe | Qualified in Debian 13 VMs, IPv4 only: no cleartext on the physical link; an emergency stays latched after the VPN reconnects |
 | Suspend/resume and reboot with a continuous probe | Qualified in Debian 13 VMs: resume latches emergency; shutdown keeps the guard until power-off |
 | ParrotOS Home 7.4: native DEB, NetworkManager, AppArmor `enforce`, IPv4 underlay/tunnel | Qualified locally (November 2026); other topologies, bridges and transitions run on Debian only |
 | Real providers, Wi-Fi roaming, GUI sessions, Fedora | Not qualified |

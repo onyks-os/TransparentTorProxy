@@ -413,6 +413,11 @@ def main():
     parser.add_argument(
         "--transitions", action="store_true", help="Also qualify suspend/resume and reboot with a continuous probe"
     )
+    parser.add_argument(
+        "--faults",
+        action="store_true",
+        help="Also break the VPN and its supervision in seven ways under a continuous probe",
+    )
     parser.add_argument("--client-base", type=Path, help="Optional separately prepared client image")
     parser.add_argument("--client-checksums", type=Path, help="SHA512SUMS of that prepared client image")
     parser.add_argument(
@@ -459,6 +464,7 @@ def main():
         "topology": topology.describe(),
         "bridge": "private obfs4 bridge through the tunnel" if args.bridge else None,
         "transitions": args.transitions,
+        "faults": args.faults,
         "checks": {},
     }
     report_path = work / "results.json"
@@ -836,15 +842,28 @@ dns-search=~.;
                     timeout=65,
                 )
                 phase("apparmor_stop", "ttp stop", protected=False)
+            if args.transitions or args.faults:
+                probe_control(client, phase, record, counters, delta, require_direct_paths, topology)
+            if args.faults:
+                faults(
+                    client,
+                    phase,
+                    record,
+                    counters,
+                    tunnel_untouched,
+                    probe=probe_script(topology),
+                    start=start,
+                    stopped=stopped,
+                    routes=routes,
+                    guest_python=guest_python,
+                )
             if args.transitions:
                 transitions(
                     client,
                     phase,
                     record,
                     counters,
-                    delta,
                     tunnel_untouched,
-                    require_direct_paths,
                     topology=topology,
                     start=start,
                     routes=routes,
@@ -890,14 +909,109 @@ dns-search=~.;
             raise
 
 
+STOP_PROBE = "systemctl stop qualification-probe\n"
+
+
+def probe_control(client, phase, record, counters, delta, require_direct_paths, topology):
+    """The probe must emit observable direct and tunnel traffic without protection."""
+
+    def unprotected():
+        client.run(probe_script(topology))
+        time.sleep(12)
+        return client.run(STOP_PROBE)
+
+    before = counters()
+    evidence = phase("probe_control", action=unprotected, protected=False)
+    require_direct_paths("probe_control", evidence)
+    seen = delta(before, counters())
+    record("probe_control_counters", seen)
+    if any(seen[f"tunnel{f}"] <= 0 for f in topology.tunnel_families):
+        raise RuntimeError("Probe did not reach the tunnel canary without protection: probe inconclusive")
+
+
+def absent(command: str) -> str:
+    """Fail when COMMAND succeeds; `! command` would not, since `set -e` ignores it."""
+    return f"if {command}; then exit 1; fi\n"
+
+
+#: V02 and V03: each script breaks one thing and fails if it did not break; True when
+#: the watchdog has to answer with the emergency rules.
+FAULTS = {
+    "tunnel_removed": (f"nmcli con down uuid {UUID}\n" + absent("ip link show wgtest"), True),
+    "route_fallback": (
+        "ip -4 route show table all | grep '^default dev wgtest'\n"
+        "ip -4 route del default dev wgtest table 51820\n" + absent("ip -4 route get 1.1.1.1 | grep wgtest"),
+        True,
+    ),
+    "interface_replaced": (
+        "ip link del wgtest\nip link add wgtest type dummy\nip addr add 10.9.0.2/24 dev wgtest\n"
+        "ip link set wgtest up\n",
+        True,
+    ),
+    "endpoint_changed": (
+        f'wg set wgtest peer "$(wg show wgtest peers)" endpoint {ENDPOINT}:51821\nwg show wgtest endpoints\n',
+        False,
+    ),
+    "networkmanager_restarted": ("systemctl restart NetworkManager\n", False),
+    # systemd starts it again, and it must see what happened meanwhile.
+    "watchdog_killed": (f"systemctl kill -s KILL ttp-watchdog\nnmcli con down uuid {UUID}\n", True),
+    # Nobody answers for a while: the guard in the kernel has to hold alone.
+    "watchdog_frozen": (f"systemctl kill -s STOP ttp-watchdog\nnmcli con down uuid {UUID}\n", False),
+}
+
+
+def faults(client, phase, record, counters, tunnel_untouched, *, probe, start, stopped, routes, guest_python):
+    """V02 and V03: break the VPN or its supervision under a continuous probe.
+
+    Each fault meets a session of its own, while root, an ordinary user and Tor's
+    own account keep asking for the direct canary. The capture is open before the
+    fault, so it holds the first moments too, and allows only the guard's exceptions.
+    Afterwards the tunnel comes back: an emergency must stay latched until the stop.
+    """
+    observe = (
+        f"{guest_python} -c 'import json; from ttp.session_report import observe_session; "
+        "print(json.dumps(observe_session(), default=str))'\n"
+    )
+
+    def health(name):
+        return json.loads(report_line(client.work / f"{name}.txt"))["health"]
+
+    for name, (script, emergency) in FAULTS.items():
+        phase(f"{name}_start", guarded(start), timeout=400, marker=PROTECTION_MARKER)
+        before = counters()
+
+        def broken(script=script):
+            client.run(probe)
+            time.sleep(8)
+            client.run(script)
+            time.sleep(40)
+            return client.run("systemctl is-active qualification-probe\n" + observe)
+
+        phase(name, action=broken)
+        after = health(name)
+        # The VPN returns while the probe still runs; the peer must see no cleartext in it.
+        returned = f"{name}_reconnected"
+        phase(
+            returned,
+            f"ip link show type dummy | grep -q wgtest && ip link del wgtest\nnmcli con up uuid {UUID}\nsleep 20\n"
+            + observe,
+            timeout=90,
+        )
+        tunnel_untouched(name, before)
+        record(f"{name}_outcome", {"health": after, "reconnected": health(returned)})
+        if emergency and after != "emergency_verified":
+            raise RuntimeError(f"{name}: the watchdog did not engage the emergency rules: {after}")
+        if after == "emergency_verified" and health(returned) != after:
+            raise RuntimeError(f"{name}: the emergency did not stay latched after the VPN came back")
+        phase(f"{name}_stop", STOP_PROBE + stopped + routes, protected=False)
+
+
 def transitions(
     client,
     phase,
     record,
     counters,
-    delta,
     tunnel_untouched,
-    require_direct_paths,
     *,
     topology,
     start,
@@ -911,28 +1025,13 @@ def transitions(
 ):
     """Suspend/resume and reboot with a continuous stimulus (ADR 0015 gates).
 
-    The probe first proves it emits observable direct and tunnel traffic. It
-    then runs, protected, across S3 suspend/resume and across shutdown until
-    QEMU pauses the guest at its reboot request, so the capture covers the
-    whole shutdown sequence. Resume may keep the session or latch emergency;
+    The probe, proven to be observable by probe_control(), runs protected across
+    S3 suspend/resume and across shutdown until QEMU pauses the guest at its
+    reboot request, so the capture covers the whole shutdown sequence. Resume may keep the session or latch emergency;
     either is acceptable only with zero violations and a state that matches
     what the client can actually reach.
     """
     probe = probe_script(topology)
-    stop_probe = "systemctl stop qualification-probe\n"
-
-    def probe_control():
-        client.run(probe)
-        time.sleep(12)
-        return client.run(stop_probe)
-
-    before = counters()
-    evidence = phase("probe_control", action=probe_control, protected=False)
-    require_direct_paths("probe_control", evidence)
-    seen = delta(before, counters())
-    record("probe_control_counters", seen)
-    if any(seen[f"tunnel{f}"] <= 0 for f in topology.tunnel_families):
-        raise RuntimeError("Probe did not reach the tunnel canary without protection: probe inconclusive")
 
     phase("suspend_start", guarded(start), timeout=400, marker=PROTECTION_MARKER)
     before = counters()
@@ -963,7 +1062,7 @@ def transitions(
     else:
         phase("after_resume", "set -o pipefail\n" + verified_request + "ttp status --json", timeout=120)
     tunnel_untouched("suspend_resume", before)
-    phase("suspend_stop", stop_probe + stopped, protected=False)
+    phase("suspend_stop", STOP_PROBE + stopped, protected=False)
 
     # A fresh session for reboot. Reactivation runs unprotected: between the
     # old tunnel's removal and the new one, the host routes physically.

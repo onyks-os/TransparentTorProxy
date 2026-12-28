@@ -332,7 +332,8 @@ missing when only part of a scenario is covered.
 | E05 | implemented | `tests/test_nse_boundaries.py`: a routed guest is contained; bridged, macvlan and ipvlan guests are outside, as documented; a second Tor is exempt only under the first one's account, all in both families | A real container engine; `br_netfilter`; an external Tor (`--external-daemon`) on a real system |
 | A01–A03 | planned | — | Every row |
 | V01 | measured | 0.5.0 gates: six topologies, obfs4 bridge, suspend and reboot in CI; ParrotOS by hand | — |
-| V02–V03 | planned | — | Every row |
+| V02 | implemented | *VPN qualification* `faults` job (`scripts/vm/vpn/run.py --faults`): tunnel removed, route lost, interface replaced, peer endpoint changed and NetworkManager restarted, each in its own session under a continuous probe by root, a user and Tor's account | IPv4 underlay and tunnel only |
+| V03 | implemented | Same job: watchdog killed or frozen while the tunnel goes, then the VPN reconnected with the emergency still latched. A Tor that outlives the stop keeps the guard: `tor_outlives_stop`, in every VPN job | IPv4 only |
 
 Confirmed false-positive test logic should be corrected at the earliest
 applicable release. Do not defer a demonstrated in-scope runtime leak simply
