@@ -223,7 +223,9 @@ and TCP. Every name is new, so no cache answers it, and is then looked for in th
 capture. It does so without TTP, in a default session, after a second link and a new
 resolver appear, over a static `/etc/resolv.conf`, and with TTP's table deleted. It
 also checks which record types are answered, that an explicit `DNSSEC=yes` refuses the
-start, and that `/etc/resolv.conf` comes back as it was. Debian only:
+start, and that `/etc/resolv.conf` comes back as it was. Real clients of DNS over HTTPS, DNS
+over TLS and QUIC must work during the session, through Tor, and QUIC must fall back
+to TCP. Debian only:
 
 ```bash
 VM_WORK=~/.cache/ttp-dns-vm python3 scripts/vm/lifecycle/dns_paths.py

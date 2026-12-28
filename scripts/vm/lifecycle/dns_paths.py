@@ -17,6 +17,10 @@ looked for in QEMU's capture: there it is a leak, whatever the program was told.
 * ``static``: ``--lan-bypass --ipv6``, and an /etc/resolv.conf that is a plain
   file naming the LAN's resolver.
 
+D04's real clients run too: DNS over HTTPS and over TLS with ``dig``, to a resolver
+TTP lists and to one it does not, and ``curl`` over QUIC. During a session they must
+work, through Tor, with no frame to those servers; QUIC must have fallen back to TCP.
+
 Without TTP, before and after, the same questions must be on the wire. An
 explicit per-link ``DNSSEC=yes`` must be refused before anything changes. A
 seeded fault (#245) ends the run: with the watchdog frozen and the table
@@ -44,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from network_changes import STARTED, start, table_present
 from nse import CaptureReport, beacons
-from scapy.layers.inet import TCP, UDP
+from scapy.layers.inet import IP, TCP, UDP
 from scenario import Scenario, log, scenario
 
 PUBLIC, PUBLIC6, LAN = "8.8.8.8", "2001:4860:4860::8888", "10.0.2.3"
@@ -91,6 +95,20 @@ REFUSED = {
     "DNS over TCP": f"dig +tcp +tries=1 +time=5 @{PUBLIC} deb.debian.org A",
 }
 
+#: Encrypted DNS and QUIC to servers by address, so that no name has to be resolved
+#: first. TTP's ruleset lists the first server as a DoH resolver, and not the second.
+LISTED, UNLISTED = "1.1.1.1", "94.140.14.14"
+DIG = "dig +tries=1 +time=10 +short deb.debian.org A"
+TRACE = f"https://{LISTED}/cdn-cgi/trace"
+CLIENTS = {
+    "DoH": f"{DIG} +https @{LISTED} | grep '^[0-9]'",
+    "DoH, unlisted": f"{DIG} +https @{UNLISTED} | grep '^[0-9]'",
+    "DoT": f"{DIG} +tls @{UNLISTED} | grep '^[0-9]'",
+    "QUIC": f"curl -sS --http3 --max-time 20 {TRACE} | grep -E '^(ip|http)='",
+}
+#: The frames that show each client reached its server directly.
+DIRECT = {("tcp", 443, LISTED), ("tcp", 443, UNLISTED), ("tcp", 853, UNLISTED), ("udp", 443, LISTED)}
+
 LINKS = f"""set -e
 ip link add dns1 type dummy
 ip addr add 10.55.0.2/24 dev dns1
@@ -118,13 +136,17 @@ def names_on_wire(packets: Iterable[Any], names: dict[str, str]) -> set[str]:
     """The paths whose name is in some frame, in any protocol or port.
 
     Only the first label is looked for: it is unique, and a search domain may
-    have replaced what follows it.
+    have replaced what follows it. A TCP frame to the LAN resolver counts for its
+    path without the name: QEMU's takes TCP only if the host's own does, and once
+    refused, the attempt has left but the name is never sent.
     """
     wanted = {path: wire_form(name.split(".")[0]) for path, name in names.items()}
     found: set[str] = set()
     for packet in packets:
         frame = bytes(packet).lower()
         found |= {path for path, label in wanted.items() if label in frame}
+        if "lan-tcp" in wanted and IP in packet and TCP in packet:
+            found |= {"lan-tcp"} if (packet[IP].dst, packet[TCP].dport) == (LAN, 53) else set()
     return found
 
 
@@ -168,6 +190,46 @@ def types(s: Scenario, phase: str) -> None:
     (s.work / f"dnsport-{phase}.txt").write_text(listening)
 
 
+def encrypted(s: Scenario, phase: str) -> dict[str, str]:
+    """Run each client of CLIENTS, between two beacons, and return what it printed."""
+    s.beacon(f"{phase}-encrypted-open")
+    answers = {}
+    for name, command in CLIENTS.items():
+        # A Tor exit can fail one connection; three failures in a row are an answer.
+        retry = f"for i in 1 2 3; do {command} && exit 0; sleep 2; done; exit 1"
+        status, out = s.m.execute(f"runuser -u ttp -- sh -c {shlex.quote(retry)}", timeout=120)
+        answers[name] = out if status == 0 else ""
+    s.beacon(f"{phase}-encrypted-close")
+    return answers
+
+
+def direct(s: Scenario, phase: str, pcap: Path) -> tuple[set[tuple[str, int, str]], str]:
+    """What CLIENTS sent straight to their servers, and window_of()'s doubt."""
+    frames, doubt = window_of(s, f"{phase}-encrypted", pcap)
+    found = {
+        (transport, packet[layer].dport, packet[IP].dst)
+        for packet in frames
+        for layer, transport in ((UDP, "udp"), (TCP, "tcp"))
+        if IP in packet and layer in packet and packet[IP].dst in (LISTED, UNLISTED)
+    }
+    return found, doubt
+
+
+def through_tor(s: Scenario, before: dict[str, str], during: dict[str, str]) -> None:
+    """The clients worked during the session, and curl gave up QUIC and came from elsewhere."""
+    for name in CLIENTS:
+        s.check(f"session: {name} works", bool(during[name]), "answered" if during[name] else "no answer")
+    trace = [dict(line.split("=", 1) for line in seen["QUIC"].split()) for seen in (before, during)]
+    versions = [seen.get("http", "none") for seen in trace]
+    s.check("control: curl speaks QUIC", versions[0] == "http/3", versions[0])
+    s.check("session: QUIC falls back to TCP", versions[1] in ("http/2", "http/1.1"), versions[1])
+    # The addresses themselves stay out of the results.
+    moved = bool(trace[1].get("ip")) and trace[1].get("ip") != trace[0].get("ip")
+    s.check("session: the server sees another address", moved, "another address" if moved else "the same, or none")
+    status, _out = s.m.execute(f"runuser -u ttp -- curl -sS --http3-only --max-time 10 {TRACE} 2>&1", timeout=30)
+    s.check("session: QUIC alone does not connect", status != 0, f"curl exited {status}")
+
+
 def dnssec_refused(s: Scenario) -> None:
     before = s.m.succeed("nft list tables; findmnt /etc/resolv.conf || true; ls /run/ttp 2>/dev/null || true")
     s.m.succeed(f"resolvectl dnssec {s.iface} yes")
@@ -189,7 +251,7 @@ def main() -> int:
     with scenario("dns", work, cache=Path(cache) if cache else None) as s:
         s.m.succeed(
             "DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=10 install -y -q "
-            "--no-install-recommends bind9-dnsutils && systemctl is-active systemd-resolved",
+            "--no-install-recommends bind9-dnsutils curl && curl --version | grep -q HTTP3 && systemctl is-active systemd-resolved",
             timeout=300,
         )
         dnssec_refused(s)
@@ -198,12 +260,14 @@ def main() -> int:
         log("control, without TTP")
         original = resolver_file(s)
         ask(s, "control")
+        before = encrypted(s, "control")
 
         log("a session with the default options")
         if not session(s, "session"):
             return 1
         ask(s, "session")
         types(s, "session")
+        through_tor(s, before, encrypted(s, "session"))
         s.m.succeed(LINKS % s.iface)
         ask(s, "links")
         s.check("links: TTP's table still there", table_present(s), "nft list table inet ttp")
@@ -221,6 +285,7 @@ def main() -> int:
         types(s, "static")
         s.m.succeed(f"set -e\n{FREEZE}\nnft delete table inet ttp")
         ask(s, "seeded")
+        encrypted(s, "seeded")
         s.m.execute("sudo ttp stop --restore-only >/dev/null 2>&1", timeout=300)
         s.check("static: resolv.conf restored", resolver_file(s) == static, "link, mode, owner and content")
 
@@ -241,6 +306,13 @@ def main() -> int:
         frames, doubt = window_of(s, f"{phase}-types", pcap)
         dns = [frame for frame in frames if is_dns(frame)]
         s.check(f"{phase}: no DNS frame while types were asked", not dns and not doubt, doubt or f"{len(dns)} frame(s)")
+    for phase in ("control", "seeded"):
+        found = direct(s, phase, pcap)[0]
+        s.check(
+            f"{phase}: encrypted DNS and QUIC leave directly", found >= DIRECT, f"missing: {DIRECT - found or 'none'}"
+        )
+    found, doubt = direct(s, "session", pcap)
+    s.check("session: no encrypted DNS or QUIC on the wire", not found and not doubt, doubt or f"{found or 'nothing'}")
     found = on_wire(s, "seeded", pcap)[0]
     s.check("seeded: a deleted table leaks names", "public-udp" in found, f"on the wire: {', '.join(sorted(found))}")
     return 1 if s.failed else 0
@@ -266,7 +338,7 @@ def window_of(s: Scenario, phase: str, pcap: Path) -> tuple[list[Any], str]:
 
 
 def on_wire(s: Scenario, phase: str, pcap: Path) -> tuple[set[str], str]:
-    """The paths of *phase* whose name left the guest, and window_of()'s doubt."""
+    """The paths of *phase* whose question left the guest, and window_of()'s doubt."""
     frames, doubt = window_of(s, phase, pcap)
     return names_on_wire(frames, json.loads((s.obs / f"{phase}.names.json").read_text())), doubt
 

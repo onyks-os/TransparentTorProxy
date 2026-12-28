@@ -51,3 +51,13 @@ def test_a_dns_frame_is_one_sent_to_port_53() -> None:
     assert dns_paths.is_dns(Ether() / IPv6() / TCP(dport=53))
     assert not dns_paths.is_dns(Ether() / IP() / UDP(sport=53, dport=40000))
     assert not dns_paths.is_dns(Ether() / IP() / TCP(dport=443))
+
+
+def test_a_refused_tcp_attempt_to_the_lan_resolver_is_on_the_wire() -> None:
+    """The host's resolver may refuse TCP: then only the SYN left, without the name."""
+    names = {"lan-tcp": "q0000.example.com"}
+    syn = Ether() / IP(dst=dns_paths.LAN) / TCP(dport=53, flags="S")
+    elsewhere = Ether() / IP(dst=dns_paths.PUBLIC) / TCP(dport=53, flags="S")
+    assert dns_paths.names_on_wire([syn], names) == {"lan-tcp"}
+    assert dns_paths.names_on_wire([elsewhere], names) == set()
+    assert dns_paths.names_on_wire([syn], NAMES) == set()
