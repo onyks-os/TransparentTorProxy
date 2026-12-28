@@ -1,10 +1,13 @@
 # Copyright (c) 2026 onyks-os
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import json
 import os
+import socket
 import struct
 import subprocess
+import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
@@ -374,36 +377,109 @@ def test_nonzero_dbus_exit_is_ambiguous(monkeypatch):
     assert delivery.Delivery("bus", NotificationSettings()).deliver("started")["state"] == "unconfirmed"
 
 
+NOW = 1000.0
+MAX_AGE = Settings().watchdog.observation_max_age
+RECEIPT = {
+    "session_id": SESSION,
+    "instance_id": "a" * 32,
+    "progress_at": NOW,
+    "state": "accepted",
+    "reason": "notifications.server_accepted",
+    "notification_id": 42,
+    "event": "started",
+}
+
+
+def _agent_answers(monkeypatch, lock, tmp_path, answer: dict) -> tuple[threading.Thread, list[dict]]:
+    """A real agent socket, for one request: the request it got, and *answer* sent back."""
+    path = tmp_path / "agent.sock"
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    listener.bind(str(path))
+    listener.listen(1)
+    listener.settimeout(10)
+    requests: list[dict] = []
+
+    def serve() -> None:
+        with listener, listener.accept()[0] as connection:
+            requests.append(protocol.receive(connection))
+            with contextlib.suppress(BrokenPipeError):  # the caller did not wait
+                protocol.send(connection, answer)
+
+    lock["notification_target"]["uid"] = os.getuid()
+    where = {(os.getuid(), SESSION): path}
+    monkeypatch.setattr(service, "socket_path", lambda uid, session: where[uid, session])
+    monkeypatch.setattr(service, "boottime", lambda: NOW)
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    return thread, requests
+
+
 @pytest.mark.parametrize(
-    "payload",
+    ("change", "error"),
     [
-        {"session_id": "foreign", "state": "pending"},
-        {"state": "invented"},
-        {"state": "accepted", "notification_id": 0},
-        {"state": "accepted", "notification_id": True},
-        {"state": "pending", "instance_id": "invalid"},
-        {"state": "pending", "progress_at": -100},
+        ({"session_id": "foreign"}, "receipt is invalid"),
+        ({"state": "invented"}, "receipt is invalid"),
+        ({"instance_id": None}, "identity or progress"),
+        ({"instance_id": "A" * 32}, "identity or progress"),
+        ({"progress_at": True}, "identity or progress"),
+        ({"progress_at": "1000"}, "identity or progress"),
+        ({"progress_at": NOW + 0.1}, "identity or progress"),
+        ({"progress_at": NOW - MAX_AGE - 0.1}, "identity or progress"),
+        ({"notification_id": 0}, "acceptance identifier"),
+        ({"notification_id": True}, "acceptance identifier"),
+        ({"notification_id": 2**32}, "acceptance identifier"),
         # The recipient is not root, and its reason reaches root's console.
-        {"state": "failed"},
-        {"state": "failed", "reason": 7},
-        {"state": "failed", "reason": "[bold red]x[/]"},
-        {"state": "failed", "reason": "other.reason"},
-        {"state": "failed", "reason": "notifications.x", "event": "invented"},
+        ({"reason": None}, "receipt reason"),
+        ({"reason": 7}, "receipt reason"),
+        ({"reason": "[bold red]x[/]"}, "receipt reason"),
+        ({"reason": "other.reason"}, "receipt reason"),
+        ({"event": "invented"}, "receipt event"),
     ],
 )
-def test_rpc_rejects_forged_receipt_identity_progress_or_acceptance(desktop, monkeypatch, payload):
+def test_rpc_refuses_a_receipt_with_one_forged_field(desktop, monkeypatch, tmp_path, change, error):
+    """Everything else is valid, so no other check can refuse it instead."""
     _, lock = desktop
-    sock = MagicMock()
-    sock.__enter__.return_value = sock
-    monkeypatch.setattr(service.socket, "socket", lambda *args: sock)
-    monkeypatch.setattr(service, "peer_uid", lambda conn: 1000)
-    monkeypatch.setattr(
-        service,
-        "receive",
-        lambda conn: {"session_id": SESSION, "instance_id": "a" * 32, "progress_at": service.boottime(), **payload},
-    )
-    with pytest.raises((ValueError, service.NotificationError)):
+    _agent_answers(monkeypatch, lock, tmp_path, {**RECEIPT, **change})
+    with pytest.raises(service.NotificationError, match=f"^Notification .*{error}"):
         service.rpc(lock, "status")
+
+
+def test_rpc_refuses_an_instance_that_is_not_an_identifier(desktop, monkeypatch, tmp_path):
+    _, lock = desktop
+    _agent_answers(monkeypatch, lock, tmp_path, {**RECEIPT, "instance_id": "invalid"})
+    with pytest.raises(ValueError, match="UUID"):
+        service.rpc(lock, "status")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"progress_at": NOW - MAX_AGE},
+        {"notification_id": 1},
+        {"notification_id": 2**32 - 1},
+        {"state": "pending", "notification_id": None, "event": None},
+        {"state": "unconfirmed", "notification_id": None},
+        {"state": "failed", "notification_id": None},
+    ],
+)
+def test_rpc_sends_the_request_and_returns_a_valid_receipt(desktop, monkeypatch, tmp_path, change):
+    _, lock = desktop
+    answer = {**RECEIPT, **change}
+    thread, requests = _agent_answers(monkeypatch, lock, tmp_path, answer)
+    receipt = service.rpc(lock, "notify", event="started")
+    thread.join(10)
+    assert requests == [{"session_id": SESSION, "operation": "notify", "event": "started"}]
+    assert receipt["state"] == answer["state"] and receipt["reason"] == answer["reason"]
+
+
+def test_rpc_does_not_wait_for_an_answer_it_was_told_not_to_wait_for(desktop, monkeypatch, tmp_path):
+    _, lock = desktop
+    thread, requests = _agent_answers(monkeypatch, lock, tmp_path, RECEIPT)
+    receipt = service.rpc(lock, "notify", event="started", wait=False)
+    assert receipt == {"state": "pending", "reason": "notifications.enqueued", "event": "started"}
+    thread.join(10)
+    assert requests == [{"session_id": SESSION, "operation": "notify", "event": "started"}]
 
 
 def test_rpc_success_and_async_send(desktop, monkeypatch):

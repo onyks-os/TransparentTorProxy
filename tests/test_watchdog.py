@@ -261,8 +261,8 @@ def test_attempt_auto_healing_firewall(mock_read):
     "ttp.state.read_lock",
     return_value={
         "pid": 1234,
-        "transport_port": 9041,
-        "dns_port": 9054,
+        "transport_port": 9080,
+        "dns_port": 9090,
         "use_bridges": True,
         "bridges": ["obfs4 192.0.2.1:1234"],
     },
@@ -287,7 +287,18 @@ def test_attempt_auto_healing_tor(mock_run, mock_read):
         timeout=10,
     )
     # Tor's ports are free during the restart: the redirect to them is blocked.
-    assert order == ["block 9041 9054", "restart", "unblock [7, 8]"]
+    assert order == ["block 9080 9090", "restart", "unblock [7, 8]"]
+
+
+@patch("ttp.state.read_lock", return_value={"pid": 1234})
+@patch("subprocess.run", return_value=MagicMock(returncode=1, stderr="Unit not found"))
+def test_a_failed_tor_restart_keeps_the_default_ports_blocked(mock_run, mock_read, caplog):
+    """An old lock names no port: the defaults are blocked, and stay so without Tor."""
+    with patch("ttp.firewall.block_tor_ports") as block, patch("ttp.firewall.unblock_tor_ports") as unblock:
+        assert wd.attempt_auto_healing("tor") is False
+    block.assert_called_once_with(9041, 9054)
+    unblock.assert_not_called()
+    assert "Watchdog: Failed to restart Tor service: Unit not found" in caplog.text
 
 
 # 6. trigger_emergency_killswitch

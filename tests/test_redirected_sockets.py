@@ -368,11 +368,11 @@ def ack(code: int, kind: int = 2) -> bytes:
     return struct.pack("=IHHII", 36, kind, 0, 1, 0) + struct.pack("=i", code) + bytes(16)
 
 
-def diag(family: int, state: int, local: str, local_port: int, remote: str, remote_port: int) -> bytes:
+def diag(family: int, state: int, local: str, local_port: int, remote: str, remote_port: int, uid: int = 0) -> bytes:
     """struct inet_diag_msg as the kernel replies."""
     pack = lambda value: socket.inet_pton(family, value).ljust(16, b"\0")  # noqa: E731
     sockid = struct.pack("!HH", local_port, remote_port) + pack(local) + pack(remote) + struct.pack("=III", 0, 0, 0)
-    body = bytes([family, state, 0, 0]) + sockid + struct.pack("=IIIII", 0, 0, 0, 0, 0)
+    body = bytes([family, state, 0, 0]) + sockid + struct.pack("=IIIII", 0, 0, 0, uid, 0)
     return struct.pack("=IHHII", 16 + len(body), 20, 2, 1, 0) + body
 
 
@@ -506,6 +506,30 @@ def test_socket_dump_asks_each_family_for_every_tcp_socket(monkeypatch):
     families = [data[16] for data in sent]
     assert families == [V4, V6]
     assert all(struct.unpack_from("=HH", data, 4) == (20, 0x301) for data in sent)
+    assert fake.opened == (socket.AF_NETLINK, socket.SOCK_RAW, 4)  # NETLINK_SOCK_DIAG
+
+
+def test_the_owner_the_kernel_reports_decides_which_sockets_are_tors(monkeypatch):
+    """From the bytes of the dump to the sockets root destroys: another account's must not be among them."""
+    dump = b"".join(
+        [
+            diag(V4, 1, "127.0.0.1", 9041, "127.0.0.1", 40000, uid=110),  # Tor's
+            diag(V4, 1, "127.0.0.1", 9041, "127.0.0.1", 50000, uid=1000),  # planted by another account
+            diag(V4, 1, "127.0.0.1", 50000, "127.0.0.1", 9041, uid=1001),  # the connection it would cut
+        ]
+    )
+    monkeypatch.setattr(redirected.socket, "socket", FakeNetlink(dump + done(), done()))
+    monkeypatch.setattr(redirected, "_dump_flows", lambda ports: [])
+    monkeypatch.setattr(redirected, "_exists", lambda flow: False)
+    destroyed = []
+    monkeypatch.setattr(redirected, "_destroy", destroyed.append)
+    assert redirected.close_redirected_sockets(9041, 110) == 1
+    assert destroyed == [redirected.Flow(V4, "127.0.0.1", 9041, "127.0.0.1", 40000)]
+
+
+def test_a_truncated_socket_message_is_refused():
+    with pytest.raises(ValueError, match="Truncated socket diagnostic message"):
+        redirected._socket(bytes(71))
 
 
 def test_both_sources_are_closed_once(monkeypatch):

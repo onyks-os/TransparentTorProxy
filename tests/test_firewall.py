@@ -264,9 +264,9 @@ def test_root_is_redirected_without_allow_root(mock_ipv6, mock_run_nft, mock_run
 @patch("ttp.firewall.runner._run_nft")
 @patch("ttp.tor_detect.is_ipv6_supported", return_value=False)
 def test_ruleset_no_lan_bypass(mock_ipv6, mock_run_nft, mock_run_string, mock_pwd):
-    """Verify that lan_bypass=False removes local subnet exemptions."""
+    """The LAN has no exemption unless it is asked for: that is the default (#329)."""
     mock_pwd.return_value = MagicMock(pw_uid=110)
-    apply_rules(tor_user="debian-tor", lan_bypass=False)
+    apply_rules(tor_user="debian-tor")
 
     ruleset = mock_run_string.call_args[0][0]
     lan_bypass_rule = "ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } accept"
@@ -732,6 +732,26 @@ class TestEmergencyTeardown:
             apply_teardown_lockdown(tor_uid=123)
 
         assert caplog.records == []
+
+    @pytest.mark.parametrize(
+        ("stderr", "loud"),
+        [
+            ("Error: Could not process rule: No such file or directory", False),
+            # nft starts every refusal of the kernel the same way.
+            ("Error: Could not process rule: Device or resource busy", True),
+            ("Error: Could not process rule: Operation not supported", True),
+        ],
+    )
+    @patch("ttp.firewall.emergency._run_nft")
+    def test_only_a_missing_object_is_quiet(self, mock_run_nft, caplog, stderr, loud):
+        """A refused lockdown was once logged at debug level as a table that did not exist."""
+        from ttp.firewall import apply_teardown_lockdown
+
+        mock_run_nft.side_effect = subprocess.CalledProcessError(1, "nft", stderr=stderr)
+        with caplog.at_level(logging.WARNING, logger="ttp"):
+            apply_teardown_lockdown(tor_uid=123)
+
+        assert ("Teardown lockdown FAILED" in caplog.text) is loud
 
     @patch("ttp.firewall.emergency._run_nft")
     def test_teardown_lockdown_real_failure_is_loud(self, mock_run_nft, caplog):
@@ -1220,3 +1240,69 @@ def test_only_lo_reaches_loopback_so_ttp_is_no_gateway(ipv6: bool):
     assert "type filter hook input priority filter; policy accept;" in chain
     assert 'iifname != "lo" ip daddr 127.0.0.0/8 drop' in chain
     assert ('iifname != "lo" ip6 daddr ::1 drop' in chain) is ipv6
+
+
+# Tor's ports, blocked while Tor does not hold them
+
+
+def _nft_echo(handle: int | None) -> MagicMock:
+    """What `nft --echo --handle insert rule` prints."""
+    rule = 'insert rule inet ttp filter_out oifname "lo" udp dport { 9041, 9054 } reject'
+    return MagicMock(stdout=f"{rule} # handle {handle}\n# new generation 6\n" if handle else "", returncode=0)
+
+
+def _block_rule(proto: str, *verdict: str) -> list[str]:
+    rule = ["insert", "rule", "inet", "ttp", "filter_out", "oifname", "lo", "meta", "l4proto", proto]
+    return [resolve("nft"), "--echo", "--handle", *rule, "th", "dport", "{", "9080, 9090", "}", *verdict]
+
+
+class TestTorPortBlock:
+    """Any local user can bind Tor's ports while Tor is down; the redirect still points there."""
+
+    @patch("ttp.firewall.runner.subprocess.run")
+    def test_both_protocols_are_rejected_and_their_handles_returned(self, mock_run, caplog):
+        mock_run.side_effect = [_nft_echo(5), _nft_echo(16)]
+        with caplog.at_level(logging.WARNING, logger="ttp"):
+            assert emergency.block_tor_ports(9080, 9090) == [5, 16]
+        assert [call.args[0] for call in mock_run.call_args_list] == [
+            _block_rule("udp", "reject"),
+            _block_rule("tcp", "reject", "with", "tcp", "reset"),
+        ]
+        for call in mock_run.call_args_list:
+            assert call.kwargs == {"capture_output": True, "text": True, "check": True, "timeout": 10}
+        assert "Tor's ports are blocked" in caplog.text and "FAILED" not in caplog.text
+
+    @patch("ttp.firewall.runner.subprocess.run")
+    def test_a_rule_whose_handle_nft_does_not_print_is_not_returned(self, mock_run):
+        mock_run.side_effect = [_nft_echo(None), _nft_echo(16)]
+        assert emergency.block_tor_ports(9080, 9090) == [16]
+
+    @patch("ttp.firewall.runner.subprocess.run")
+    def test_a_refused_rule_is_loud_and_the_one_in_place_is_still_returned(self, mock_run, caplog):
+        refused = subprocess.CalledProcessError(
+            1, "nft", stderr="Error: Could not process rule: Device or resource busy"
+        )
+        mock_run.side_effect = [_nft_echo(5), refused]
+        with caplog.at_level(logging.WARNING, logger="ttp"):
+            assert emergency.block_tor_ports(9080, 9090) == [5]
+        assert "Tor port block FAILED" in caplog.text and "busy" not in caplog.text.split("FAILED")[0]
+        assert "ports are blocked" not in caplog.text
+
+    @pytest.mark.parametrize("ports", [(0, 9054), (9041, 65536), (-1, 9054), ("9041; flush ruleset", 9054)])
+    @patch("ttp.firewall.runner.subprocess.run")
+    def test_a_value_that_is_not_a_port_never_reaches_nft(self, mock_run, ports):
+        with pytest.raises(ValueError):
+            emergency.block_tor_ports(*ports)
+        mock_run.assert_not_called()
+
+    @patch("ttp.firewall.runner.subprocess.run")
+    def test_the_lowest_and_highest_ports_are_accepted(self, mock_run):
+        mock_run.return_value = _nft_echo(5)
+        emergency.block_tor_ports(1, 65535)
+        assert "1, 65535" in mock_run.call_args.args[0]
+
+    @patch("ttp.firewall.runner.subprocess.run")
+    def test_unblocking_deletes_exactly_the_given_rules(self, mock_run):
+        emergency.unblock_tor_ports([5, 16])
+        delete = [resolve("nft"), "delete", "rule", "inet", "ttp", "filter_out", "handle"]
+        assert [call.args[0] for call in mock_run.call_args_list] == [[*delete, "5"], [*delete, "16"]]

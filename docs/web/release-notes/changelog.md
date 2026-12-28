@@ -218,6 +218,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A teardown rule the kernel refused is reported again. When the kernel gave a reason
+  other than a missing table, such as `Device or resource busy`, TTP logged at debug
+  level that the table did not exist, so a lockdown that was not in place passed
+  unnoticed. Found by mutation testing.
 - `sudo ttp bypass COMMAND` had no effect in 0.5.2 and earlier: the ruleset looked
   for the command in a cgroup systemd never uses, so its TCP went through Tor and
   its UDP was blocked. It now does what it says: the command and its children
@@ -363,6 +367,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The block on Tor's ports, the owner check on the sockets root closes, and the
+  notification receipts have tests of their own: five critical modules had fallen
+  below their mutation floors.
 - Every VM job that looks for leaks also plants one, and the *Planted leaks noticed*
   job counts them over the whole run (#245). The suspend scenario was the last
   without: it now deletes the table and must see the leak after the wake.
