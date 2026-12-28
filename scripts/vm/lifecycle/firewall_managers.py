@@ -25,7 +25,7 @@ Each change is first made without TTP, where the streams must be on the wire. A
 seeded fault (#245) ends the run: with the watchdog frozen, the same nftables
 restart must be seen as a leak.
 
-    VM_WORK=/path/to/dir [VM_IMAGE_CACHE=image.qcow2] \\
+    VM_WORK=/path/to/dir [VM_DISTRO=fedora] [VM_IMAGE_CACHE=image.qcow2] \\
         python3 scripts/vm/lifecycle/firewall_managers.py
 
 Writes the capture, logs, the observer's files and results.txt into $VM_WORK;
@@ -49,9 +49,14 @@ from scenario import Scenario, log, scenario
 REACTION = 20
 
 SETUP = """set -e
-export DEBIAN_FRONTEND=noninteractive
-apt-get -o Acquire::Retries=10 install -y -q --no-install-recommends \\
-    ufw firewalld docker.io docker-cli iptables nftables wireguard-tools
+if command -v apt-get >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get -o Acquire::Retries=10 install -y -q --no-install-recommends \\
+        ufw firewalld docker.io docker-cli iptables nftables wireguard-tools
+else
+    dnf install -y -q --setopt=retries=10 --setopt=install_weak_deps=False \\
+        ufw firewalld moby-engine docker-cli iptables-nft nftables wireguard-tools
+fi
 systemctl disable --now firewalld docker.socket docker.service nftables
 ufw --force disable
 umask 077
@@ -108,7 +113,7 @@ def main() -> int:
     work = Path(os.environ["VM_WORK"]).resolve()
     cache = os.environ.get("VM_IMAGE_CACHE")
     tables: dict[str, bool] = {}
-    with scenario("firewalls", work, cache=Path(cache) if cache else None) as s:
+    with scenario("firewalls", work, os.environ.get("VM_DISTRO", "debian"), Path(cache) if cache else None) as s:
         s.m.succeed(SETUP, timeout=600)
         s.m.succeed(
             f"ip -6 addr replace fec0::77/64 dev {s.iface} nodad\n"
