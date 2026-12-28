@@ -363,6 +363,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The *DNS paths* VM job runs real clients of encrypted DNS and QUIC over real Tor
+  (#223): `dig` over HTTPS and TLS, and `curl` with HTTP/3, which must fall back to
+  TCP. Nothing may go straight to their servers. The job also no longer depends on
+  the host's resolver accepting DNS over TCP.
 - A new VM job checks who may send around Tor on an installed system
   (`scripts/vm/lifecycle/exceptions.py`, #226): Docker containers, `ttp bypass` and
   its DNS, IPv6 link-local, an external Tor under its own account, and who can open
