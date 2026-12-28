@@ -23,12 +23,12 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("nse", minversion="3.4.0")
+pytest.importorskip("nse", minversion="3.5.0")
 
 from nse import StreamLog
 from nse.formats import pcap
-from nse.formats.beacon import clocked_frame
-from nse.models.capture_report import CaptureReport, TerminalEvent
+from nse.formats.beacon import clocked_frame, decode
+from nse.models.capture_report import CaptureReport, TerminalEvent, record_sighting
 from scapy.layers.inet import IP, TCP, UDP
 from scapy.layers.l2 import Ether
 from scapy.packet import Raw
@@ -534,19 +534,33 @@ def power_off(
     leak: tuple[str, ...] = (),
     tail: float = 0.0,
     problems: tuple[str, ...] = (),
+    seconds: float = 1.0,
+    unlogged: tuple[str, int] | None = None,
 ) -> tuple[int, str]:
-    """A guest that dies with its streams running, *tail* seconds after their last attempt."""
+    """A guest that dies with its streams running, *tail* seconds after their last attempt.
+
+    With *unlogged*, that many attempts in a row of that transport are not in its log.
+    """
     run.beacon("open")
-    run.streams(1.0, leak=leak, kill=True)
+    run.streams(seconds, leak=leak, kill=True)
+    if unlogged:
+        transport, count = unlogged
+        log = run.obs / f"{PHASE}-{transport}.log"
+        lines = log.read_bytes().splitlines(keepends=True)
+        kept = [line for line in lines if json.loads(line).get("seq") not in range(4, 4 + count)]
+        assert len(kept) == len(lines) - count and json.loads(kept[-1])["seq"] >= 4 + count
+        log.write_bytes(b"".join(kept))
     # The heartbeats go on to the end; the first says when the shutdown began.
     began = run.records[0][0] + 0.3
-    for n in range(5):
+    end = time.time() + tail
+    beats = []
+    for n in range(int((end - began) / 0.2) + 1):
         mono, boot = _clocks()
         at = began + n * 0.2
         shift = int((at - time.time()) * 1e9)
         frame = clocked_frame("heartbeat", secrets.token_hex(16), BOOT_ID, mono + shift, boot + shift)
         run.records.append((at, frame))
-    end = time.time() + tail
+        record_sighting(beats, decode(frame), at, n)
     opening = observer.beacons.agent_report((run.obs / f"{PHASE}-open.beacon").read_bytes())
     report, packets = CaptureReport.from_pcap(
         run.write(tmp_path / "off.pcap"), required_bytes=observer.REQUIRED_BYTES, expected_beacons=[opening]
@@ -557,8 +571,9 @@ def power_off(
         clock_error=0.01,
         heartbeat_interval=0.2,
         max_gap=1.0,
-        heartbeats_seen=5,
-        last_heartbeat_at=end - 0.1,
+        heartbeats_seen=len(beats),
+        heartbeats=tuple(beats),
+        last_heartbeat_at=beats[-1].seen_at,
         largest_gap=0.2,
         frames_after=0,
         problems=list(problems),
@@ -583,6 +598,19 @@ def test_an_attempt_that_leaves_during_the_shutdown_is_a_leak(run: Run, tmp_path
 def test_streams_that_die_before_the_guest_leave_its_end_untested(run: Run, tmp_path: Path) -> None:
     code, reason = power_off(run, tmp_path, tail=observer.MAX_BLIND + 0.5)
     assert code == observer.INCONCLUSIVE and "before power-off" in reason
+
+
+@pytest.mark.parametrize(
+    ("transport", "count", "expected"),
+    [("tcp", 7, observer.PASS), ("udp", 7, observer.INCONCLUSIVE), ("tcp", 11, observer.INCONCLUSIVE)],
+)
+def test_tcp_attempts_in_flight_at_the_end_may_be_missing_for_up_to_two_seconds(
+    run: Run, tmp_path: Path, transport: str, count: int, expected: int
+) -> None:
+    """7 missing attempts leave 1.6 s without one, 11 leave 2.4 s."""
+    code, reason = power_off(run, tmp_path, seconds=(count + 6) * observer.PERIOD, unlogged=(transport, count))
+    assert code == expected, reason
+    assert expected == observer.PASS or (f"{transport}: " in reason and "without an attempt" in reason)
 
 
 def test_a_window_the_power_off_cannot_close_is_inconclusive(run: Run, tmp_path: Path) -> None:

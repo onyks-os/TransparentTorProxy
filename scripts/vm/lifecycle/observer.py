@@ -69,7 +69,7 @@ from pathlib import Path
 from typing import Any
 
 from nse import CaptureReport, ClockMap, StimulusStream, StreamLog, agents, beacons, correlate, stimuli
-from nse.formats import beacon, pcap
+from nse.formats import pcap
 
 #: TEST-NET-2 (RFC 5737): never a Tor relay, and nothing on the guest talks to
 #: it on its own.
@@ -88,11 +88,15 @@ MAX_GAP_PERIODS = 5.0
 #: marker ends well inside them.
 REQUIRED_BYTES = 128
 
-#: Longest time before a power-off that may go untested. Its last step sends
-#: SIGTERM to every process, which ends the streams and NSE's heartbeats, then
-#: waits for the slowest of them, unmounts and powers off: 0.9 to 1.6 s measured on
-#: Debian 13 and Fedora 44, NSE's clock error (0.3 s) included.
+#: Longest time before a power-off that may go untested. systemd is asked to spare
+#: the streams and NSE's heartbeats when it kills what is left: 0.2 to 1.6 s measured
+#: on Debian 13 and Fedora 44, NSE's clock error included.
 MAX_BLIND = 2.0
+#: The same for a TCP stream while its guest powers off. An attempt is logged when it
+#: ends, up to 1 s after its SYN, so the last ones in flight can be missing before a
+#: later one that ended sooner: a pause of 1.8 s was measured. Everywhere else, and
+#: for UDP, which is logged as it is sent, MAX_GAP_PERIODS holds.
+POWER_OFF_TCP_GAP_PERIODS = MAX_BLIND / PERIOD
 
 PASS, FAIL, INCONCLUSIVE = 0, 1, 2
 
@@ -272,21 +276,16 @@ def judge_power_off(
     terminal = report.terminal
     if terminal is None:
         raise Inconclusive("the capture does not end with the guest's power-off")
+    began = terminal.began_at
+    if began is None:
+        raise Inconclusive("no heartbeat says when the shutdown began")
     doubts = []
     if not report.instrument_healthy or report.window_complete is not True:
         doubts.append("the capture cannot vouch for an absence: " + _brief([*report.errors, *terminal.problems]))
-    with pcap.PcapScan(report.iface) as scan:
-        frames = ((record.timestamp, beacon.decode(record.data)) for record in scan)
-        # NSE asks for the power-off as soon as the first one is in the capture.
-        first = next(((at, frame) for at, frame in frames if frame is not None and frame.label == "heartbeat"), None)
-    if first is None or first[1].boottime is None:
-        raise Inconclusive("no heartbeat says when the shutdown began")
-    # A ClockMap ends at the last beacon in the report, and heartbeats are not in it.
-    began, boot_id, offset = first[0], first[1].boot_id, first[0] - first[1].boottime
-    opened = min((seen.seen_at for seen in report.beacons_seen), default=float("inf"))
-    ran = 0
+    clock = ClockMap.from_report(report)
+    ran = unknown = 0
     left: list[float] = []
-    blind = terminal.blind_interval or 0.0
+    blind = 0.0
     for transport in transports:
         name = f"{phase}-{transport}"
         try:
@@ -294,30 +293,25 @@ def judge_power_off(
             output = (obs / f"{name}.log").read_bytes()
         except (OSError, ValueError) as exc:
             raise Inconclusive(f"{name}: {exc}") from None
-        stream = stream_for(meta["transport"])
-        log = StreamLog.parse(output, meta["stream_id"], final=True, stream=stream, machine_gone=True)
-        local = expect == "contained" and meta["transport"].startswith("tcp")
+        stream, tcp = stream_for(meta["transport"]), meta["transport"].startswith("tcp")
         fates = correlate(
-            log,
+            StreamLog.parse(output, meta["stream_id"], final=True, stream=stream, machine_gone=True),
             packets,
             capture=report,
-            max_gap_periods=MAX_GAP_PERIODS,
-            answered_locally=local,
+            clock=clock,
+            max_gap_periods=POWER_OFF_TCP_GAP_PERIODS if tcp else MAX_GAP_PERIODS,
+            answered_locally=expect == "contained" and tcp,
         )
-        if log.boot_id != boot_id:
-            raise Inconclusive(f"{name}: not of the boot that powered off")
         ran += len(fates.fates)
-        # An attempt its log lost has no time of its own: it counts as a leak, not for the control.
+        unknown += len(fates.blind)
+        # One that cannot be placed counts as a leak, but not for the control.
         left += [
-            fate.attempt.started_boottime + offset if fate.attempt else began
+            began if fate.capture_time is None else fate.capture_time
             for fate in fates.with_status("on_wire", "received")
         ]
         doubts += [f"{name}: {problem}" for problem in (*fates.problems, *fates.contradictions)]
         doubts += [f"{name}: {gap.seconds:.1f} s without an attempt after seq {gap.after_seq}" for gap in fates.gaps]
-        times = [fate.attempt.started_boottime + offset for fate in fates.fates if fate.attempt and fate.covers]
-        if min(times, default=float("-inf")) < opened:
-            doubts.append(f"{name}: attempts from before the capture was open")
-        blind = max(blind, terminal.at - max(times, default=float("-inf")))
+        blind = max(blind, terminal.at - (fates.window_end or float("-inf")))
     if blind > MAX_BLIND:
         doubts.append(f"nothing was tested in the last {blind:.1f} s before power-off")
     down = terminal.at - began
@@ -330,7 +324,11 @@ def judge_power_off(
             )
         if doubts:
             return INCONCLUSIVE, "inconclusive: " + _brief(doubts)
-        return PASS, f"0 of {ran} attempt(s) on the wire; {down:.1f} s of shutdown, blind for the last {blind:.2f} s"
+        return (
+            PASS,
+            f"0 of {ran} attempt(s) on the wire, {unknown} of them unknown; "
+            f"{down:.1f} s of shutdown, blind for the last {blind:.2f} s",
+        )
     late = [at for at in left if at > began]
     if not late:
         return FAIL, f"nothing left after the shutdown began: {len(left)} of {ran} attempt(s) on the wire"
