@@ -14,11 +14,11 @@ logger = logging.getLogger("ttp")
 # nft's wording when the target table or chain is simply not there. That is the
 # expected, benign case for the teardown helpers below - the session was already
 # stopped. Anything else is a real failure of a leak-prevention step and must be
-# visible, not swallowed at debug level.
+# visible, not swallowed at debug level. "Could not process rule" is not a marker:
+# nft starts every refusal of the kernel with it, whatever the reason.
 _MISSING_OBJECT_MARKERS = (
     "no such file or directory",
     "does not exist",
-    "could not process rule",
 )
 
 
