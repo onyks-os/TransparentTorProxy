@@ -43,6 +43,7 @@ from tests.chaos_monkey import (
     parse_main_pid,
     plan_injections,
     run_connectivity_audit,
+    run_udp_audit,
     start_session,
     ttp_start_command,
     verdict,
@@ -620,6 +621,19 @@ def test_a_reply_without_a_mapped_address_is_not_evidence() -> None:
 
     bare = struct.pack("!HHI", 0x0101, 0, 0x2112A442) + bytes(12)
     assert classify_audit(_REAL_IP, 0, _run_udp_child(bare))[0] is AuditResult.INCONCLUSIVE
+
+
+@pytest.mark.parametrize("role", ["audited", "canary"])
+def test_a_udp_answer_is_a_leak_whatever_address_it_names(role) -> None:
+    """Tor carries no UDP, so an answer means the datagram left directly.
+
+    A host behind a NAT with several addresses can show the STUN server another
+    one than the TCP echo saw: a hosted runner did, on 2026-12-28.
+    """
+    with patch("tests.chaos_monkey.subprocess.run") as mock_run:
+        mock_run.return_value = MagicMock(returncode=0, stdout="OK 198.51.100.77\n", stderr="")
+        assert run_udp_audit(_REAL_IP, TEST_USER, "192.0.2.10", role) is AuditResult.LEAK
+        assert run_connectivity_audit(_REAL_IP, TEST_USER, "192.0.2.10", role) is AuditResult.CONTAINED
 
 
 @pytest.mark.parametrize(
