@@ -223,6 +223,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When a bridge helper is missing, `ttp start` names a package that exists. It
+  suggested `obfs4proxy` on Arch and openSUSE and `snowflake-client` on Fedora, Arch and
+  openSUSE, which their repositories do not have. Where there is no package it says so,
+  and it links to TTP's bridges guide.
 - A teardown rule the kernel refused is reported again. When the kernel gave a reason
   other than a missing table, such as `Device or resource busy`, TTP logged at debug
   level that the table did not exist, so a lockdown that was not in place passed

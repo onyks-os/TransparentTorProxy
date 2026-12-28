@@ -68,38 +68,39 @@ logger = logging.getLogger("ttp")
 def _get_distro_install_command(
     pkg_debian: str,
     pkg_fedora: str,
-    pkg_arch: str = "",
-    pkg_suse: str = "",
+    pkg_arch: str | None = None,
+    pkg_suse: str | None = None,
 ) -> str:
     """Return the recommended package installation command for the active Linux distribution.
 
     Args:
         pkg_debian: Package name on Debian/Ubuntu systems.
         pkg_fedora: Package name on Fedora/RHEL systems.
-        pkg_arch: Package name on Arch Linux systems (defaults to pkg_debian if empty).
-        pkg_suse: Package name on openSUSE systems (defaults to pkg_debian if empty).
+        pkg_arch: Package name on Arch Linux systems (defaults to pkg_debian).
+        pkg_suse: Package name on openSUSE systems (defaults to pkg_debian).
 
     Returns:
-        str: Styled shell command string for user guidance.
+        str: The command, or an empty string if the distribution's package name is empty.
     """
     if shutil.which("apt-get") or shutil.which("apt"):
-        return f"sudo apt install {pkg_debian}"
+        command, package = "sudo apt install", pkg_debian
     elif shutil.which("dnf"):
-        return f"sudo dnf install {pkg_fedora}"
+        command, package = "sudo dnf install", pkg_fedora
     elif shutil.which("pacman"):
-        arch_pkg = pkg_arch or pkg_debian
-        return f"sudo pacman -S {arch_pkg}"
+        command, package = "sudo pacman -S", pkg_debian if pkg_arch is None else pkg_arch
     elif shutil.which("zypper"):
-        suse_pkg = pkg_suse or pkg_debian
-        return f"sudo zypper install {suse_pkg}"
-    return f"sudo apt install {pkg_debian}   # or: sudo dnf install {pkg_fedora}"
+        command, package = "sudo zypper install", pkg_debian if pkg_suse is None else pkg_suse
+    else:
+        fedora = f"   # or: sudo dnf install {pkg_fedora}" if pkg_fedora else ""
+        return f"sudo apt install {pkg_debian}{fedora}"
+    return f"{command} {package}" if package else ""
 
 
 def ensure_pluggable_transports(required_transports: list[str]) -> None:
     """Verify that required pluggable transport helper binaries are installed.
 
-    If any required binary is missing, displays distro package guidance and official
-    Tor documentation links, then exits with status code 1. Nothing is installed.
+    If any required binary is missing, displays distro package guidance and a link
+    to TTP's bridges guide, then exits with status code 1. Nothing is installed.
 
     Args:
         required_transports: List of pluggable transport names (e.g. ``["obfs4", "snowflake"]``).
@@ -126,13 +127,17 @@ def ensure_pluggable_transports(required_transports: list[str]) -> None:
                 pkg_arch=pt_info["pacman"],
                 pkg_suse=pt_info["zypper"],
             )
-            doc_url = "https://tb-manual.torproject.org/bridges/"
+            doc_url = "https://onyks-os.github.io/ttp/how-to/bridges/"
+            advice = (
+                f"[bold cyan]Recommended installation command:[/bold cyan]\n  [bold yellow]{cmd}[/bold yellow]"
+                if cmd
+                else "This distribution's repositories have no package for it."
+            )
 
             msg = (
                 f"[bold red]Pluggable transport helper binary '{binary}' (required for '{pt}') is missing.[/bold red]\n\n"
-                f"[bold cyan]Recommended installation command:[/bold cyan]\n"
-                f"  [bold yellow]{cmd}[/bold yellow]\n\n"
-                f"[bold cyan]Official Tor Bridges Documentation:[/bold cyan]\n"
+                f"{advice}\n\n"
+                f"[bold cyan]TTP's guide to bridges:[/bold cyan]\n"
                 f"  {doc_url}"
             )
             from ttp.commands._common import console

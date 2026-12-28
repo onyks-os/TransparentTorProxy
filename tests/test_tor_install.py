@@ -969,3 +969,41 @@ def test_managed_tor_refuses_a_system_account_that_is_not_a_tor_account() -> Non
     """A system UID is not enough: the account must be a distribution's Tor account."""
     with pytest.raises(TorError, match="not one of"):
         tor_install._assert_is_tor_system_account("postfix")
+
+
+# The packages were looked up in each distribution's repositories on 2026-12-28.
+# None: no package there installs the program TTP runs. Arch has obfs4proxy only
+# in the AUR, where "snowflake-client" is the client of the Snowflake database.
+@pytest.mark.parametrize(
+    ("manager", "transport", "command"),
+    [
+        ("apt-get", "obfs4", "sudo apt install obfs4proxy"),
+        ("apt-get", "snowflake", "sudo apt install snowflake-client"),
+        ("dnf", "obfs4", "sudo dnf install obfs4"),
+        ("dnf", "meek_lite", "sudo dnf install obfs4"),
+        ("zypper", "obfs4", "sudo zypper install obfs4"),
+        ("none", "snowflake", "sudo apt install snowflake-client"),
+        ("dnf", "snowflake", None),
+        ("zypper", "snowflake", None),
+        ("pacman", "obfs4", None),
+        ("pacman", "meek_lite", None),
+        ("pacman", "snowflake", None),
+    ],
+)
+def test_missing_transport_names_a_package_that_exists(
+    manager: str, transport: str, command: str | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with (
+        patch("ttp.tor_install.resolve_optional", return_value=None),
+        patch("shutil.which", side_effect=_only(manager)),
+        pytest.raises(typer.Exit) as exc_info,
+    ):
+        ensure_pluggable_transports([transport])
+    assert exc_info.value.exit_code == 1
+    out = " ".join(capsys.readouterr().out.replace("│", " ").split())
+    if command is None:
+        assert " install " not in out and "pacman -S" not in out
+        assert "no package" in out
+    else:
+        assert command in out
+    assert "how-to/bridges" in out
