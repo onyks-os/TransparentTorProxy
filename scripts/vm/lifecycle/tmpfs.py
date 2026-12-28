@@ -11,8 +11,8 @@ time in two guests:
 
 * ``session``: a start, then TMPFS_SESSION_SECONDS of traffic with Tor killed
   every TMPFS_HEAL_EVERY seconds, so the watchdog keeps healing and logging.
-* ``transitions``: a start with sixteen bypass entries, LAN bypass and IPv6,
-  five restarts, an emergency, a start interrupted midway and a last
+* ``transitions``: a start with sixteen bypass entries, LAN bypass, IPv6 and
+  desktop notifications (to a stand-in server on the user's bus), five restarts, an emergency, a start interrupted midway and a last
   start and stop.
 
     VM_WORK=/path/to/dir [VM_IMAGE_CACHE=image.qcow2] \\
@@ -35,13 +35,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from scenario import Scenario, log, scenario
 
+ROOT = Path(__file__).resolve().parents[3]
+
 SESSION = float(os.environ.get("TMPFS_SESSION_SECONDS", "10800"))
 HEAL_EVERY = float(os.environ.get("TMPFS_HEAL_EVERY", "300"))
+NOTIFY = "--notifications --notification-user ttp"
 BYPASS = [f"tmpfs-bypass{n}" for n in range(8)]
-OPTIONS = "--lan-bypass --ipv6 --bootstrap-timeout 300 " + " ".join(
+OPTIONS = f"--lan-bypass --ipv6 --bootstrap-timeout 300 {NOTIFY} " + " ".join(
     f"--bypass-user {name} --bypass-group {name}" for name in BYPASS
 )
 START = f"ttp -v --log-format json start {OPTIONS}"
+#: A desktop for the recipient: a login session that calls itself graphical, which
+#: is what TTP looks for, a session bus, and the notification server of the
+#: unit tests on it, which writes down what it is sent.
+NOTIFIED = "/var/tmp/notifications.jsonl"
+DESKTOP = f"""set -e
+export DEBIAN_FRONTEND=noninteractive
+apt-get -o Acquire::Retries=10 install -y -q --no-install-recommends dbus-user-session python3-dbus python3-gi
+systemd-run --quiet --unit=desktop-login --uid=ttp -p PAMName=login -E XDG_SESSION_TYPE=x11 \\
+    -E XDG_SESSION_CLASS=user sleep infinity
+for i in $(seq 30); do test -S /run/user/$(id -u ttp)/bus && break; sleep 1; done
+runuser -u ttp -- env XDG_RUNTIME_DIR=/run/user/$(id -u ttp) \\
+    systemd-run --user --quiet --unit=notification-server python3 /usr/local/lib/notification-server.py {NOTIFIED}
+sleep 3
+loginctl list-sessions --no-legend | awk '{{print $1}}' | xargs -n1 loginctl show-session -p Type | grep -q x11
+"""
 SAMPLES = "/var/tmp/tmpfs-samples.tsv"
 COLUMNS = ("phase", "time", "ttp_bytes", "tor_bytes", "unit_bytes", "ttp_inodes", "run_used", "run_inodes")
 #: Apparent sizes, and /run's own usage from statfs. The latter also counts what
@@ -65,6 +83,9 @@ with open({SAMPLES!r}, "w", buffering=1) as out:
         except OSError:
             phase = "none"
         ttp, tor = tree("/run/ttp"), tree("/run/tor/ttp")
+        for name in os.listdir("/run"):
+            if name.startswith("ttp-notify-"):
+                ttp = tuple(map(sum, zip(ttp, tree("/run/" + name))))
         units = 0
         for unit in os.listdir("/run/systemd/system"):
             if unit.startswith("ttp-") and unit.endswith(".service"):
@@ -94,7 +115,9 @@ def run(s: Scenario, command: str, timeout: float = 600) -> int:
 
 def listing(s: Scenario, name: str) -> None:
     """Which files hold the bytes at the end of a phase."""
-    _status, out = s.m.execute("find /run/ttp /run/tor/ttp -printf '%s\\t%p\\n' | sort -rn; df -B1 /run; df -i /run")
+    _status, out = s.m.execute(
+        "find /run/ttp /run/tor/ttp /run/ttp-notify-* -printf '%s\\t%p\\n' | sort -rn; df -B1 /run; df -i /run"
+    )
     (s.work / f"files-{name}.txt").write_text(out)
 
 
@@ -164,6 +187,8 @@ def main(group: str) -> int:
         s.m.succeed(*(f"useradd --system --user-group --no-create-home {name}" for name in BYPASS))
         (s.work / "sampler.py").write_text(SAMPLER)
         s.m.copy_from_host(s.work / "sampler.py", "/usr/local/lib/tmpfs-sampler.py")
+        s.m.copy_from_host(ROOT / "tests/fixtures/notification_server.py", "/usr/local/lib/notification-server.py")
+        s.m.succeed(DESKTOP, timeout=300)
         phase(s, "baseline")
         s.m.succeed("systemd-run --quiet --unit=tmpfs-sampler python3 -I -S /usr/local/lib/tmpfs-sampler.py")
         time.sleep(3)
@@ -173,11 +198,15 @@ def main(group: str) -> int:
         finally:
             s.m.execute("systemctl stop tmpfs-sampler")
             s.fetch(SAMPLES, s.work / "tmpfs-samples.tsv")
+            s.fetch(NOTIFIED, s.work / "notifications.jsonl")
     found = peaks((work / "tmpfs-samples.tsv").read_text())
     print(f"{'phase':<14} {'ttp_peak_B':>12} {'inodes':>8} {'run_used_B':>14}")
     for name, (ttp, inodes, used) in found.items():
         print(f"{name:<14} {ttp:>12} {inodes:>8} {used:>14}")
-    return 0 if "start" in found else 1
+    sent = work / "notifications.jsonl"
+    received = len(sent.read_text().splitlines()) if sent.exists() else 0
+    print(f"notifications received by the desktop: {received}")
+    return 0 if "start" in found and (received or group == "session") else 1
 
 
 if __name__ == "__main__":
