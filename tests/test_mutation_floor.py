@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: MIT
 """The mutation floors (#246) fail a module below its floor, and only that."""
 
+from pathlib import Path
+
+import pytest
+
 from scripts import mutation_floor
 
 
@@ -36,6 +40,38 @@ def test_dns_and_dns_policy_are_counted_apart():
     counts = mutation_floor.tally(results("ttp.dns_policy", 3, 1))
     assert counts["ttp.dns_policy"]["killed"] == 3
     assert not counts["ttp.dns"]
+
+
+def test_only_the_named_modules_are_checked(tmp_path):
+    """Each CI job tests one module: the others have no result there."""
+    path = tmp_path / "results.txt"
+    path.write_text("".join(results("ttp.dns", 999, 1)))
+    assert mutation_floor.main(["", str(path), "ttp.dns"]) == 0
+    assert mutation_floor.main(["", str(path), "ttp.dns", "ttp.dns_policy"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("changed", "modules"),
+    [
+        (["ttp/dns.py", "README.md"], ["ttp.dns"]),
+        (["ttp/dns_policy.py"], ["ttp.dns_policy"]),
+        (["ttp/notifications/service.py"], ["ttp.notifications"]),
+        (["ttp/cli.py", "tests/test_dns.py"], []),
+        ([], []),
+        (["scripts/mutation_floor.py"], list(mutation_floor.FLOORS)),
+    ],
+)
+def test_a_change_selects_the_modules_it_touches(changed, modules):
+    assert mutation_floor.touched(changed) == modules
+
+
+def test_every_module_with_a_floor_exists():
+    """A renamed module would never be selected again."""
+    root = Path(mutation_floor.__file__).parents[1]
+    for module in mutation_floor.FLOORS:
+        path = root / module.replace(".", "/")
+        assert path.with_suffix(".py").is_file() or path.is_dir(), module
+    assert all((root / path).is_file() for path in mutation_floor.MACHINERY)
 
 
 def test_unlisted_modules_and_other_statuses_are_ignored():

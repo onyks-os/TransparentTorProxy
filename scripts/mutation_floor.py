@@ -3,6 +3,10 @@
 # SPDX-License-Identifier: MIT
 """Check each critical module's mutation score against its floor (#246).
 
+    mutation_floor.py RESULTS [MODULE...]   check these modules, or all of them
+    mutation_floor.py --list                their names
+    mutation_floor.py --changed < FILES     those a list of changed files touches, as JSON
+
 Reads ``mutmut results --all true`` and prints a Markdown table. The score is
 killed / (killed + survived), as measured in #237; mutants of modules not
 listed here ("not checked") are ignored. Exits 1 when a module is below its
@@ -17,8 +21,10 @@ that kills it; ``# pragma: no mutate`` with the reason on the line, if the
 mutant is equivalent; or deleting the code, if it is dead.
 """
 
+import json
 import sys
 from collections import Counter
+from collections.abc import Collection
 
 FLOORS = {
     "ttp.firewall.builder": 66.0,
@@ -38,6 +44,18 @@ FLOORS = {
 }
 
 
+#: A change to one of these can move any score.
+MACHINERY = ("scripts/mutation_floor.py", ".github/workflows/mutation.yml", "make/python.mk")
+
+
+def touched(files: Collection[str]) -> list[str]:
+    """The modules whose source is among *files*; all of them if the machinery is."""
+    if set(MACHINERY) & set(files):
+        return list(FLOORS)
+    paths = {module: module.replace(".", "/") for module in FLOORS}
+    return [m for m, path in paths.items() if any(f == f"{path}.py" or f.startswith(f"{path}/") for f in files)]
+
+
 def module_of(mutant: str) -> str | None:
     """Return the floor module *mutant* belongs to: the longest dotted prefix."""
     matches = [m for m in FLOORS if mutant.startswith(m + ".")]
@@ -54,10 +72,11 @@ def tally(lines: list[str]) -> dict[str, Counter[str]]:
     return counts
 
 
-def report(counts: dict[str, Counter[str]]) -> tuple[list[str], bool]:
+def report(counts: dict[str, Counter[str]], modules: Collection[str] = tuple(FLOORS)) -> tuple[list[str], bool]:
     rows = ["| module | killed | survived | score | floor | |", "|---|---:|---:|---:|---:|---|"]
     ok = True
-    for module, floor in FLOORS.items():
+    for module in modules:
+        floor = FLOORS[module]
         killed, survived = counts[module]["killed"], counts[module]["survived"]
         checked = killed + survived
         score = 100 * killed / checked if checked else 0.0
@@ -70,8 +89,14 @@ def report(counts: dict[str, Counter[str]]) -> tuple[list[str], bool]:
 
 
 def main(argv: list[str]) -> int:
+    if argv[1] == "--list":
+        print(*FLOORS)
+        return 0
+    if argv[1] == "--changed":
+        print(json.dumps(touched(sys.stdin.read().splitlines())))
+        return 0
     with open(argv[1], encoding="utf-8") as results:
-        rows, ok = report(tally(results.readlines()))
+        rows, ok = report(tally(results.readlines()), argv[2:] or tuple(FLOORS))
     print("\n".join(rows))
     return 0 if ok else 1
 

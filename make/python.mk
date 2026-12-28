@@ -74,16 +74,15 @@ coverage: ## Run the test suite with a coverage report and enforce the floors
 		--cov-report=html --cov-report=xml --cov-fail-under=$(COV_FAIL_UNDER)
 	@$(PYTHON) scripts/coverage_floor.py coverage.xml $(BRANCH_FLOOR) $(CRITICAL_BRANCH_FLOOR) $(COV_CRITICAL)
 
-# The critical modules of the quality plan (#236, #237). mutmut is in the ci
-# lock; mutants go to the git-ignored mutants/. Weekly in CI: mutation.yml (#246).
-MUTATE ?= ttp.firewall.builder* ttp.firewall.redirected* ttp.firewall.emergency* ttp.firewall.runner* \
-	ttp.firewall.verification* ttp.watchdog.integrity* ttp.watchdog.service* ttp.watchdog.supervisor* \
-	ttp.runtime_records* ttp.vpn_guard* ttp.tor_config* ttp.dns.* ttp.dns_policy* ttp.notifications*
+# The critical modules of the quality plan (#236, #237), from scripts/mutation_floor.py.
+# mutmut is in the ci lock; mutants go to the git-ignored mutants/. mutation.yml runs
+# one job per module (#246); here, one: `make mutation MODULES=ttp.firewall.emergency`.
+MODULES ?= $(shell $(PYTHON) scripts/mutation_floor.py --list)
 
-mutation: ## Mutation-test the critical modules; check each one's floor (survivors in mutants/results.txt)
-	@$(PYTHON) -m mutmut run $(foreach m,$(MUTATE),"$(m)")
+mutation: ## Mutation-test the critical modules (or MODULES); check each one's floor (survivors in mutants/results.txt)
+	@$(PYTHON) -m mutmut run $(foreach m,$(MODULES),"$(m).*")
 	@$(PYTHON) -m mutmut results --all true > mutants/results.txt
-	@$(PYTHON) scripts/mutation_floor.py mutants/results.txt
+	@$(PYTHON) scripts/mutation_floor.py mutants/results.txt $(MODULES)
 
 # Manual escape hatches only. Publication is normally performed by
 # .github/workflows/release.yml on a tag push, which uploads the exact wheel and
