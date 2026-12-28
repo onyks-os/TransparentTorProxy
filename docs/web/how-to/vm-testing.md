@@ -140,16 +140,16 @@ two.
 
 A guest that powers off cannot send a closing beacon, and systemd stops ordinary
 services first. So the streams of that phase run without systemd's default
-dependencies, and go on until the SIGTERM that systemd sends to every process left,
-after TTP, its rules and the network are gone. They log to a virtual serial port. NSE's
+dependencies, and ask it to spare them (`SurviveFinalKillSignal`) when it kills every
+process left, after TTP, its rules and the network are gone. They log to a virtual serial port. NSE's
 heartbeats run beside them up to QEMU's `SHUTDOWN` event. What is left untested is the
-time from that SIGTERM to the power-off: 0.9 to 1.6 s measured on Debian 13 and
+time from the last attempt to the power-off: 0.2 to 1.2 s measured on Debian 13 and
 Fedora 44, clock error included; more than 2 s is inconclusive. The control is a guest without TTP: its attempts
 must be seen leaving after the shutdown began.
 
 On Fedora, SELinux confines the guest agent every command goes through. The guests
 keep it enforcing and run the agent in the domain, and with the umask, of an
-administrator's login (`UNCONFINED_AGENT` in `scripts/vm/machine.py`), so `ttp` runs
+administrator's login (`nse.vm.UNCONFINED_AGENT`), so `ttp` runs
 as it does from a shell.
 
 Transient download errors receive up to three retries. Downloads remain bounded
@@ -399,9 +399,10 @@ route only, as Tor's UID; its unprotected control must produce visible direct
 packets and inner-tunnel arrivals. With protection active, the guest then
 suspends to RAM for longer than the DHCP lease and WireGuard's session limit,
 and the capture covers the whole sleep and resume. A second protected session
-is rebooted: QEMU pauses the guest at its reboot request, so the capture covers
-the entire shutdown sequence with the probe running. That phase has no closing
-beacon, since a paused guest cannot send one. After boot the harness
+is rebooted under `nse.vm`'s `reboot_capture()`: QEMU pauses the guest at its reboot
+request, which ends the capture, and the probe runs until systemd stops it. A guest
+that is going down cannot send a closing beacon. NSE's heartbeats stand in for it, and
+more than 2 s without one makes the phase inconclusive. After boot the harness
 requires no retained session, guard, intent or table, then starts a new session.
 
 `--faults` breaks the VPN or its supervision in seven ways, each in a session of

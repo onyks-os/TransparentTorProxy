@@ -140,29 +140,13 @@ def base_image(work: Path, distro: Distro, cache: Path | None = None) -> Path:
     return base
 
 
-#: The policy confines the guest agent, and every command with it. SELinux stays
-#: enforcing: the agent runs in the domain, and with the umask, of an administrator's
-#: login, so `ttp` is measured as it is used. That domain cannot be entered through a
-#: file with the agent's own label, hence the chcon. cloud-init runs this at every
-#: boot: only the first may restart the agent, or a later one cuts a command short.
-UNCONFINED_AGENT = """\
-bootcmd:
-  - |
-    [ -e /etc/systemd/system/qemu-guest-agent.service.d/unconfined.conf ] && exit 0
-    mkdir -p /etc/systemd/system/qemu-guest-agent.service.d
-    printf '[Service]\\nSELinuxContext=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023\\nUMask=0022\\n' \\
-        > /etc/systemd/system/qemu-guest-agent.service.d/unconfined.conf
-    chcon -t bin_t /usr/bin/qemu-ga
-    systemctl daemon-reload
-    systemctl try-restart qemu-guest-agent"""
-
-
 def user_data(distro: Distro) -> str:
     """cloud-init: the packages, and the guest agent started (all control goes through it)."""
     return "\n".join(
         [
             "#cloud-config",
-            *([UNCONFINED_AGENT] if distro.selinux else []),
+            # Fedora's policy confines the agent, and every command with it.
+            *([vm.UNCONFINED_AGENT] if distro.selinux else []),
             "preserve_hostname: true",
             # The ordinary, non-bypassed user the scenarios' streams run as.
             "users:",
@@ -177,21 +161,6 @@ def user_data(distro: Distro) -> str:
     )
 
 
-def _wait_for_commands(m: vm.Machine, timeout: float = 120) -> None:
-    """Wait until the guest agent may run commands. On SELinux it answers before it
-    may, and is restarted meanwhile (UNCONFINED_AGENT): a call then gets no reply."""
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            if m.execute("cloud-init --version", timeout=30)[0] == 0:
-                return
-        except (OSError, TimeoutError, vm.MachineError) as exc:
-            log(f"the guest agent dropped a command: {exc}")
-        if time.monotonic() > deadline:
-            raise vm.MachineError(f"the guest agent runs no command after {timeout:g} s")
-        time.sleep(1)
-
-
 def wait_ready(m: vm.Machine, work: Path, timeout: float = 900) -> None:
     """Wait for the guest agent, then for cloud-init to finish without a real error.
 
@@ -203,7 +172,8 @@ def wait_ready(m: vm.Machine, work: Path, timeout: float = 900) -> None:
     keeps failing.
     """
     m.wait_for_agent(timeout)
-    _wait_for_commands(m)
+    # On SELinux the agent answers before it may run commands, and is restarted meanwhile.
+    m.wait_until_succeeds("cloud-init --version", 180)
     report = work / "cloud-init.txt"
     status, out = m.execute("timeout 900 cloud-init status --wait --long 2>&1", timeout=960)
     report.write_text(out)

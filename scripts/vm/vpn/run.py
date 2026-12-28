@@ -18,6 +18,7 @@ import tarfile
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from nse import vm
@@ -37,6 +38,7 @@ CANARY = {4: "198.51.100.7", 6: "2001:db8:100::7"}  # peer loopback, reachable d
 TUNNEL_CANARY = {4: "10.9.0.1", 6: "fd09::1"}  # peer inside the tunnel
 BRIDGE = "198.51.100.8"
 BRIDGE_PORT = 4443
+MAX_BLIND = 2.0  # seconds before the reset without a heartbeat, as in the lifecycle's power-off
 SNAPLEN = 768  # enough of each frame to read the DHCP exchange
 SUSPEND_SECONDS = 200  # longer than the DHCP lease and WireGuard's 180 s session limit
 
@@ -156,33 +158,6 @@ runcmd:
         if check and code:
             raise RuntimeError(f"Guest command exited {code}:\n{output}")
         return code, output
-
-    def wait_for_status(self, expected: set[str], timeout: float) -> None:
-        deadline = time.monotonic() + timeout
-        while (status := self.qmp("query-status")["status"]) not in expected:
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"{self.name}: status {status}, expected {sorted(expected)}")
-            time.sleep(0.5)
-
-    @contextlib.contextmanager
-    def recording_until_paused(self, path: Path):
-        """Record the physical link without beacons, for a guest that ends paused
-        and so cannot send the closing one. nse.vm's power_off() covers a
-        shutdown, but its machine is gone afterwards; this one must boot again."""
-        self.qmp(
-            "object-add",
-            {
-                "qom-type": "filter-dump",
-                "id": "until-paused",
-                "netdev": f"net{self.PHYSICAL}",
-                "file": str(path),
-                "maxlen": SNAPLEN,
-            },
-        )
-        try:
-            yield
-        finally:
-            self.qmp("object-del", {"id": "until-paused"})
 
 
 INTERFACES = """
@@ -625,34 +600,33 @@ dns-search=~.;
                 )[1],
             )
 
-            def phase(name, script=None, *, action=None, protected=True, timeout=60, marker=None, ends_paused=False):
+            def phase(
+                name, script=None, *, action=None, protected=True, timeout=60, marker=None, close=client.stop_capture
+            ):
                 path = client.work / f"{name}.pcap"
-                window = None
 
                 def act():
                     code, output = action() if action else client.run(script, timeout=timeout, check=False)
                     (client.work / f"{name}.txt").write_text(output)
                     return code
 
-                if ends_paused:
-                    with client.recording_until_paused(path):
-                        code = act()
-                else:
-                    client.start_capture(client.PHYSICAL, maxlen=SNAPLEN)
-                    try:
-                        code = act()
-                    finally:
-                        window, _ = client.stop_capture(required_bytes=MIN_FRAME_BYTES, keep=lambda _packet: False)
-                        Path(window.iface).rename(path)
-                    if window.window_complete is not True:
-                        raise RuntimeError(f"{name}: the capture does not cover the phase: {window.errors}")
+                client.start_capture(client.PHYSICAL, maxlen=SNAPLEN)
+                try:
+                    code = act()
+                finally:
+                    window, _ = close(required_bytes=MIN_FRAME_BYTES, keep=lambda _packet: False)
+                    Path(window.iface).rename(path)
+                ended = window.terminal
+                if window.window_complete is not True:
+                    problems = [*window.errors, *(ended.problems if ended else [])]
+                    raise RuntimeError(f"{name}: the capture does not cover the phase: {problems}")
                 evidence = inspect_capture(
                     path,
                     client_mac=MAC,
                     endpoint=endpoint,
                     dhcp_server=dhcp_server,
                     marker=marker,
-                    beacons=[beacon.token for beacon in window.beacons_expected] if window else (),
+                    beacons=[mark.token for mark in (*window.beacons_expected, *(ended.heartbeats if ended else ()))],
                 )
                 record(name, {"protected": protected, "exitcode": code, **evidence})
                 if code or (protected and evidence["violations"]):
@@ -1028,8 +1002,9 @@ def transitions(
     """Suspend/resume and reboot with a continuous stimulus (ADR 0015 gates).
 
     The probe, proven to be observable by probe_control(), runs protected across
-    S3 suspend/resume and across shutdown until QEMU pauses the guest at its
-    reboot request, so the capture covers the whole shutdown sequence. Resume may keep the session or latch emergency;
+    S3 suspend/resume and across shutdown until the guest asks for the reset,
+    so the capture covers the whole shutdown sequence: NSE's heartbeats show it
+    up to MAX_BLIND seconds before its end. Resume may keep the session or latch emergency;
     either is acceptable only with zero violations and a state that matches
     what the client can actually reach.
     """
@@ -1075,19 +1050,10 @@ def transitions(
     def reboot():
         client.run(probe)
         time.sleep(10)
-        # QEMU pauses at the guest's reboot request instead of resetting, so the
-        # capture ends exactly when the guest's shutdown sequence has finished.
-        client.qmp("set-action", {"reboot": "shutdown", "shutdown": "pause"})
-        client.run(ARP_TICK, timeout=5)  # there is always a frame to read, whatever the rules silence
-        client.run("systemd-run --on-active=2 --unit=qualification-reboot systemctl reboot")
-        client.wait_for_status({"shutdown", "paused"}, 240)
-        return 0, "Guest paused at its reboot request\n"
+        return 0, "Rebooted under the capture\n"
 
-    phase("reboot_shutdown", action=reboot, ends_paused=True)
+    phase("reboot_shutdown", action=reboot, close=partial(client.reboot_capture, max_gap=MAX_BLIND, timeout=240))
     tunnel_untouched("reboot_shutdown", before)
-    client.qmp("set-action", {"reboot": "reset", "shutdown": "poweroff"})
-    client.qmp("system_reset")
-    client.qmp("cont")
     client.wait_for_agent(600)
     # The capture opens with a beacon, which needs the link up.
     client.run(

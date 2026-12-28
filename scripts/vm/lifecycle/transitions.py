@@ -68,6 +68,7 @@ def power_off(s: Scenario, phase: str) -> tuple[Any, list[Any]]:
         plan = observer.stream_plan(s.obs, f"{phase}-{transport}", transport)
         s.m.succeed(
             f"systemd-run --quiet --uid=ttp --unit=ttp-stream-{phase}-{transport} -p DefaultDependencies=no "
+            "-p SurviveFinalKillSignal=yes "
             f"-p StandardOutput=file:/dev/virtio-ports/ttp.{transport} "
             f"python3 -I -S {AGENTS}/stimulus-agent.py {plan}"
         )

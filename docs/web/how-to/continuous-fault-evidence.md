@@ -91,7 +91,7 @@ variants. `--injection kill_tor` selects a single fault for local reproduction.
 The wrapper's exit status requires both recovery audits and external evidence
 to succeed. It retains `chaos.pcap`, `chaos.log`, `chaos-boundary/events.jsonl`,
 each stream's log in `chaos-boundary/` and `chaos-boundary-report.json`; CI
-uploads them. The host's Python needs `network-sandbox-engine>=3.4.0`.
+uploads them. The host's Python needs `network-sandbox-engine>=3.5.0`.
 
 Every run ends with a seeded fault: a second, short sweep freezes the watchdog
 and deletes the table, so nothing repairs it. Its evidence has the same names

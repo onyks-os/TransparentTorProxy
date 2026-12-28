@@ -23,12 +23,12 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("nse", minversion="3.4.0")
+pytest.importorskip("nse", minversion="3.5.0")
 
 from nse import StreamLog
 from nse.formats import pcap
-from nse.formats.beacon import clocked_frame
-from nse.models.capture_report import CaptureReport, TerminalEvent
+from nse.formats.beacon import clocked_frame, decode
+from nse.models.capture_report import CaptureReport, TerminalEvent, record_sighting
 from scapy.layers.inet import IP, TCP, UDP
 from scapy.layers.l2 import Ether
 from scapy.packet import Raw
@@ -540,13 +540,15 @@ def power_off(
     run.streams(1.0, leak=leak, kill=True)
     # The heartbeats go on to the end; the first says when the shutdown began.
     began = run.records[0][0] + 0.3
-    for n in range(5):
+    end = time.time() + tail
+    beats = []
+    for n in range(int((end - began) / 0.2) + 1):
         mono, boot = _clocks()
         at = began + n * 0.2
         shift = int((at - time.time()) * 1e9)
         frame = clocked_frame("heartbeat", secrets.token_hex(16), BOOT_ID, mono + shift, boot + shift)
         run.records.append((at, frame))
-    end = time.time() + tail
+        record_sighting(beats, decode(frame), at, n)
     opening = observer.beacons.agent_report((run.obs / f"{PHASE}-open.beacon").read_bytes())
     report, packets = CaptureReport.from_pcap(
         run.write(tmp_path / "off.pcap"), required_bytes=observer.REQUIRED_BYTES, expected_beacons=[opening]
@@ -557,8 +559,9 @@ def power_off(
         clock_error=0.01,
         heartbeat_interval=0.2,
         max_gap=1.0,
-        heartbeats_seen=5,
-        last_heartbeat_at=end - 0.1,
+        heartbeats_seen=len(beats),
+        heartbeats=tuple(beats),
+        last_heartbeat_at=beats[-1].seen_at,
         largest_gap=0.2,
         frames_after=0,
         problems=list(problems),

@@ -375,6 +375,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The block on Tor's ports, the owner check on the sockets root closes, and the
   notification receipts have tests of their own: five critical modules had fallen
   below their mutation floors.
+- Tests need network-sandbox-engine 3.5.0. The streams of the power-off phase now
+  outlive systemd's last kill, so less of the shutdown goes untested, and the VPN
+  qualification shows that its capture covers the whole shutdown before a reboot.
 - Every VM job that looks for leaks also plants one, and the *Planted leaks noticed*
   job counts them over the whole run (#245). The suspend scenario was the last
   without: it now deletes the table and must see the leak after the wake.

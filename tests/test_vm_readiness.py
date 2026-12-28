@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("nse", minversion="3.4.0")
+pytest.importorskip("nse", minversion="3.5.0")
 
 from nse import vm
 
@@ -28,6 +28,9 @@ class Guest:
 
     def wait_for_agent(self, timeout: float) -> None:
         pass
+
+    def wait_until_succeeds(self, command: str, timeout: float = 900) -> str:
+        return ""
 
     def execute(self, command: str, timeout: float = 900) -> tuple[int, str]:
         if "cloud-init status --wait" in command:
