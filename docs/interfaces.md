@@ -43,7 +43,7 @@ Most commands require root privileges (`sudo`). Exceptions are noted in the tabl
 | `ttp logs`            |       ✅       | Prints the volatile log at `/run/ttp/ttp.log` (mode 0600). Without root it asks for `sudo` and exits 1. |
 | `ttp diagnose`        |       ✅       | Collects full system diagnostics: OS info, Tor service status, active torrc, nftables ruleset, and DNS state.                                                |
 | `ttp uninstall`       |       ✅       | Stops any session, removes the `ttp_tor_policy` SELinux module and TTP's markers in `/var/lib/ttp`. The package is removed with the package manager or `scripts/uninstall.sh`. |
-| `ttp bypass CMD...`   | ✅ (via `sudo`) | Runs `CMD` as the invoking `SUDO_UID`/`SUDO_GID` in a transient scope in `ttp-bypass.slice`, which the ruleset exempts: its traffic, DNS included, is in cleartext. |
+| `ttp bypass CMD...`   | ✅ (via `sudo`) | Runs `CMD` as the invoking `SUDO_UID`/`SUDO_GID` in a transient scope in `ttp-bypass.slice`, which the ruleset exempts: its connections and the DNS queries it sends to a server itself are in cleartext. Names asked through `/etc/resolv.conf` still go to Tor. |
 | `ttp watchdog start`  |       ✅       | Manually starts the background session integrity watchdog as a volatile systemd service.                                                                     |
 | `ttp watchdog stop` | ✅ | Refuses while the active session requires supervision; use explicit `ttp stop`. |
 | `ttp watchdog status` | ✅ (after any session) | Shows whether the watchdog unit is running and its PID, re-probing the unit. Without root it works only before any session since boot. |

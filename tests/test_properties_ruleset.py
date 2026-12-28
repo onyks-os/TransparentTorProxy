@@ -35,7 +35,7 @@ config = st.fixed_dictionaries(
 )
 
 
-BYPASS_SLICE = 'socket cgroupv2 level 1 "ttp-bypass.slice" accept'
+BYPASS_SLICE = 'socket cgroupv2 level 2 "ttp.slice/ttp-bypass.slice" accept'
 
 
 def exempts_an_identity(rule: str) -> bool:

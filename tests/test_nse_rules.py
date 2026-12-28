@@ -646,7 +646,7 @@ def _engine():
     namespace - which detaches every submount underneath it, ``/sys/fs/cgroup``
     included. TTP's ruleset carries
 
-        socket cgroupv2 level 1 "ttp-bypass.slice" accept
+        socket cgroupv2 level 2 "ttp.slice/ttp-bypass.slice" accept
 
     and nftables resolves that path at load time, so under ``ip netns exec`` the
     whole ruleset is rejected with "cgroupv2 path fails: No such file or

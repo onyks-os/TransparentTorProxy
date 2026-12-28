@@ -275,7 +275,7 @@ Usage: ttp logs
 
 ### `sudo ttp bypass <COMMAND...>`
 
-Executes a command outside Tor, in a transient `systemd` scope in `ttp-bypass.slice` that TTP's ruleset exempts by cgroup. The command runs as the invoking `SUDO_UID` / `SUDO_GID`, wrapped in `setpriv --init-groups` so that it does not inherit root's supplementary groups. Its traffic, DNS included, leaves in cleartext.
+Executes a command outside Tor, in a transient `systemd` scope in `ttp-bypass.slice` that TTP's ruleset exempts by cgroup. The command runs as the invoking `SUDO_UID` / `SUDO_GID`, wrapped in `setpriv --init-groups` so that it does not inherit root's supplementary groups. Its connections, and any DNS query it sends to a server itself, leave in cleartext; names it asks of the system are still resolved through Tor. See [what leaves in cleartext](../tutorials/bypass-basics.md#2-executing-single-commands-outside-tor-ttp-bypass).
 
 It must be run through `sudo`: TTP needs `SUDO_UID` and `SUDO_GID` to know whom
 to run the command as.

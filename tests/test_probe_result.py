@@ -161,7 +161,7 @@ def test_probe_must_not_be_one_of_the_configured_exemptions(parent, monkeypatch,
 
 
 def test_inherited_bypass_cgroup_prevents_a_trusted_verdict(parent):
-    parent[0].write_text("0::/ttp-bypass.slice/tool.scope\n")
+    parent[0].write_text("0::/ttp.slice/ttp-bypass.slice/tool.scope\n")
     assert probe.verify_session(lock={}).reason == "probe.exempt_cgroup"
 
 

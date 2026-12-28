@@ -246,6 +246,23 @@ upload, but they end at Tor: no public server is asked to take one.
 VM_WORK=~/.cache/ttp-tor-loss-vm python3 scripts/vm/lifecycle/tor_loss.py
 ```
 
+### Exceptions on an installed system
+
+`scripts/vm/lifecycle/exceptions.py` asks who can send around Tor. Each sender uses a
+destination port of its own, so the capture says which of them left: an ordinary user,
+root, Docker containers on three kinds of network, children of `ttp bypass`, the
+accounts of TTP's Tor and of an external one, and a link-local IPv6 datagram. It also
+asks two names from a bypassed command, one through the system and one straight to a
+public resolver, and tries to open Tor's control socket from three accounts.
+
+It runs without TTP, in a session, with an external Tor before and after that Tor
+stops, and with TTP's table deleted. Containers on macvlan are expected to leave: their
+packets never cross the host's firewall. Debian only:
+
+```bash
+VM_WORK=~/.cache/ttp-exceptions-vm python3 scripts/vm/lifecycle/exceptions.py
+```
+
 ### Required VPN with real Tor
 
 `scripts/vm/vpn/run.py` provisions two fresh Debian 13 cloud VMs. One runs a
