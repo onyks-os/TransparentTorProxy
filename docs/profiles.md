@@ -13,7 +13,7 @@ This document details the recommended security and usage profiles for Transparen
   sudo ttp start
   ```
 
-* **Why**: Runs without background processes, using only the `nftables` redirect rules, with the LAN left reachable for printers and NAS. Nothing watches the session while it runs: add `--watchdog` if something on the host could flush or alter the ruleset or the DNS overlay.
+* **Why**: The strictest settings, and the default since 0.6.0. TCP and DNS go through Tor, everything else is rejected, IPv6 is blocked and the watchdog checks the session throughout. Printers, NAS and other LAN devices are unreachable: add `--lan-bypass` if you need them. [What is always on, what is optional](web/explanation/guarantees.md) lists what each option costs.
 
 ## 2. Administrative / Maintenance Profile
 
@@ -67,4 +67,4 @@ This document details the recommended security and usage profiles for Transparen
   sudo ttp start --external-daemon --transport-port 9041 --dns-port 9054
   ```
 
-* **Why**: Bypasses systemd commands entirely, performing a passive healthcheck to verify that Tor is running on the target ports and dynamically parsing socket owners from `/proc/net/tcp` to obtain the UID of the Tor daemon process (avoiding loops). If the external Tor daemon crashes, routing continues to fail closed safely.
+* **Why**: Bypasses systemd commands entirely, performing a passive healthcheck to verify that Tor is running on the target ports and dynamically parsing socket owners from `/proc/net/tcp` to obtain the UID of the Tor daemon process (avoiding loops). If the external Tor daemon crashes, routing continues to fail closed safely. The watchdog cannot run in this mode, because it supervises TTP's own Tor service: nothing notices if the rules or the DNS overlay change.

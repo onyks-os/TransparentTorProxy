@@ -1,8 +1,8 @@
 # TTP – Security Assessment & Threat Model
 
 **Version:** 1.0  
-**Last Updated:** 2026-06-11  
-**Scope:** Transparent Tor Proxy (TTP) v0.4.x  
+**Last Updated:** 2026-12-28  
+**Scope:** Transparent Tor Proxy (TTP) v0.6.0  
 **Methodology:** STRIDE per component
 
 > This document provides a structured threat model and risk assessment for TTP. It is intended for security auditors, contributors evaluating the security posture of the project, and users who want to understand the residual risks before deploying TTP in high-risk scenarios.
@@ -86,8 +86,8 @@ TTP is designed to achieve the following security properties, in order of priori
 | ID | Objective | Description | Verified by (level) |
 | :--- | :--- | :--- | :--- |
 | OBJ-1 | **Traffic Confidentiality** | All TCP traffic from the host must be routed through Tor. No cleartext traffic must reach the ISP. | **acceptance**: `.github/workflows/lifecycle.yml#chaos` (TCP egress observed from outside the VM); system: `tests/test_integration.py::test_full_ttp_flow` |
-| OBJ-2 | **DNS Leak Prevention** | All DNS queries must be resolved by Tor's internal resolver. System, application, or browser-level DNS must not bypass the Tor network. | **acceptance**: `.github/workflows/lifecycle.yml#chaos` (continuous DNS streams); integration: `tests/test_nse_rules.py::test_dns_is_not_allowed_to_escape` |
-| OBJ-3 | **IPv6 Routing & Leak Prevention** | Native transparent IPv6 support through Tor when supported; dropped to prevent leaks if IPv6 loopback is unavailable. | **acceptance**: `.github/workflows/lifecycle.yml#automap` (dual-stack), `.github/workflows/vpn-vm.yml#required-vpn`; integration: `tests/test_nse_rules.py::test_ipv6_is_not_allowed_to_escape` |
+| OBJ-2 | **DNS Leak Prevention** | All DNS queries must be resolved by Tor's internal resolver. System, application, or browser-level DNS must not bypass the Tor network. | **acceptance**: `.github/workflows/lifecycle.yml#chaos` (continuous DNS streams), `.github/workflows/lifecycle.yml#applications` (browsers with the system's DNS and with DNS over HTTPS); integration: `tests/test_nse_rules.py::test_dns_is_not_allowed_to_escape` |
+| OBJ-3 | **IPv6 Routing & Leak Prevention** | IPv6 is dropped by default. With `--ipv6` it goes through Tor, or is still dropped if the host has no IPv6 loopback. | **acceptance**: `.github/workflows/lifecycle.yml#automap` (dual-stack), `.github/workflows/vpn-vm.yml#required-vpn`; integration: `tests/test_nse_rules.py::test_ipv6_is_not_allowed_to_escape` |
 | OBJ-4 | **Crash-Safety / Fail-Closed** | If TTP crashes, the network must be restored to a known state. The system must never be left in a half-configured state that leaks traffic. | **acceptance**: `.github/workflows/lifecycle.yml#startup` (start interrupted at each phase), `.github/workflows/lifecycle.yml#chaos` |
 | OBJ-5 | **Integrity of Session State** | The session lock and runtime configuration must not be tampered with by unprivileged processes. | **system**: `tests/test_integration.py::test_an_unprivileged_process_cannot_alter_the_session_state` (in a real session, `nobody` cannot write, create or replace anything under `/run/ttp`); unit: `tests/test_runtime_records.py::test_untrusted_record_types_and_permissions_are_rejected` |
 | OBJ-6 | **Supply Chain Integrity** | TTP release artifacts must be signed. Dependencies must be audited for known CVEs. | **acceptance**: `.github/workflows/verify-release.yml#verify` (Sigstore bundle and SHA256SUMS of the published release); system: `.github/workflows/ci.yml#reproducible-build` |
@@ -186,7 +186,7 @@ TTP is designed to achieve the following security properties, in order of priori
 
 | ID | Threat                               | STRIDE Category   | Description                                                                        | Mitigation                                                                                              | Residual Risk                                                                                       |
 | :--- | :----------------------------------- | :---------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------- |
-| THR-WD-1 | Watchdog service killed by attacker  | Denial of Service | An attacker with root access kills `ttp-watchdog.service` to disable monitoring    | Watchdog is optional; its absence does not degrade the firewall or DNS protection                       | **Medium.** Without watchdog, no auto-healing or killswitch. Mitigated by always-on nftables rules. |
+| THR-WD-1 | Watchdog service killed by attacker  | Denial of Service | An attacker with root access kills `ttp-watchdog.service` to disable monitoring    | On by default. The rules and the DNS overlay stay in the kernel without it, and systemd restarts it: killed or frozen, no packet left in the chaos sweep (F02) | **Medium.** Root can stop it for good. From then on nothing notices a changed rule. |
 | THR-WD-2 | False-positive killswitch activation | Denial of Service | A transient system event (e.g., systemd reload) triggers the two-strike killswitch | Two-strike policy (first failure triggers healing, second triggers killswitch); 3s stabilization window | **Low.** Designed to minimize false positives.                                                      |
 
 ### 3.6 `ttp bypass` — cgroups v2 Bypass
@@ -251,9 +251,9 @@ This section documents risks that are **by design**, **inherent to Tor**, or **o
 | Risk                                       | Severity   | Description                                                                                                                  | User Mitigation                                                                  |
 | :----------------------------------------- | :--------- | :--------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
 | **Malicious Tor exit node**                | High       | Exit nodes can read unencrypted traffic (HTTP, SMTP, etc.)                                                                   | Always use HTTPS/TLS at the application layer                                    |
-| **Browser-level DNS-over-HTTPS**           | Medium     | Normal browsers may bypass system DNS via DoH (port 443). TTP routes unlisted DoH through Tor, but it compromises anonymity. | Disable "Secure DNS" in browser settings for all standard browsers               |
+| **Browser-level DNS-over-HTTPS**           | Medium     | A browser with DNS over HTTPS asks its own provider instead of Tor's resolver. The query travels through Tor, measured with Chromium and Firefox (A01), but that provider sees every name. | Disable "Secure DNS" in browser settings for all standard browsers               |
 | **Double Tor hop (Tor Browser)**           | Low/Medium | Using Tor Browser while TTP is active creates a double-hop that degrades anonymity                                           | Use a standard browser (Firefox) while TTP is active                             |
-| **Application-level identifier leaks**     | High       | Cookies, browser fingerprint, logged-in accounts, and WebRTC can deanonymize you regardless of IP routing                    | Use a fresh browser profile; avoid logging into personal accounts                |
+| **Application-level identifier leaks**     | High       | Cookies, browser fingerprint and logged-in accounts identify you regardless of IP routing                    | Use a fresh browser profile; avoid logging into personal accounts                |
 | **IPv6 loopback unsupported**              | Low/Medium | If IPv6 loopback is unsupported by the host OS, IPv6 connectivity is lost since TTP drops all IPv6 to prevent leaks          | Ensure the host kernel supports IPv6 loopback for full dual-stack routing        |
 | **Kernel network namespace bypass**        | High       | Applications in their own network namespace whose packets never cross the host's IP stack (macvlan/ipvlan containers, VMs on a Linux bridge) bypass nftables entirely | Out of scope; TTP only controls the host network namespace. Routed namespaces - Docker's default bridge network - are forwarded by the host, and `filter_forward` drops them (`tests/test_nse_boundaries.py`, which also shows that bridged, macvlan and ipvlan guests are not contained) |
 | **Timing correlation attacks**             | High       | A global passive adversary can correlate entry/exit traffic timing to deanonymize users                                      | Inherent Tor limitation; not addressable by TTP                                  |
@@ -284,6 +284,11 @@ The NSE environment asserts at the link layer that:
 1. No TCP/UDP packets escape the WAN interface except those generated by the Tor daemon user (UID) or explicit cgroup bypasses.
 2. All DNS traffic is intercepted and redirected to Tor's DNSPort, with zero cleartext DNS queries escaping to standard nameservers.
 3. No IPv6 traffic escapes to the WAN if IPv6 routing is disabled or unsupported.
+
+Real applications are measured in a VM (`.github/workflows/lifecycle.yml#applications`):
+Chromium, Firefox, curl, apt, pip, ssh and a program that ignores proxies. Every frame
+that leaves the guest must go to a relay Tor itself lists, and WebRTC must learn no
+address from a STUN or TURN server.
 
 ### 4.3 Lifecycle Transitions: What Is Measured and What Is Not
 
@@ -417,9 +422,9 @@ Dependency CVE scanning, Dependabot configuration, and the remediation SLA are d
 | CTL-8 | Redirected TCP socket closure before teardown (`SOCK_DESTROY`, verified) | Preventive | ✅ Implemented (0.5.0) | **acceptance**: `.github/workflows/vpn-vm.yml#required-vpn` (orphans after `ttp stop`); unit: `tests/test_redirected_sockets.py::test_every_redirected_socket_is_destroyed_and_verified_gone` |
 | CTL-9 | Conntrack table flush during teardown | Preventive | ✅ Implemented | **acceptance**: `.github/workflows/vpn-vm.yml#required-vpn` (phase `explicit_stop`: orphaned redirected sockets exist before `ttp stop`, and an observer outside the VM sees none of them reach its destination in the 60 s after; with a required VPN); unit: `tests/test_cli_stop.py::test_stop_graceful_teardown_sequence` |
 | CTL-10 | DNS bind-mount overlay (no disk writes) | Preventive | ✅ Implemented | **system**: `.github/workflows/ci.yml#integration`, `.github/workflows/ci.yml#dnssec-policy` |
-| CTL-11 | Volatile runtime (tmpfs, zero persistent configuration residue) | Preventive | ✅ Implemented | **system**: `tests/test_integration.py::test_a_session_leaves_nothing_outside_run_but_its_documented_caches`; unit: `tests/test_cli_start.py::test_start_tmpfs_check_fails` |
+| CTL-11 | Volatile runtime (tmpfs; only Tor's cache and two markers persist. systemd's journal, outside TTP's control, may keep Tor's and the watchdog's messages) | Preventive | ✅ Implemented | **system**: `tests/test_integration.py::test_a_session_leaves_nothing_outside_run_but_its_documented_caches`; unit: `tests/test_cli_start.py::test_start_tmpfs_check_fails` |
 | CTL-12 | Cookie-authenticated Tor control socket | Preventive | ✅ Implemented | **system**: `tests/test_integration.py::test_another_user_cannot_shut_tor_down_through_the_control_socket` (in a real session, `nobody` sends `SIGNAL SHUTDOWN` and Tor keeps running) |
-| CTL-13 | Session watchdog with auto-healing | Detective + Corrective | ✅ Implemented (optional) | **acceptance**: `.github/workflows/lifecycle.yml#heal`, `.github/workflows/lifecycle.yml#chaos` |
+| CTL-13 | Session watchdog with auto-healing | Detective + Corrective | ✅ Implemented (on by default since 0.6.0; not available with `--external-daemon`) | **acceptance**: `.github/workflows/lifecycle.yml#heal`, `.github/workflows/lifecycle.yml#chaos` |
 | CTL-14 | Emergency killswitch (two-strike policy) | Corrective | ✅ Implemented | **acceptance**: `.github/workflows/lifecycle.yml#chaos` (enforcement faults) |
 | CTL-15 | Crash recovery (`ttp stop`, `--restore-only`) | Corrective | ✅ Implemented | **system**: `tests/test_integration.py::test_a_killed_start_stays_closed_until_restore_only_gives_the_host_back` (`ttp start` killed with SIGKILL once its rules and DNS overlay are in place: both remain, then `--restore-only` gives back the exact pre-session ruleset, resolver and mounts); unit: `tests/test_cli_stop.py::test_partial_vpn_start_requires_explicit_restore` |
 | CTL-16 | Sigstore artifact signing | Preventive | ✅ Implemented | **acceptance**: `.github/workflows/verify-release.yml#verify` |
@@ -441,7 +446,7 @@ The following threats are **explicitly out of scope** for TTP's security model:
 
 - **Anonymity against a global passive adversary** (timing attacks, traffic analysis at internet scale)
 - **Security of the Tor network itself** (malicious relays, Tor protocol vulnerabilities)
-- **Application-layer deanonymization** (browser fingerprinting, cookie tracking, WebRTC leaks)
+- **Application-layer deanonymization** (browser fingerprinting, cookie tracking, local addresses a page may obtain through WebRTC)
 - **Host OS compromise** (kernel rootkits, malicious hardware, physical access attacks)
 - **Non-host network namespaces** (Docker, LXC, VMs running on the same host)
 - **User behavioral deanonymization** (logging into personal accounts, metadata in documents)

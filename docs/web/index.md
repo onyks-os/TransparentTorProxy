@@ -21,7 +21,7 @@ TTP is a Linux system utility that transparently routes all TCP and DNS traffic 
 
     ---
 
-    Session state, the generated `torrc`, the lock and the log live only in `tmpfs` (`/run/ttp`, `/run/tor/ttp`), and the session ends with the machine. The only things on disk are Tor's guard and consensus cache (`/var/lib/tor/ttp`) and a few markers in `/var/lib/ttp`.
+    Session state, the generated `torrc`, the lock and the log live only in `tmpfs` (`/run/ttp`, `/run/tor/ttp`), and the session ends with the machine. TTP puts on disk only Tor's guard and consensus cache (`/var/lib/tor/ttp`) and a few markers in `/var/lib/ttp`. systemd's journal may also [keep messages](explanation/guarantees.md#what-is-kept-and-where).
 
 - **Kernel-Level Network Interception**
 

@@ -159,7 +159,7 @@ If `systemd-resolved` is active, TTP writes a volatile drop-in configuration at 
 
 ## 4. Volatile Storage and Memory Layout
 
-TTP enforces a strict zero-disk residue design policy. All operational data is stored in `tmpfs` RAM filesystems:
+A session's own files are all in `tmpfs`, in memory. What does reach the disk, systemd's journal included, is listed in [What is kept, and where](guarantees.md#what-is-kept-and-where):
 
 | Path | Storage Type | Purpose |
 |---|---|---|

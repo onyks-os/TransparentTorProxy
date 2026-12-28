@@ -124,6 +124,9 @@ to relax one:
 
 `--no-watchdog`, `--lan-bypass` and `--ipv6` are not deprecated.
 
+[What is always on, what is optional](docs/web/explanation/guarantees.md) lists
+what each option costs in protection.
+
 ### If something goes wrong
 
 A failure during a session leaves the network blocked until you end the session.
@@ -179,8 +182,9 @@ flowchart LR
 - **Watchdog.** It checks the rules, DNS and Tor throughout the session. It
   restarts a failed Tor once. If the session is still not intact, or someone
   changed the rules or DNS, it blocks all traffic until `ttp stop`.
-- **Storage.** Session state and logs stay in memory. The disk keeps only Tor's
-  own cache and a few markers.
+- **Storage.** Session state and TTP's log stay in memory. The disk keeps Tor's
+  own cache and a few markers, and systemd's journal may keep messages from Tor
+  and the watchdog ([what is kept, and where](docs/web/explanation/guarantees.md#what-is-kept-and-where)).
 
 More in the [architecture guide](docs/architecture.md) and the
 [design decisions](docs/decisions/README.md).

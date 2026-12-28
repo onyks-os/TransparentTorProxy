@@ -360,6 +360,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- New page, [What is always on, what is optional](docs/web/explanation/guarantees.md):
+  the four parts of a session's protection, what removes each one, what every option
+  costs, and what is kept in memory or on disk (#324, in part).
+- The README and the architecture page said that logs stay in memory. TTP's own log
+  does, but systemd's journal, often on disk, may keep the messages of Tor and the
+  watchdog. The new page says how to keep the journal in memory.
+- `docs/profiles.md` described `ttp start` as before 0.6.0, without the watchdog and
+  with the LAN reachable. It also did not say that `--external-daemon` runs without
+  the watchdog.
+- The security assessment covers 0.6.0: the watchdog and IPv6 defaults, and what is
+  measured with real browsers and WebRTC.
 - The guide on applications with their own DNS says that DNS over TCP gets no
   answer during a session, because Tor's DNSPort listens on UDP only, and which
   record types Tor answers. Nothing leaks in either case (#223).
