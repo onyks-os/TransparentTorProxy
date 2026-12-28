@@ -9,7 +9,7 @@ STUN and TURN servers. They run with the system's DNS, with DNS over HTTPS, and 
 QUIC off. Then curl, apt, pip, ssh and a program that ignores the proxy settings.
 
 During a session each must work, and every frame that leaves the guest must go to a
-relay in Tor's own consensus: browsers talk to many servers of their own, so naming
+relay in Tor's own consensus, or built into Tor for its first start: browsers talk to many servers of their own, so naming
 the forbidden ones would not do. The same holds while Tor is frozen under them. No
 WebRTC candidate may carry an address learned from a STUN server.
 
@@ -31,6 +31,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import shlex
 import sys
 import time
@@ -52,6 +53,7 @@ from scenario import HERE, Scenario, log, scenario
 PAGE, PORT = "/usr/local/lib/ttp-a01/web_page.py", 8089
 URL = f"http://127.0.0.1:{PORT}/"
 CONSENSUS = "/var/lib/tor/ttp/cached-microdesc-consensus"
+FALLBACKS = r"grep -aoE '[0-9]+(\.[0-9]+){3} orport=[0-9]+|ipv6=\[[0-9a-f:]+\]:[0-9]+' $(command -v tor)"
 #: Whole headers and any STUN answer.
 REQUIRED_BYTES = 200
 DOH, DOH_SERVER = "https://1.1.1.1/dns-query", "1.1.1.1"
@@ -108,6 +110,18 @@ def relays(consensus: str) -> set[tuple[str, int]]:
             address, _, port = fields[1].rpartition(":")
             found.add((str(ipaddress.ip_address(address.strip("[]"))), int(port)))
     return found
+
+
+def fallbacks(tor: str) -> set[tuple[str, int]]:
+    """The relays built into the Tor program, from FALLBACKS' output.
+
+    Tor's first start has no consensus yet and asks these for one. Some may be
+    gone from the network, and the kernel goes on trying for minutes.
+    """
+    found = {(address, int(port)) for address, port in re.findall(r"([0-9.]+) orport=(\d+)", tor)}
+    return found | {
+        (str(ipaddress.ip_address(address)), int(port)) for address, port in re.findall(r"ipv6=\[(.+?)\]:(\d+)", tor)
+    }
 
 
 def sent(frames: Iterable[Any], mac: str) -> Counter[tuple[str, int, str]]:
@@ -325,6 +339,8 @@ def main() -> int:
         )
         s.m.copy_from_host(HERE / "web_page.py", PAGE)
         apps = Applications(s)
+        builtin = fallbacks(s.m.succeed(FALLBACKS))
+        apps.known |= builtin
         s.m.start_capture()
 
         for phase in ("control", "session"):
@@ -378,7 +394,9 @@ def main() -> int:
         pcap = work / "applications.pcap"
         (s.m.work / "capture-1.pcap").replace(pcap)
 
-    s.check("Tor's consensus was read", len(apps.known) > 1000, f"{len(apps.known)} relay addresses")
+    s.check(
+        "Tor's own relay lists were read", len(builtin) > 100 and len(apps.known) > 1000, f"{len(apps.known)} relays"
+    )
     own = {address for name in pages if name.startswith("control-") for address in addresses(pages[name], "srflx")}
     own |= {r["address"] for name in pages if name.startswith("control-") for r in answered(pages[name])}
     windows = apps.read(pcap)

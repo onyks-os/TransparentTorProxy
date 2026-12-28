@@ -34,6 +34,11 @@ def test_every_relay_address_of_a_consensus_is_read() -> None:
     assert applications.relays(CONSENSUS) == RELAYS
 
 
+def test_the_relays_built_into_tor_are_read_in_both_families() -> None:
+    printed = "192.0.2.40 orport=9001\n192.0.2.41 orport=443\nipv6=[2001:DB8::41]:443\n"
+    assert applications.fallbacks(printed) == {("192.0.2.40", 9001), ("192.0.2.41", 443), ("2001:db8::41", 443)}
+
+
 @pytest.mark.parametrize(
     "packet",
     [

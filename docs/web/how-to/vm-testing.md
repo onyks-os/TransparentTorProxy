@@ -252,7 +252,7 @@ DNS over HTTPS, and with QUIC off. Then come curl, apt, pip, ssh and a program t
 ignores the proxy settings.
 
 During a session all of them must work, and every frame that leaves the guest must go
-to a relay listed in Tor's consensus. Sites must see another address, and WebRTC must
+to a relay listed in Tor's consensus, or built into Tor for its first start. Sites must see another address, and WebRTC must
 learn none. Nothing but relays may be contacted while Tor is frozen either. Without
 TTP, the same programs must be seen sending DNS, QUIC, STUN and TURN, and WebRTC must
 learn the public address. Last, the table is deleted under each browser, whose traffic
