@@ -49,6 +49,7 @@ def test_no_planted_leak_at_all_is_not_a_pass(tmp_path) -> None:
 @pytest.mark.parametrize(
     "scenario",
     [
+        "applications",
         "chaos",
         "dns_paths",
         "exceptions",

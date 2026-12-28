@@ -243,6 +243,27 @@ to TCP. Debian only:
 VM_WORK=~/.cache/ttp-dns-vm python3 scripts/vm/lifecycle/dns_paths.py
 ```
 
+### Real applications
+
+`scripts/vm/lifecycle/applications.py` runs Chromium and Firefox, each with a fresh
+profile, on a page that asks public sites which address they see and gathers WebRTC
+candidates from public STUN and TURN servers. Each runs with the system's DNS, with
+DNS over HTTPS, and with QUIC off. Then come curl, apt, pip, ssh and a program that
+ignores the proxy settings.
+
+During a session all of them must work, and every frame that leaves the guest must go
+to a relay listed in Tor's consensus, or built into Tor for its first start. Sites must see another address, and WebRTC must
+learn none. Nothing but relays may be contacted while Tor is frozen either. Without
+TTP, the same programs must be seen sending DNS, QUIC, STUN and TURN, and WebRTC must
+learn the public address. Last, the table is deleted under each browser, whose traffic
+must then be seen. Debian only:
+
+```bash
+VM_WORK=~/.cache/ttp-apps-vm python3 scripts/vm/lifecycle/applications.py
+```
+
+The capture and the `.jsonl` files hold your public address: do not publish them.
+
 ### Tor failing under open connections
 
 `scripts/vm/lifecycle/tor_loss.py` kills Tor, stops it, freezes it, and cuts it off
