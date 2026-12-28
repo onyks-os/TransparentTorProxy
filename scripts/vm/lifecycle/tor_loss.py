@@ -169,7 +169,7 @@ def main() -> int:
 
     if phases["seeded"].ready(results["seeded"]):
         code, reason = s.reading(observer.judge_flows, "seeded", "every", [pcap], phases["seeded"].addresses())
-        s.check("seeded: a table deleted under the connections leaks", code == observer.PASS, reason)
+        s.planted("a table deleted under the connections leaks", code == observer.PASS, reason)
     for name in FAULTS:
         if not phases[name].ready(results[name]):
             continue

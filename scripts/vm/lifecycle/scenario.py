@@ -76,11 +76,16 @@ class Scenario:
     # ------------------------------------------------------------------ results
 
     def check(self, name: str, passed: bool, detail: str) -> None:
-        line = f"{'PASS' if passed else 'FAIL'} {name:<44} {detail}"
+        # Two spaces at least: planted.py ends the name there.
+        line = f"{'PASS' if passed else 'FAIL'} {name:<44}  {detail}"
         print(line, flush=True)
         with self.results.open("a") as stream:
             stream.write(line + "\n")
         self.failed |= not passed
+
+    def planted(self, name: str, detected: bool, detail: str) -> None:
+        """The outcome of a leak planted on purpose; planted.py counts these over every job."""
+        self.check(f"planted: {name}", detected, detail)
 
     def reading(self, judge: Callable[..., tuple[int, str]], *args: object, **kwargs: object) -> tuple[int, str]:
         """One of observer.py's judges: PASS, FAIL or INCONCLUSIVE, and why."""

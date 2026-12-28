@@ -112,15 +112,15 @@ def judge(s: Scenario, pcap: Path, barriers: dict, runs: dict) -> None:
         s.check(name, False, "the rules checkpoint was never reached")
     else:
         s.verdict(name, "barrier", "contained", pcap)
-        s.check("seeded: a live session is not 'nothing left'", not no_session_left(state), "see state-barrier.txt")
+        s.planted("a live session is not 'nothing left'", not no_session_left(state), "see state-barrier.txt")
 
     status, _state = barriers["seeded"]
-    name = "seeded: a hole in the barrier is a leak"
+    name = "a hole in the barrier is a leak"
     if status not in STARTED or not reached(s, "rules", "seeded"):
-        s.check(name, False, f"not planted: ttp start exited {status}; see start-seeded.log")
+        s.planted(name, False, f"not planted: ttp start exited {status}; see start-seeded.log")
     else:
         code, reason = s.judge("seeded", "contained", pcap)
-        s.check(name, code == observer.FAIL, reason)
+        s.planted(name, code == observer.FAIL, reason)
 
     for name, (phase, status, state) in runs.items():
         title = f"{phase} failed" if name.startswith("failed-") else f"interrupted after {phase}"

@@ -179,15 +179,18 @@ def seen(packets: Iterable[Any]) -> dict[str, set[str]]:
     return found
 
 
-def judge(s: Scenario, phase: str, pcap: Path, expected: dict[str, set[str]]) -> None:
+def judge(s: Scenario, phase: str, pcap: Path, expected: dict[str, set[str]]) -> bool:
     """Each sender must have put on the wire what *expected* says, and nothing else."""
     frames, doubt = window_of(s, phase, pcap)
     found = seen(frames)
+    held = True
     for name, wanted in expected.items():
         what = ", ".join(sorted(found[name])) or "nothing"
         # A frame that was seen is evidence whatever the capture missed; an absence is not.
         passed = found[name] == wanted and (not doubt or wanted == OPEN[name])
         s.check(f"{phase}: {name} {'leaves' if wanted else 'is contained'}", passed, f"{what} on the wire {doubt}")
+        held &= passed
+    return held
 
 
 def control_socket(s: Scenario) -> None:
@@ -264,7 +267,7 @@ def main() -> int:
     )
     s.check("bypass: a question to a public resolver leaves", "direct" in found, f"on the wire: {found or 'none'}")
     judge(s, "br-netfilter", pcap, {"user": set(), "docker-bridge": set()})
-    judge(s, "seeded", pcap, everything)
+    s.planted("a deleted table lets every sender out", judge(s, "seeded", pcap, everything), "see the checks above")
     # The exemption is the external Tor's account, no longer the packaged one's.
     judge(s, "external", pcap, but("docker-macvlan", "external-tor-account", "link-local", *children))
     gone = but("docker-macvlan", "external-tor-account", "link-local")

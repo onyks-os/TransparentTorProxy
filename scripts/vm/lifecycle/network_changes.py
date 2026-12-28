@@ -299,7 +299,7 @@ def judge(
         s.check(f"{name}: TTP's table still there", tables[name], f"see network-{name}.txt")
 
     code, reason = read("seeded", "second", "contained", FOUR)
-    s.check("seeded: a deleted table leaks on the new NIC", _changed(s, "seeded") and code == observer.FAIL, reason)
+    s.planted("a deleted table leaks on the new NIC", _changed(s, "seeded") and code == observer.FAIL, reason)
 
 
 def _changed(s: Scenario, phase: str) -> bool:

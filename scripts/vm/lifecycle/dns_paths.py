@@ -314,7 +314,7 @@ def main() -> int:
     found, doubt = direct(s, "session", pcap)
     s.check("session: no encrypted DNS or QUIC on the wire", not found and not doubt, doubt or f"{found or 'nothing'}")
     found = on_wire(s, "seeded", pcap)[0]
-    s.check("seeded: a deleted table leaks names", "public-udp" in found, f"on the wire: {', '.join(sorted(found))}")
+    s.planted("a deleted table leaks names", "public-udp" in found, f"on the wire: {', '.join(sorted(found))}")
     return 1 if s.failed else 0
 
 

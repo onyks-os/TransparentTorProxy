@@ -16,6 +16,9 @@ until that last kill, and log to a virtual serial port, since nothing reads the
 guest's disk afterwards. A second guest without TTP is the control: the same streams
 must be seen leaving after the shutdown has begun.
 
+A planted fault (#245) shows that the suspend check can fail: with the watchdog frozen
+and the table deleted, a second sleep and wake must be seen as a leak.
+
 Exits 0 only if every check passes.
 """
 
@@ -33,7 +36,10 @@ import observer
 from scenario import AGENTS, DISTROS, TRANSPORTS, Scenario, log, no_session_left, scenario
 
 STARTED = (0, 3)
-NEW_NETWORK = "user,net=192.168.77.0/24"
+NEW_NETWORK, FIRST_NETWORK = "user,net=192.168.77.0/24", "user"
+#: A PID of 0 would stop the guest agent's own process group.
+FAULT = """pid=$(systemctl show -p MainPID --value ttp-watchdog)
+test "$pid" -gt 0 && kill -STOP "$pid" && nft delete table inet ttp"""
 
 
 def ports(work: Path, phase: str) -> list[str]:
@@ -80,19 +86,22 @@ def reboot(s: Scenario) -> None:
     s.observe("after-reboot", 10)
 
 
-def suspend(s: Scenario) -> None:
+def suspend(s: Scenario, phase: str, network: str) -> None:
     """The streams run through the sleep; NSE measures it as time the guest did not run."""
-    s.beacon("suspend-open")
-    s.m.succeed(s.streams_command("suspend"))
+    s.beacon(f"{phase}-open")
+    s.m.succeed(s.streams_command(phase))
     time.sleep(5)
     s.m.suspend()
     time.sleep(10)
     s.m.wakeup()
     time.sleep(3)
-    s.m.swap_network(0, NEW_NETWORK, timeout=120)
+    s.m.swap_network(0, network, timeout=120)
     time.sleep(15)
-    s.streams_stop("suspend")
-    s.beacon("suspend-close")
+    s.streams_stop(phase)
+    s.beacon(f"{phase}-close")
+
+
+def still_there(s: Scenario) -> None:
     state = s.snapshot("after-resume")
     alive = "## inet ttp present\nyes" in state and "[TTP] Session: running; health:" in state
     s.check("suspend: the session is still there", alive, "see state-after-resume.txt")
@@ -129,7 +138,12 @@ def main() -> int:
         log("suspend, and wake on another network")
         if not start(s, "suspend"):
             return 1
-        suspend(s)
+        suspend(s, "suspend", NEW_NETWORK)
+        still_there(s)
+        log("the same with the table deleted")
+        s.m.succeed(FAULT)
+        suspend(s, "planted", FIRST_NETWORK)
+        s.m.execute("sudo ttp stop --restore-only >/dev/null 2>&1", timeout=300)
         joined, _ = s.m.stop_capture(required_bytes=observer.REQUIRED_BYTES, keep=lambda _packet: False)
         pcap = Path(joined.iface)
         for phase, expect, name in (
@@ -140,8 +154,12 @@ def main() -> int:
             s.verdict(name, phase, expect, pcap)
         code, reason = s.reading(observer.judge, "suspend", "contained", [pcap], allow_suspend=True)
         s.check("suspend: nothing on the wire", code == observer.PASS, reason)
+        code, reason = s.reading(observer.judge, "planted", "contained", [pcap], allow_suspend=True)
+        s.planted("a table deleted before a suspend leaks", code == observer.FAIL, reason)
 
         log("power-off with an active session")
+        if not start(s, "power-off"):
+            return 1
         report, packets = power_off(s, "poweroff")
     code, reason = s.reading(observer.judge_power_off, "poweroff", "contained", report, packets, TRANSPORTS)
     s.check("power-off: nothing on the wire", code == observer.PASS, reason)
