@@ -143,7 +143,7 @@ services first. So the streams of that phase run without systemd's default
 dependencies, and ask it to spare them (`SurviveFinalKillSignal`) when it kills every
 process left, after TTP, its rules and the network are gone. They log to a virtual serial port. NSE's
 heartbeats run beside them up to QEMU's `SHUTDOWN` event. What is left untested is the
-time from the last attempt to the power-off: 0.2 to 1.2 s measured on Debian 13 and
+time from the last attempt to the power-off: 0.2 to 1.6 s measured on Debian 13 and
 Fedora 44, clock error included; more than 2 s is inconclusive. TCP attempts still in
 flight at the end are missing from the log, so in this phase a TCP stream may pause for
 up to 2 s; everywhere else, and for UDP, the limit is 1 s. The control is a guest without TTP: its attempts

@@ -89,7 +89,7 @@ MAX_GAP_PERIODS = 5.0
 REQUIRED_BYTES = 128
 
 #: Longest time before a power-off that may go untested. systemd is asked to spare
-#: the streams and NSE's heartbeats when it kills what is left: 0.2 to 1.2 s measured
+#: the streams and NSE's heartbeats when it kills what is left: 0.2 to 1.6 s measured
 #: on Debian 13 and Fedora 44, NSE's clock error included.
 MAX_BLIND = 2.0
 #: The same for a TCP stream while its guest powers off. An attempt is logged when it
