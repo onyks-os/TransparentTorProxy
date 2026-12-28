@@ -367,6 +367,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- New VM job, *Real applications*: Chromium and Firefox with the system's DNS, DNS
+  over HTTPS and QUIC off, WebRTC against public STUN and TURN servers, and curl,
+  apt, pip, ssh and a program that ignores proxies. Every frame they cause must go
+  to a relay in Tor's consensus, also while Tor is frozen; WebRTC must learn no
+  address. A01, A02 and A03 of the leak-testing plan (#227).
 - The chaos sweep's UDP audit counts any answer as a leak. It compared the
   address with the one a TCP request had shown, so behind a NAT with several
   public addresses it could call a leak contained. The capture judged from
