@@ -366,6 +366,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #224): killed, stopped, frozen or cut from its relays, with a download running and
   connections that are then closed, aborted or written to. No frame of theirs, and no
   new attempt, may reach the wire until Tor is back or everything is blocked.
+- The VPN qualification breaks the VPN and its supervision in seven ways
+  (`scripts/vm/vpn/run.py --faults`, #228): tunnel removed, route lost, interface
+  replaced, endpoint changed, NetworkManager restarted, watchdog killed or frozen.
+  Root, a user and Tor's account keep asking for a direct canary meanwhile; nothing
+  may reach the physical link, and an emergency must survive the VPN's return.
 - Questions asked before `ttp start` and repeated after it, on a real kernel: DNS,
   DoT and DoH, both families, answered and not (`tests/test_nse_presession.py`).
   The firewall managers' VM job also keeps the watchdog's journal.

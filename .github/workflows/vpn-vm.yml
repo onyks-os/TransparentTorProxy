@@ -47,6 +47,7 @@ jobs:
           - { name: "dual-dual", args: "--topology dual-dual", timeout: 40 }
           - { name: "obfs4-bridge", args: "--topology v4-v4 --bridge", timeout: 50 }
           - { name: "suspend-reboot", args: "--topology v4-v4 --transitions", timeout: 70 }
+          - { name: "faults", args: "--topology v4-v4 --faults", timeout: 70 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

@@ -375,9 +375,16 @@ the entire shutdown sequence with the probe running. That phase has no closing
 beacon, since a paused guest cannot send one. After boot the harness
 requires no retained session, guard, intent or table, then starts a new session.
 
+`--faults` breaks the VPN or its supervision in seven ways, each in a session of
+its own and under the same probe: the tunnel removed, its route lost, the interface
+replaced by another with the same name, the peer's endpoint changed, NetworkManager
+restarted, and the watchdog killed or frozen while the tunnel goes. The capture is
+open before the fault, so it holds the first moments too. The VPN then comes back,
+and an emergency must stay latched until `ttp stop`.
+
 The same scenarios run on relevant pull requests, weekly and on demand in
-`.github/workflows/vpn-vm.yml`, as one job per topology plus bridge and
-transition jobs. CI uploads reports and captures, excluding disks and seed images.
+`.github/workflows/vpn-vm.yml`, as one job per topology plus bridge,
+transition and fault jobs. CI uploads reports and captures, excluding disks and seed images.
 
 Evidence is in `results.json`, guest version reports, phase logs and external
 `client/*.pcap` files. Debian runs do not qualify ParrotOS, Fedora, GUI
