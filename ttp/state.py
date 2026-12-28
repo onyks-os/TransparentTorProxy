@@ -43,9 +43,10 @@ WATCHDOG_DIR = LOCK_DIR / "watchdog"
 #: shrink after the check without an ENOSPC in the middle of a session.
 MIN_TMPFS_BYTES = 5 * 1024 * 1024
 #: Everything but the log: lock, torrc, resolv.conf, volatile units and records.
-#: Measured by scripts/vm/lifecycle/tmpfs.py (#353): /run grew by 76 KiB at the
+#: Measured by scripts/vm/lifecycle/tmpfs.py (#353): /run grew by 88 KiB at the
 #: peak, over restarts, an emergency and an interrupted start with sixteen bypass
-#: entries. Rounded up to 256 KiB.
+#: entries and desktop notifications. Seven required-VPN sessions in a row held
+#: 40 KiB of files (scripts/vm/vpn/run.py --faults). Rounded up to 256 KiB.
 TMPFS_RECORDS_BYTES = 256 * 1024
 
 

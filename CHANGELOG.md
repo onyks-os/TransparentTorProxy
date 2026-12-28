@@ -372,6 +372,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`scripts/vm/lifecycle/exceptions.py`, #226): Docker containers, `ttp bypass` and
   its DNS, IPv6 link-local, an external Tor under its own account, and who can open
   Tor's control socket.
+- The measurement of `/run` behind the 5 MiB pre-flight check now covers desktop
+  notifications, and the VPN qualification records it for VPN sessions (#353). The
+  peak is 88 KiB, within the 256 KiB allowed for everything but the log.
 - A new VM job makes Tor fail under open connections (`scripts/vm/lifecycle/tor_loss.py`,
   #224): killed, stopped, frozen or cut from its relays, with a download running and
   connections that are then closed, aborted or written to. No frame of theirs, and no
