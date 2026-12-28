@@ -10,9 +10,9 @@ the provisioning and the TTP install.
 
 ---
 
-## 1. Multi-Distribution Docker Integration Testing
+## 1. Multi-Distribution Integration Testing
 
-Execute automated integration test suites across containerized Linux environments:
+Run the integration suite in a container of each distribution, inside a disposable VM:
 
 ```bash
 # Run the Debian 13 integration test suite
@@ -86,7 +86,7 @@ For full kernel-level, DNS mount, and `systemd` integration testing, use the pro
 ./scripts/vm/snapshot.sh arch save before-fsm-test
 
 # Restore the VM snapshot after testing completes
-./scripts/vm/snapshot.sh arch restore before-fsm-test
+./scripts/vm/snapshot.sh arch load before-fsm-test
 ```
 
 ---
@@ -460,7 +460,7 @@ python3 scripts/vm/vpn/run.py \
   --client-os parrot --client-memory 3072 \
   --client-firmware-code /path/OVMF_CODE.fd \
   --client-firmware-vars /path/OVMF_VARS.fd \
-  --client-deb packaging/transparent-tor-proxy_0.5.2_all.deb \
+  --client-deb packaging/transparent-tor-proxy_*_all.deb \
   --require-apparmor --work /path/new-parrot-run
 ```
 
@@ -516,7 +516,9 @@ The Watchdog Chaos Monkey suite simulates live system faults, abrupt process ter
 make chaos-monkey
 ```
 
-The VM wrapper observes all eight injections continuously on TCP, UDP and DNS
+`make chaos-monkey` runs on the machine you call it from: use a disposable one.
+
+The VM wrapper observes every injection continuously on TCP, UDP and DNS
 in both families, including the interval before recovery audits. It retains
 full external captures and calibrated controls. Privileged removal of
 enforcement can expose traffic before repair; that exposure remains a leak in

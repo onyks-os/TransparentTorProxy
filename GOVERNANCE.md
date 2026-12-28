@@ -12,8 +12,8 @@ current holders are listed in [MAINTAINERS.md](MAINTAINERS.md).
 
 | Decision type                                | Process                                                                    |
 | :------------------------------------------- | :------------------------------------------------------------------------- |
-| Bug fix, documentation, refactor             | One maintainer approval on the pull request.                               |
-| New feature                                  | Issue discussion first; then one maintainer approval.                      |
+| Bug fix, documentation, refactor             | A pull request with all CI checks green. The maintainer decides.           |
+| New feature                                  | Issue discussion first; then as above.                                     |
 | Architectural change or breaking change      | An [ADR](docs/decisions/) is required, plus Project Lead approval.         |
 | Security-critical change                     | Project Lead sign-off is mandatory.                                        |
 | License change, code of conduct change       | Project Lead decision, announced in an issue at least 14 days in advance.  |

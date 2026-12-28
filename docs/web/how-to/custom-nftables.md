@@ -7,7 +7,7 @@ This guide explains how TTP isolates its `nftables` ruleset to operate alongside
 ## 1. How TTP's table relates to yours
 
 TTP keeps all of its rules in one table, `inet ttp`, and never touches another
-table. It adds four base chains:
+table. It adds five base chains:
 
 | Chain | Hook | Priority | Job |
 | :--- | :--- | :--- | :--- |
@@ -15,6 +15,7 @@ table. It adds four base chains:
 | `output` | nat output | -150 | Redirect local DNS and TCP to Tor |
 | `filter_out` | filter output | `filter` (0) | The kill-switch: reject everything not redirected or exempt |
 | `filter_forward` | filter forward | `filter` (0) | Drop all forwarded traffic |
+| `filter_in` | filter input | `filter` (0) | Drop packets from other interfaces addressed to loopback, where Tor listens |
 
 Separate tables do **not** mean separate traffic. Every base chain registered at a
 hook sees every packet at that hook, whichever table it belongs to, in priority
@@ -68,7 +69,7 @@ sudo ufw status
 sudo nft list table inet ttp
 ```
 
-When TTP stops (`sudo ttp stop`), only the `inet ttp` table is flushed and removed. UFW rules remain intact and active.
+When TTP stops (`sudo ttp stop`), only TTP's own tables are removed. UFW rules remain intact and active.
 
 ---
 

@@ -1,72 +1,93 @@
 # How-To: Tor Bridges and Pluggable Transports
 
-This guide provides instructions for configuring Pluggable Transports (`obfs4`, `snowflake`) in TTP when operating under restricted or censored networks.
+Use a bridge when the network you are on blocks Tor. A bridge is a Tor relay that is
+not in the public list. A pluggable transport also disguises the connection to it.
 
 ---
 
-## 1. Configuring Inline obfs4 Bridges
+## 1. Install the transport helper
 
-To use `obfs4` obfuscation bridges directly from the command line:
+TTP never installs packages. If the helper a bridge needs is missing, `ttp start`
+says so and exits with `1`, before it changes the network.
+
+| Transport | Program TTP looks for | Debian, Ubuntu | Fedora | Arch Linux |
+| :--- | :--- | :--- | :--- | :--- |
+| `obfs4`, `meek_lite` | `obfs4proxy` | `sudo apt install obfs4proxy` | `sudo dnf install obfs4` | `obfs4proxy`, from the AUR |
+| `snowflake` | `snowflake-client` | `sudo apt install snowflake-client` | Not packaged | Not packaged under that name |
+| None (a plain `IP:PORT` bridge) | None | | | |
+
+Install it before you need it: where Tor is blocked, the download may be too.
+
+- **WebTunnel is not supported.** `ttp start` refuses a `webtunnel` line, so ask for
+  `obfs4` instead.
+- **On Arch, do not install the AUR package `snowflake-client`.** It is the client of
+  the Snowflake database. Tor's is `snowflake-pt-client`, whose program has another
+  name, which TTP does not find.
+- Only `obfs4` is tested with a real connection in this project's CI.
+
+---
+
+## 2. Get bridge lines
+
+**Private bridges**, the harder ones to block:
+
+- on the web, at [bridges.torproject.org](https://bridges.torproject.org/): choose `obfs4`;
+- by email to `bridges@torproject.org`, from a Gmail or Riseup address, with
+  `get transport obfs4` in the body;
+- on Telegram, from `@GetBridgesBot`.
+
+**Built-in bridges**, the ones Tor Browser ships. They are public, so a censor can
+block them, but they need no request. This saves the current `obfs4` ones:
 
 ```bash
-# Single obfs4 bridge line
-sudo ttp start --bridge "obfs4 192.0.2.1:9344 74A91DF57D70E69D037D770D6C31D89F0A311494 cert=EXAMPLE fingerprint=EXAMPLE"
-
-# Multiple obfs4 bridge lines
-sudo ttp start \
-  --bridge "obfs4 192.0.2.1:9344 74A91DF57D70E69D037D770D6C31D89F0A311494 cert=ABC..." \
-  --bridge "obfs4 198.51.100.2:8443 A91DF57D70E69D037D770D6C31D89F0A311494 cert=XYZ..."
+curl -s https://bridges.torproject.org/moat/circumvention/builtin |
+  python3 -c 'import json, sys; print("\n".join(json.load(sys.stdin)["obfs4"]))' > ~/bridges.txt
 ```
+
+Replace `obfs4` with `snowflake` for Snowflake. Its lines change when its servers
+move, so fetch them again if they stop working. Do not copy them from an old guide.
 
 ---
 
-## 2. Configuring Snowflake Bridges
+## 3. Start with bridges
 
-To use Snowflake domain fronting and WebRTC proxies:
+From a file, with one bridge per line. Blank lines and lines starting with `#` are
+ignored:
 
 ```bash
-sudo ttp start --bridge "snowflake 192.0.2.3:1 2B280F2E2C0D9D72E14631D08202F680D1D2C67F url=https://snowflake-broker.torproject.net.global.prod.fastly.net/ front=cdn.sstatic.net ice=stun:stun.l.google.com:19302,stun:stun.voiparound.com:3478"
+chmod 600 ~/bridges.txt
+sudo ttp start --bridge-file ~/bridges.txt
 ```
 
----
-
-## 3. Managing a Dedicated Bridge File
-
-Store multiple bridge lines in a plain text file (e.g., `/etc/ttp/bridges.txt`):
-
-```text
-# /etc/ttp/bridges.txt
-obfs4 192.0.2.1:9344 74A91DF57D70E69D037D770D6C31D89F0A311494 cert=ABC...
-obfs4 198.51.100.2:8443 A91DF57D70E69D037D770D6C31D89F0A311494 cert=XYZ...
-snowflake 192.0.2.3:1 2B280F2E2C0D9D72E14631D08202F680D1D2C67F url=https://...
-```
-
-Start TTP with the `--bridge-file` parameter:
+Or on the command line, repeating `--bridge` for each one. Paste the line exactly as
+you received it:
 
 ```bash
-sudo ttp start --bridge-file /etc/ttp/bridges.txt
+sudo ttp start --bridge "obfs4 192.0.2.1:443 <FINGERPRINT> cert=<CERT> iat-mode=0"
 ```
+
+The file is safer for a private bridge: a command line stays in your shell's history,
+and other users of the machine can see it while the command runs.
+
+`--use-bridges` is optional: giving a bridge already turns bridges on.
 
 ---
 
-## 4. Handling Missing Transport Binaries
+## 4. Check, and troubleshoot
 
-TTP enforces a strict no auto-install policy. If required pluggable transport binaries (`obfs4proxy` or `snowflake-client`) are missing when bridge options are specified, TTP halts preflight checks and outputs distribution-aware installation guidance:
+Exit code `0` from `ttp start` means that Tor connected through the bridges. If Tor
+cannot connect, the code is `3`: the session stays up and the network is blocked. Read
+Tor's messages, then end the session before you try again:
 
-=== "Debian / Ubuntu"
+```bash
+# Tor's own messages, with the connection progress ("Bootstrapped NN%")
+sudo journalctl -u ttp-tor -n 50 --no-pager
 
-    ```bash
-    sudo apt install obfs4proxy snowflake-client
-    ```
+sudo ttp stop
 
-=== "Fedora / RHEL"
+# A slow bridge may need more than the default 180 seconds
+sudo ttp start --bridge-file ~/bridges.txt --bootstrap-timeout 400
+```
 
-    ```bash
-    sudo dnf install obfs4proxy snowflake-client
-    ```
-
-=== "Arch Linux"
-
-    ```bash
-    sudo pacman -S obfs4proxy snowflake
-    ```
+If that fails too, try other bridges. `ttp diagnose` hides your bridges' addresses,
+but the journal may contain them: remove them before you share it.

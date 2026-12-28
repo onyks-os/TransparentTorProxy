@@ -93,7 +93,7 @@ sudo ttp stop
 
     Instructions for configuring Tor bridges, user bypass policies, and VM testing environments.
 
-    [View How-To Guides](how-to/bridges.md)
+    [View How-To Guides](how-to/index.md)
 
 - **Explanation**
 

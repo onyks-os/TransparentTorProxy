@@ -63,8 +63,8 @@ Maintainers are expected to:
 
 ## Merge Policy
 
-- All changes to `main` must go through a Pull Request. Direct pushes to `main` are reserved for critical hotfixes only.
-- At least **one maintainer approval** is required before merging.
+- All changes to `main` go through a Pull Request. The repository's rules refuse direct pushes, the maintainer's included.
+- With a single maintainer, no approving review is required. All conversations must be resolved.
 - All CI checks (`make verify`, linting, unit and integration tests) must pass.
 - PRs touching security-critical paths (`firewall/`, `dns.py`, `dns_resolved.py`, `ux.py`, `tor_control.py`, `tor_config.py`, `tor_service.py`, `selinux.py`, `watchdog/`, `commands/`, `.github/workflows/`) require explicit sign-off from the Project Lead.
 

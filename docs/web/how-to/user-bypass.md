@@ -22,7 +22,7 @@ Execute a web browser instance as the bypassed user:
 sudo -u clearnet-user firefox &
 ```
 
-Any TCP connection initiated by processes owned by `clearnet-user` bypasses the `inet ttp` `nftables` table and routes directly via standard network interfaces.
+TTP's rules accept everything that processes of `clearnet-user` send, TCP and UDP, and it leaves in cleartext. IPv6 stays blocked unless you start with `--ipv6`.
 
 ---
 

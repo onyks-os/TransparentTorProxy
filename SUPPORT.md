@@ -1,5 +1,8 @@
 # Support Policy
 
-- **Current Version** (0.4.x): Active support (security fixes and critical bugs) until the next major release.
-- **Previous Versions** (0.3.x and lower): End of support. Upgrading is highly recommended.
-- **Support Channels**: Please open a GitHub issue for bug reports or feature requests. There is no paid support.
+- **Supported versions:** only the latest minor version gets security and critical fixes. The table with the dates is in [SECURITY.md](SECURITY.md#release-support-policy).
+- **Questions:** [GitHub Discussions](https://github.com/onyks-os/TransparentTorProxy/discussions).
+- **Bugs and requests:** [GitHub Issues](https://github.com/onyks-os/TransparentTorProxy/issues).
+- **Vulnerabilities:** privately, as [SECURITY.md](SECURITY.md) explains.
+
+There is no paid support.

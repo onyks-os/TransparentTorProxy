@@ -8,7 +8,7 @@ This tutorial guides you through installing TTP and running your first transpare
 
 Before starting, ensure your system meets these prerequisites:
 
-* **Operating System**: Linux with `systemd`. Native packages are built and tested for Debian 13, Ubuntu 24.04, Fedora 44 and Arch Linux. From 0.5.0, also Fedora 45; elsewhere, install with `pipx`.
+* **Operating System**: Linux with `systemd`. Native packages are built and tested for Debian 13, Ubuntu 24.04, Fedora 44 and Arch Linux. From 0.5.0, also Fedora 45; elsewhere, see [other installation methods](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/install-alternatives.md).
 * **Runtime**: Python 3.12 or higher
 * **Firewall Engine**: `nftables`
 * **Privileges**: Root access (`sudo`)
@@ -87,6 +87,8 @@ Upon execution, TTP performs the following automated steps:
 2. Applies atomic kernel redirection rules within the `inet ttp` `nftables` table.
 3. Overlays `/etc/resolv.conf` to direct system DNS to Tor's DNSPort (`127.0.0.1:9054` by default).
 4. Waits for Tor to bootstrap, then confirms through `check.torproject.org` that traffic actually exits through Tor.
+
+If Tor cannot connect, the session stays up and the network stays blocked until `sudo ttp stop`.
 
 The background integrity watchdog starts with the session. `--no-watchdog` turns it off, for debugging only.
 

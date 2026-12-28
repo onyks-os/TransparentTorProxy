@@ -12,7 +12,7 @@ From a checkout of the repository, with [`gh`](https://cli.github.com/) and the
 Sigstore client (`pip install sigstore`):
 
 ```bash
-scripts/verify-release.sh v0.4.9
+scripts/verify-release.sh v0.5.2
 ```
 
 It downloads every asset of the release and fails unless each one verifies
@@ -37,24 +37,24 @@ The sections below do the same by hand, one artifact at a time.
 
 Every published artifact ships with a matching `.sigstore.json` bundle. With the
 Sigstore Python client (`pip install sigstore`), for the release tag you downloaded
-(`v0.4.9` in the example):
+(`v0.5.2` in the example):
 
 ```bash
 sigstore verify identity \
-  --bundle transparent-tor-proxy_0.4.9_all.deb.sigstore.json \
-  --cert-identity "https://github.com/onyks-os/TransparentTorProxy/.github/workflows/release.yml@refs/tags/v0.4.9" \
+  --bundle transparent-tor-proxy_0.5.2_all.deb.sigstore.json \
+  --cert-identity "https://github.com/onyks-os/TransparentTorProxy/.github/workflows/release.yml@refs/tags/v0.5.2" \
   --cert-oidc-issuer "https://token.actions.githubusercontent.com" \
-  transparent-tor-proxy_0.4.9_all.deb
+  transparent-tor-proxy_0.5.2_all.deb
 ```
 
-Or with [cosign](https://docs.sigstore.dev/cosign/installation/):
+Or with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
 
 ```bash
 cosign verify-blob \
-  --bundle transparent-tor-proxy_0.4.9_all.deb.sigstore.json \
-  --certificate-identity "https://github.com/onyks-os/TransparentTorProxy/.github/workflows/release.yml@refs/tags/v0.4.9" \
+  --bundle transparent-tor-proxy_0.5.2_all.deb.sigstore.json \
+  --certificate-identity "https://github.com/onyks-os/TransparentTorProxy/.github/workflows/release.yml@refs/tags/v0.5.2" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  transparent-tor-proxy_0.4.9_all.deb
+  transparent-tor-proxy_0.5.2_all.deb
 ```
 
 The certificate identity **must** name the tag you are verifying. A bundle that

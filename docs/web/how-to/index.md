@@ -1,8 +1,5 @@
 # How-To Guides
 
-- [Onion addresses and LAN bypass](onion-addresses.md) — reserved virtual
-  ranges, LAN compatibility and calibrated E01 evidence.
-
 Goal-oriented recipes for users who already know the basics. Each guide assumes a working
 installation — if you do not have one, start with the [Quickstart](../tutorials/quickstart.md).
 
@@ -22,5 +19,12 @@ installation — if you do not have one, start with the [Quickstart](../tutorial
   observations, positive controls, inconclusive socket results and scope.
 - [Observe faults continuously](continuous-fault-evidence.md) — initial exposure,
   recovery, calibration and retained VM captures.
+- [Reach onion addresses with the LAN bypass](onion-addresses.md) — reserved virtual
+  ranges, LAN compatibility and evidence.
+- [Require a VPN before Tor](vpn.md) — supported WireGuard setups, limits and recovery.
+- [Supervise a session](session-observations.md) — status, monitor, desktop
+  notifications and the configuration file.
+- [Read the security and quality findings](security-quality.md) — Scorecard, dependency
+  locks and fuzzing.
 - [Verify Tor's AppArmor confinement](apparmor.md) — mandatory enforce mode on
   AppArmor kernels, passive observations, emergency handling and deployment limits.
