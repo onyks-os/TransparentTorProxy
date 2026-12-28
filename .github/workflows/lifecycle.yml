@@ -556,3 +556,23 @@ jobs:
             ${{ runner.temp }}/vm/cloud-init.txt
             ${{ runner.temp }}/vm/cloud-init.json
           if-no-files-found: warn
+
+  planted-leaks:
+    name: Planted leaks noticed (VM)
+    needs: [lifecycle, startup, teardown, tor-loss, exceptions, network-changes, firewall-managers, dns-paths, chaos]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Download every job's results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: ${{ runner.temp }}/jobs
+          pattern: "*-vm*"
+      - name: Count the planted leaks
+        run: |
+          set -o pipefail
+          python3 scripts/vm/lifecycle/planted.py "$RUNNER_TEMP/jobs" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -126,7 +126,15 @@ these hold:
 - no stretch of time went untested, except a gap NSE measured as the guest being
   suspended (`CLOCK_BOOTTIME` advancing while `CLOCK_MONOTONIC` stops).
 
-Anything else is inconclusive, which fails the check. When the guest moves to a new
+Anything else is inconclusive, which fails the check. A second suspend, with the
+watchdog frozen and TTP's table deleted, must be seen as a leak.
+
+Every scenario that looks for leaks plants one like that, and records it as
+`planted: ...` in its `results.txt`. In CI the *Planted leaks noticed* job counts them
+over all the jobs, in the run's summary; `scripts/vm/lifecycle/planted.py DIRECTORY`
+does the same for a folder with one subfolder per run. It fails if one went unnoticed.
+
+When the guest moves to a new
 network, `nse.vm` starts the next capture before the new NIC exists and joins the
 two.
 

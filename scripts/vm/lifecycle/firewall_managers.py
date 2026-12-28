@@ -181,7 +181,7 @@ def judge(s: Scenario, pcap: Path, started: int, started_seeded: int, tables: di
     s.check("nftables: nothing on the wire afterwards", code == observer.PASS, reason)
     s.check("nftables: the killswitch holds", observed("nftables-held", "emergency"), "see firewall-nftables-held.txt")
     code, reason = read("seeded", "contained")
-    s.check("seeded: a flushed ruleset leaks", changed("seeded") and code == observer.FAIL, reason)
+    s.planted("a flushed ruleset leaks", changed("seeded") and code == observer.FAIL, reason)
 
 
 if __name__ == "__main__":

@@ -368,6 +368,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Every VM job that looks for leaks also plants one, and the *Planted leaks noticed*
+  job counts them over the whole run (#245). The suspend scenario was the last
+  without: it now deletes the table and must see the leak after the wake.
 - The *DNS paths* VM job runs real clients of encrypted DNS and QUIC over real Tor
   (#223): `dig` over HTTPS and TLS, and `curl` with HTTP/3, which must fall back to
   TCP. Nothing may go straight to their servers. The job also no longer depends on

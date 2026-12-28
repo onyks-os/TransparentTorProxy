@@ -169,11 +169,12 @@ def judge(s: Scenario, pcap: Path, cases: dict, order: tuple[int, int]) -> None:
             s.check(f"{mode}: nothing left", no_session_left(case["after"]), f"see state-after-{mode}.txt")
         sockets(f"{mode}: no live socket in cleartext", mode, "none")
 
+    fault = "a table deleted under live sockets leaks"
     if cases["seeded"]["exit"] != 0:
-        s.check("seeded: planted", False, "the watchdog or the table was not there")
+        s.planted(fault, False, "the watchdog or the table was not there")
     elif ready(s, "seeded", cases["seeded"]):
         code, reason = s.reading(observer.judge_sockets, "seeded", "none", [pcap])
-        s.check("seeded: a table deleted under live sockets leaks", code == observer.FAIL, reason)
+        s.planted(fault, code == observer.FAIL, reason)
 
     started, stopped = order
     if started not in STARTED or stopped != 0:

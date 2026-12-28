@@ -142,7 +142,7 @@ def main(options: list[str]) -> int:
             return 1
         rc, report = observed_sweep(s, "seeded", ["--injection", SEED], 600)
         missed = seed_caught(rc, report) if rc is not None else "the sweep gave no result"
-        s.check("seeded: an unrepaired table deletion leaks", missed is None, missed or "caught by both judges")
+        s.planted("an unrepaired table deletion leaks", missed is None, missed or "caught by both judges")
     return 1 if s.failed else 0
 
 
