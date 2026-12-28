@@ -999,6 +999,8 @@ def faults(client, phase, record, counters, tunnel_untouched, *, probe, start, s
         )
         tunnel_untouched(name, before)
         record(f"{name}_outcome", {"health": after, "reconnected": health(returned)})
+        # What a VPN session holds on /run (#353): bytes, then the path.
+        record(f"{name}_run_bytes", client.run("du -sb /run/ttp /run/tor/ttp")[1].split())
         if emergency and after != "emergency_verified":
             raise RuntimeError(f"{name}: the watchdog did not engage the emergency rules: {after}")
         if after == "emergency_verified" and health(returned) != after:
