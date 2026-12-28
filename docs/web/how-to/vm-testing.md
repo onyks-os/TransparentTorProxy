@@ -229,6 +229,23 @@ start, and that `/etc/resolv.conf` comes back as it was. Debian only:
 VM_WORK=~/.cache/ttp-dns-vm python3 scripts/vm/lifecycle/dns_paths.py
 ```
 
+### Tor failing under open connections
+
+`scripts/vm/lifecycle/tor_loss.py` kills Tor, stops it, freezes it, and cuts it off
+from its relays, each time in a fresh session. An ordinary user holds a slow download
+from `deb.debian.org`, connections that are then closed, aborted or written to, and
+NSE's streams of new attempts. None of it may appear in the capture, up to two and a
+half minutes later, while the watchdog repairs Tor or blocks everything. Whether the
+download goes on is printed as a note: it is availability, not a leak.
+
+Last, TTP's table is deleted under the same connections: a FIN, an RST, data and the
+download must then all be seen on the wire. The connections written to stand for an
+upload, but they end at Tor: no public server is asked to take one.
+
+```bash
+VM_WORK=~/.cache/ttp-tor-loss-vm python3 scripts/vm/lifecycle/tor_loss.py
+```
+
 ### Required VPN with real Tor
 
 `scripts/vm/vpn/run.py` provisions two fresh Debian 13 cloud VMs. One runs a

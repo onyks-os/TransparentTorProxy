@@ -362,6 +362,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- A new VM job makes Tor fail under open connections (`scripts/vm/lifecycle/tor_loss.py`,
+  #224): killed, stopped, frozen or cut from its relays, with a download running and
+  connections that are then closed, aborted or written to. No frame of theirs, and no
+  new attempt, may reach the wire until Tor is back or everything is blocked.
 - Questions asked before `ttp start` and repeated after it, on a real kernel: DNS,
   DoT and DoH, both families, answered and not (`tests/test_nse_presession.py`).
   The firewall managers' VM job also keeps the watchdog's journal.
