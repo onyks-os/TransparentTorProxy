@@ -105,13 +105,13 @@ def test_ruleset_logic_content(mock_ipv6, mock_run_nft, mock_run_string, mock_pw
     # Tor exemption must be first
     assert "meta skuid 110 accept" in output_block
     assert output_block.find("meta skuid 110 accept") < output_block.find("dnat")
-    # Verify cgroups level 1 bypass rule
-    assert 'socket cgroupv2 level 1 "ttp-bypass.slice" accept' in output_block
+    # Verify the cgroup bypass rule
+    assert 'socket cgroupv2 level 2 "ttp.slice/ttp-bypass.slice" ip daddr != 127.0.0.1 accept' in output_block
 
     # 3. Check for exemptions in the filter_out chain
     filter_block = ruleset.split("chain filter_out")[1].split("chain filter_forward")[0]
     assert "meta skuid 110 accept" in filter_block
-    assert 'socket cgroupv2 level 1 "ttp-bypass.slice" accept' in filter_block
+    assert 'socket cgroupv2 level 2 "ttp.slice/ttp-bypass.slice" accept' in filter_block
     # By default, root is NOT exempted (allow_root=False)
     assert "meta skuid 0 accept" not in filter_block
     assert "ip daddr 127.0.0.0/8 accept" in filter_block
@@ -615,7 +615,15 @@ class TestBuildRuleset:
 
     def test_cgroup_bypass_rule_present(self):
         result = _build_ruleset(**_base_kwargs(cgroup_bypass=True))
-        assert 'socket cgroupv2 level 1 "ttp-bypass.slice" accept' in result
+        assert 'socket cgroupv2 level 2 "ttp.slice/ttp-bypass.slice" accept' in _filter_out_block(result)
+
+    def test_cgroup_bypass_leaves_loopback_dns_to_tor(self):
+        """/etc/resolv.conf names 127.0.0.1 during a session, and only Tor answers there."""
+        nat = _build_ruleset(**_base_kwargs(cgroup_bypass=True, ipv6_avail=True)).split("chain output")[1]
+        nat = nat.split("chain filter_out")[0]
+        assert 'socket cgroupv2 level 2 "ttp.slice/ttp-bypass.slice" ip daddr != 127.0.0.1 accept' in nat
+        assert 'socket cgroupv2 level 2 "ttp.slice/ttp-bypass.slice" ip6 daddr != ::1 accept' in nat
+        assert 'socket cgroupv2 level 2 "ttp.slice/ttp-bypass.slice" accept' not in nat
 
     def test_no_cgroup_bypass_rule_absent(self):
         result = _build_ruleset(**_base_kwargs(cgroup_bypass=False))
@@ -900,7 +908,7 @@ def _filter_out_block(ruleset: str) -> str:
         pytest.param({"bypass_gids": [8888]}, "meta skgid 8888 accept", id="bypass-gid"),
         pytest.param(
             {"cgroup_bypass": True},
-            'socket cgroupv2 level 1 "ttp-bypass.slice" accept',
+            'socket cgroupv2 level 2 "ttp.slice/ttp-bypass.slice" accept',
             id="cgroup-bypass",
         ),
     ],

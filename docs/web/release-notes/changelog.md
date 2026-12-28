@@ -218,6 +218,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sudo ttp bypass COMMAND` had no effect in 0.5.2 and earlier: the ruleset looked
+  for the command in a cgroup systemd never uses, so its TCP went through Tor and
+  its UDP was blocked. It now does what it says: the command and its children
+  **leave in cleartext, with your real IP address**, and so do DNS queries they send
+  to a server themselves. Names they ask of the system are still resolved through
+  Tor. Check any script that already calls it (#226).
 - A DNS query repeated after `ttp start` on a socket opened before it no longer
   cuts the network off. Where another firewall (ufw, firewalld) already had the
   kernel tracking connections, one unanswered query, or one retransmitted
@@ -357,6 +363,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- A new VM job checks who may send around Tor on an installed system
+  (`scripts/vm/lifecycle/exceptions.py`, #226): Docker containers, `ttp bypass` and
+  its DNS, IPv6 link-local, an external Tor under its own account, and who can open
+  Tor's control socket.
 - A new VM job makes Tor fail under open connections (`scripts/vm/lifecycle/tor_loss.py`,
   #224): killed, stopped, frozen or cut from its relays, with a download running and
   connections that are then closed, aborted or written to. No frame of theirs, and no

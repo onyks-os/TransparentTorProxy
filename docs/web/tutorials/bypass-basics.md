@@ -48,7 +48,29 @@ sudo ttp bypass curl -s https://api.ipify.org
 sudo ttp bypass python3 -m http.server 8080
 ```
 
-`sudo ttp bypass` executes the command inside a transient `systemd` scope in `ttp-bypass.slice`, which TTP's ruleset exempts by cgroup. It runs as the invoking user (`SUDO_UID` / `SUDO_GID`) without root's supplementary groups. Everything it sends, DNS included, leaves in cleartext.
+`sudo ttp bypass` executes the command inside a transient `systemd` scope in `ttp-bypass.slice`, which TTP's ruleset exempts by cgroup. It runs as the invoking user (`SUDO_UID` / `SUDO_GID`) without root's supplementary groups. Its children are outside Tor too, even those that go on after the command ends.
+
+!!! warning "What leaves in cleartext"
+    Every connection the command makes shows your real IP address, and your provider
+    sees where it goes.
+
+    DNS has two cases:
+
+    - **A query the program sends itself** to a DNS server (`dig @9.9.9.9`, a browser
+      with its own DNS, DoH or DoT) leaves in cleartext, or straight to that server
+      if encrypted. The server and your provider can link the name to you.
+    - **A name asked of the system** (what `curl`, `ssh` and most programs do) is still
+      resolved through Tor, because `/etc/resolv.conf` points to Tor during a session.
+      This does not hide the visit: the connection that follows leaves in cleartext.
+
+    Treat everything the command does, DNS included, as visible.
+
+The command needs an active session. With `--require-vpn` it is refused. Without
+`--ipv6` its IPv6 is blocked like everyone else's.
+
+!!! note "0.5.2 and earlier"
+    `ttp bypass` had no effect: the firewall looked for the command in the wrong
+    cgroup. Its TCP went through Tor and its UDP was blocked.
 
 ---
 

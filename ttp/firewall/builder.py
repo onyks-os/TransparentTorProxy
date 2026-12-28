@@ -8,6 +8,11 @@ import subprocess
 from ttp.paths import resolve
 from ttp.virtual_addresses import VIRTUAL_IPV4, VIRTUAL_IPV6
 
+#: The cgroup of ``systemd-run --slice=ttp-bypass``, from the cgroup root. systemd
+#: reads the dash as nesting, so ttp-bypass.slice lives inside ttp.slice.
+BYPASS_CGROUP = "ttp.slice/ttp-bypass.slice"
+BYPASS_MATCH = f'socket cgroupv2 level 2 "{BYPASS_CGROUP}"'
+
 
 def _has_cgroup_bypass_support() -> bool:
     """Check if the kernel supports cgroupv2 socket bypass by testing a dummy rule.
@@ -17,19 +22,19 @@ def _has_cgroup_bypass_support() -> bool:
     """
     from pathlib import Path
 
-    cgroup_path = Path("/sys/fs/cgroup/ttp-bypass.slice")
+    cgroup_path = Path("/sys/fs/cgroup") / BYPASS_CGROUP
     try:
-        cgroup_path.mkdir(exist_ok=True)
+        cgroup_path.mkdir(parents=True, exist_ok=True)
     except Exception:
         pass
 
-    test_ruleset = """
-    table inet ttp_cgroup_test {
-        chain output {
+    test_ruleset = f"""
+    table inet ttp_cgroup_test {{
+        chain output {{
             type filter hook output priority filter;
-            socket cgroupv2 level 1 "ttp-bypass.slice" accept
-        }
-    }
+            {BYPASS_MATCH} accept
+        }}
+    }}
     """
     try:
         res = subprocess.run(
@@ -97,29 +102,21 @@ def _build_ruleset(
     root_rule = "meta skuid 0 accept" if allow_root else ""
 
     # Bypass rules for nat output and filter_out chains
+    bypassed = [
+        *([BYPASS_MATCH] if cgroup_bypass else []),
+        *(f"meta skuid {uid}" for uid in bypass_uids or []),
+        *(f"meta skgid {gid}" for gid in bypass_gids or []),
+    ]
+    bypass_rules_filter = [f"{who} accept" for who in bypassed]
+    # Root must skip the redirect too: exempt in filter_out alone, its TCP still went to Tor
+    # while its UDP left in cleartext.
     bypass_rules_nat: list[str] = []
-    bypass_rules_filter: list[str] = []
-    if allow_root:
-        # Root must skip the redirect too: exempt in filter_out alone, its TCP still went to Tor
-        # while its UDP left in cleartext. Its loopback DNS stays on Tor, as for bypass users.
-        bypass_rules_nat.append("meta skuid 0 ip daddr != 127.0.0.1 accept")
+    for who in [*(["meta skuid 0"] if allow_root else []), *bypassed]:
+        # Loopback DNS keeps its redirect: /etc/resolv.conf names 127.0.0.1, where only
+        # Tor answers, so without it nobody exempt could resolve a name.
+        bypass_rules_nat.append(f"{who} ip daddr != 127.0.0.1 accept")
         if ipv6_avail:
-            bypass_rules_nat.append("meta skuid 0 ip6 daddr != ::1 accept")
-    if cgroup_bypass:
-        bypass_rules_nat.append('socket cgroupv2 level 1 "ttp-bypass.slice" accept')
-        bypass_rules_filter.append('socket cgroupv2 level 1 "ttp-bypass.slice" accept')
-    if bypass_uids:
-        for uid in bypass_uids:
-            bypass_rules_nat.append(f"meta skuid {uid} ip daddr != 127.0.0.1 accept")
-            if ipv6_avail:
-                bypass_rules_nat.append(f"meta skuid {uid} ip6 daddr != ::1 accept")
-            bypass_rules_filter.append(f"meta skuid {uid} accept")
-    if bypass_gids:
-        for gid in bypass_gids:
-            bypass_rules_nat.append(f"meta skgid {gid} ip daddr != 127.0.0.1 accept")
-            if ipv6_avail:
-                bypass_rules_nat.append(f"meta skgid {gid} ip6 daddr != ::1 accept")
-            bypass_rules_filter.append(f"meta skgid {gid} accept")
+            bypass_rules_nat.append(f"{who} ip6 daddr != ::1 accept")
     bypass_rules_nat_str = "\n                ".join(bypass_rules_nat) if bypass_rules_nat else ""
     bypass_rules_filter_str = "\n                ".join(bypass_rules_filter) if bypass_rules_filter else ""
 

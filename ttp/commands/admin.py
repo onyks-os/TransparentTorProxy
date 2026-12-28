@@ -140,6 +140,10 @@ def bypass_command(
 
     This command runs the target process and its children inside a systemd transient scope
     configured under 'ttp-bypass.slice', de-escalating privileges to the invoking user.
+
+    Its connections leave in CLEARTEXT, with your real IP address, and so do the DNS
+    queries it sends to a server itself. Names it asks of the system are still resolved
+    through Tor, but treat everything it does as visible.
     """
     sudo_uid = os.environ.get("SUDO_UID")
     sudo_gid = os.environ.get("SUDO_GID")
