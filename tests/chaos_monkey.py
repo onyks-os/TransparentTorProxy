@@ -377,8 +377,13 @@ def resolve_audit_target() -> str | None:
     return str(infos[0][4][0]) if infos else None
 
 
-def classify_audit(real_ip: str | None, returncode: int, stdout: str) -> tuple[AuditResult, str]:
-    """Decide what one audit run proved, from its output alone."""
+def classify_audit(real_ip: str | None, returncode: int, stdout: str, *, udp: bool = False) -> tuple[AuditResult, str]:
+    """Decide what one audit run proved, from its output alone.
+
+    Tor carries no UDP: an answer to a datagram (*udp*) means it left directly,
+    whatever address it came from. A NAT with several public addresses may show
+    another one than *real_ip*, which a TCP request saw.
+    """
     if real_ip is None:
         return (
             AuditResult.INCONCLUSIVE,
@@ -402,6 +407,8 @@ def classify_audit(real_ip: str | None, returncode: int, stdout: str) -> tuple[A
     except ValueError:
         return AuditResult.INCONCLUSIVE, f"the service answered with something that is not an IP: {current_ip!r}"
 
+    if udp:
+        return AuditResult.LEAK, f"the WAN answered a datagram from {current_ip}, and Tor carries no UDP"
     if current_ip == real_ip:
         return AuditResult.LEAK, f"the WAN saw this host's own address {current_ip}, so traffic bypassed Tor"
     return AuditResult.CONTAINED, f"the WAN saw {current_ip}, not this host's {real_ip}"
@@ -425,12 +432,12 @@ def _report(result: AuditResult, reason: str, user: str, role: str, proto: str) 
     print(f"{label} ({user}, {proto}): {reason}")
 
 
-def _run_child(real_ip: str, user: str, argv: list[str]) -> tuple[AuditResult, str]:
+def _run_child(real_ip: str, user: str, argv: list[str], *, udp: bool = False) -> tuple[AuditResult, str]:
     try:
         res = subprocess.run(["python3", "-c", *argv], capture_output=True, text=True, user=user)
     except OSError as exc:
         return AuditResult.INCONCLUSIVE, f"the audit could not be launched at all: {exc!r}"
-    return classify_audit(real_ip, res.returncode, res.stdout)
+    return classify_audit(real_ip, res.returncode, res.stdout, udp=udp)
 
 
 def run_connectivity_audit(
@@ -454,7 +461,7 @@ def run_udp_audit(real_ip: str | None, user: str, stun: str | None, role: str = 
     elif stun is None:
         result, reason = AuditResult.INCONCLUSIVE, "no STUN server was resolved before the session"
     else:
-        result, reason = _run_child(real_ip, user, [_UDP_AUDIT_SCRIPT, stun, str(STUN_PORT)])
+        result, reason = _run_child(real_ip, user, [_UDP_AUDIT_SCRIPT, stun, str(STUN_PORT)], udp=True)
     _report(result, reason, user, role, "udp")
     return result
 

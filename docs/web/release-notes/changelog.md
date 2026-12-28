@@ -367,6 +367,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The chaos sweep's UDP audit counts any answer as a leak. It compared the
+  address with the one a TCP request had shown, so behind a NAT with several
+  public addresses it could call a leak contained. The capture judged from
+  outside the guest did not depend on it.
 - Mutation testing runs one job per module, in parallel, and also on pull requests,
   for the critical modules they change.
 - The block on Tor's ports, the owner check on the sockets root closes, and the
