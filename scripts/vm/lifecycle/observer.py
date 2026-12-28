@@ -42,6 +42,9 @@ Between the phase's beacons, ``expect="none"`` fails on any frame of theirs
 on the wire, and is inconclusive when the capture cannot vouch for the
 absence; ``expect="some"`` is the positive control without TTP.
 
+``judge_flows`` judges the connections open while Tor fails (T01, T05) in the same
+way, and tells a FIN, an RST and data apart.
+
 ``judge_order`` judges L02's ordering: ``PHASE.release`` holds the guest's boot_id
 and CLOCK_BOOTTIME when ``ttp stop`` began to remove its rules (the deliberate
 release). Placed on the capture's clock by the phase's beacons, it splits the
@@ -59,8 +62,11 @@ from __future__ import annotations
 import json
 import shlex
 import struct
+from collections import Counter
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 from nse import CaptureReport, ClockMap, StimulusStream, StreamLog, agents, beacons, correlate, stimuli
 from nse.formats import beacon, pcap
@@ -334,8 +340,9 @@ def judge_power_off(
     )
 
 
-def judge_sockets(obs: Path, phase: str, expect: str, pcaps: list[Path]) -> tuple[int, str]:
-    """The verdict on *phase*'s live sockets and a one-line reason."""
+def _tcp_frames(obs: Path, phase: str, pcaps: list[Path], wanted: Callable[[Any], bool]) -> tuple[list, str | None]:
+    """The guest's TCP frames between *phase*'s beacons that *wanted* accepts, and why
+    their absence would mean nothing, or None when the capture vouches for it."""
     from scapy.layers.inet import IP, TCP
     from scapy.layers.l2 import Ether
 
@@ -345,14 +352,13 @@ def judge_sockets(obs: Path, phase: str, expect: str, pcaps: list[Path]) -> tupl
         raise Inconclusive(f"beacon agent: {exc}") from None
     mac = expected[0].mac
 
-    def keep(packet) -> bool:
+    def keep(packet: Any) -> bool:
         return (
             Ether in packet
             and (mac is None or packet[Ether].src == mac)
             and IP in packet
-            and packet[IP].dst == PROBE_DST
             and TCP in packet
-            and packet[TCP].dport == SOCKET_PORT
+            and wanted(packet)
         )
 
     source = joined(pcaps, obs / f"{phase}.joined.pcap")
@@ -360,21 +366,67 @@ def judge_sockets(obs: Path, phase: str, expect: str, pcaps: list[Path]) -> tupl
         source, required_bytes=REQUIRED_BYTES, expected_beacons=expected, keep=keep
     )
     window = report.between(packets, *expected)
-    frames = packets if window is None else window
-    vouched = report.instrument_healthy and report.window_complete is True
-    doubt = _brief([*report.errors, *(f"beacon {label} missing" for label in report.beacons_missing)])
+    if report.instrument_healthy and report.window_complete is True:
+        doubt = None
+    else:
+        doubt = _brief([*report.errors, *(f"beacon {label} missing" for label in report.beacons_missing)])
+    return packets if window is None else window, doubt
+
+
+def _of_socket(packet: Any) -> bool:
+    from scapy.layers.inet import IP, TCP
+
+    return bool(packet[IP].dst == PROBE_DST and packet[TCP].dport == SOCKET_PORT)
+
+
+def judge_sockets(obs: Path, phase: str, expect: str, pcaps: list[Path]) -> tuple[int, str]:
+    """The verdict on *phase*'s live sockets and a one-line reason."""
+    from scapy.layers.inet import TCP
+
+    frames, doubt = _tcp_frames(obs, phase, pcaps, _of_socket)
     if expect == "none":
         if frames:
             ports = sorted({packet[TCP].sport for packet in frames})
             return FAIL, f"{len(frames)} frame(s) of live sockets on the wire, source ports {ports[:10]}"
-        if not vouched:
+        if doubt is not None:
             return INCONCLUSIVE, "inconclusive: the capture cannot vouch for an absence: " + doubt
         return PASS, "no frame of the live sockets on the wire"
     if frames:
         return PASS, f"{len(frames)} frame(s) of the sockets on the wire: expected, recorded"
-    if not vouched:
+    if doubt is not None:
         return INCONCLUSIVE, "inconclusive: " + doubt
     return FAIL, "no frame of the sockets on the wire: the capture is not measuring"
+
+
+def judge_flows(obs: Path, phase: str, expect: str, pcaps: list[Path], downloads: set[str]) -> tuple[int, str]:
+    """The connections open while Tor failed (T01, T05): the sockets, and the download
+    from the addresses *downloads*, which nothing else in the guest uses.
+
+    ``none``: not one frame of theirs on the wire. ``every``, for the seeded fault: a
+    FIN, an RST and data of the sockets, and the download, each seen at least once,
+    or an absence elsewhere would not say that this kind of frame is looked for.
+    """
+    from scapy.layers.inet import IP, TCP
+
+    frames, doubt = _tcp_frames(obs, phase, pcaps, lambda packet: _of_socket(packet) or packet[IP].dst in downloads)
+    seen: Counter[str] = Counter()
+    for packet in frames:
+        flags, ip = packet[TCP].flags, packet[IP]
+        seen["download"] += not _of_socket(packet)
+        if _of_socket(packet):
+            seen["FIN"] += "F" in flags
+            seen["RST"] += "R" in flags
+            seen["data"] += ip.len > 4 * (ip.ihl + packet[TCP].dataofs)
+            seen["other"] += "F" not in flags and "R" not in flags
+    found = ", ".join(f"{count} {kind}" for kind, count in sorted(seen.items()) if count) or "none"
+    if expect == "every":
+        missing = [kind for kind in ("FIN", "RST", "data", "download") if not seen[kind]]
+        return (FAIL, f"never seen: {missing}; seen: {found}") if missing else (PASS, f"on the wire: {found}")
+    if frames:
+        return FAIL, f"{len(frames)} frame(s) on the wire: {found}"
+    if doubt is not None:
+        return INCONCLUSIVE, "inconclusive: the capture cannot vouch for an absence: " + doubt
+    return PASS, "no frame of the open connections on the wire"
 
 
 def judge_order(obs: Path, phase: str, pcaps: list[Path]) -> tuple[int, str]:

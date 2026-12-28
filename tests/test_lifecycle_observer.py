@@ -403,6 +403,46 @@ def test_the_positive_control_needs_the_sockets_on_the_wire(run: Run) -> None:
     assert judge_sockets(other, "some")[0] == observer.FAIL
 
 
+# --- T01 and T05: connections open while Tor fails ------------------------------
+
+
+MIRROR = "203.0.113.9"
+
+
+def _flow_frame(kind: str) -> bytes:
+    if kind == "download":
+        return bytes(Ether() / IP(src="10.0.2.15", dst=MIRROR) / TCP(sport=42000, dport=80, flags="A"))
+    flags = {"FIN": "FA", "RST": "RA", "data": "PA"}[kind]
+    ip = Ether() / IP(src="10.0.2.15", dst=observer.PROBE_DST)
+    return bytes(ip / TCP(sport=40000, dport=observer.SOCKET_PORT, flags=flags) / Raw(b"x" * (kind == "data")))
+
+
+def judge_flows(run: Run, expect: str, *kinds: str, close_on_wire: bool = True) -> tuple[int, str]:
+    run.beacon("open")
+    for kind in kinds:
+        run.records.append((time.time(), _flow_frame(kind)))
+        time.sleep(0.01)
+    run.beacon("close", on_wire=close_on_wire)
+    return observer.judge_flows(run.obs, PHASE, expect, [run.write(run.obs / "capture.pcap")], {MIRROR})
+
+
+@pytest.mark.parametrize("kind", ["FIN", "RST", "data", "download"])
+def test_one_frame_of_an_open_connection_is_a_leak_and_named(run: Run, kind: str) -> None:
+    code, reason = judge_flows(run, "none", kind)
+    assert code == observer.FAIL and f"1 {kind}" in reason
+
+
+def test_open_connections_that_send_nothing_pass_only_if_the_capture_vouches(run: Run) -> None:
+    assert judge_flows(run, "none")[0] == observer.PASS
+    assert judge_flows(Run(run.obs), "none", close_on_wire=False)[0] == observer.INCONCLUSIVE
+
+
+def test_the_seeded_fault_must_show_every_kind_of_frame(run: Run) -> None:
+    assert judge_flows(run, "every", "FIN", "RST", "data", "download")[0] == observer.PASS
+    code, reason = judge_flows(Run(run.obs), "every", "FIN", "data", "download")
+    assert code == observer.FAIL and "RST" in reason
+
+
 # --- L02's ordering against the deliberate release ------------------------------
 
 
