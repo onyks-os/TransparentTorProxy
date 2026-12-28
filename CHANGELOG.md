@@ -372,6 +372,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- Mutation testing runs one job per module, in parallel, and also on pull requests,
+  for the critical modules they change.
 - The block on Tor's ports, the owner check on the sockets root closes, and the
   notification receipts have tests of their own: five critical modules had fallen
   below their mutation floors.

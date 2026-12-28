@@ -1,15 +1,20 @@
 name: Mutation testing
 
-# Mutation-tests the critical modules once a week (#246): mutmut changes the
-# code one small edit at a time and expects a test to fail. Each module's score
-# must stay at or above its floor in scripts/mutation_floor.py. Not run on pull
-# requests: `make mutation` runs it locally in about five minutes.
+# Mutation-tests the critical modules (#246): mutmut changes the code one small
+# edit at a time and expects a test to fail. Each module's score must stay at or
+# above its floor in scripts/mutation_floor.py.
 #
-# The score table goes to the job summary and to one open issue titled
+# One job per module, in parallel. Every module once a week; on a pull request,
+# those whose source it changes. A change to the tests alone waits for the weekly
+# run. *Mutation floors* reports on every pull request, with nothing to test too.
+#
+# The weekly table goes to the job summary and to one open issue titled
 # "Mutation survivors", refreshed by each run rather than one issue per week.
 # The full list of survivors is the run's `mutation-results` artifact.
 
 on:
+  pull_request:
+    branches: ["main"]
   schedule:
     - cron: "41 5 * * 1"
   workflow_dispatch:
@@ -18,18 +23,47 @@ permissions:
   contents: read
 
 concurrency:
-  group: mutation-testing
-  cancel-in-progress: false
+  group: mutation-testing-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  mutation:
-    name: Mutation score of the critical modules
+  scope:
+    name: Modules to mutate
     if: github.repository == 'onyks-os/TransparentTorProxy'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      issues: write   # Refresh the "Mutation survivors" issue
+    timeout-minutes: 5
+    outputs:
+      modules: ${{ steps.select.outputs.modules }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # a pull request's merge commit, and its base
+      - name: Select the modules
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -o pipefail
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD)
+          else
+            changed=scripts/mutation_floor.py # all of them
+          fi
+          modules=$(python3 scripts/mutation_floor.py --changed <<< "$changed")
+          echo "$modules"
+          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+
+  mutation:
+    name: Mutate ${{ matrix.module }}
+    needs: scope
+    if: needs.scope.outputs.modules != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.scope.outputs.modules) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -44,13 +78,82 @@ jobs:
       - name: Install dependencies
         run: bash scripts/install_locked.sh python ci
 
-      - name: Run mutmut and check the floors
+      - name: Run mutmut and check the floor
+        env:
+          MODULE: ${{ matrix.module }}
+        run: make mutation MODULES="$MODULE"
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-of-${{ matrix.module }}
+          path: mutants/results.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+  floors:
+    name: Mutation floors
+    needs: [scope, mutation]
+    if: ${{ !cancelled() && github.repository == 'onyks-os/TransparentTorProxy' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Download every module's results
+        if: needs.mutation.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: ${{ runner.temp }}/modules
+          pattern: "mutation-of-*"
+      - name: Check the floors
+        env:
+          MODULES: ${{ needs.scope.outputs.modules }}
+          SCOPE: ${{ needs.scope.result }}
         run: |
           set -o pipefail
-          make mutation | tee scores.md
-
-      - name: Publish the scores
+          test "$SCOPE" = success
+          if [ "$MODULES" = "[]" ]; then
+            echo "No critical module changed." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mapfile -t modules < <(jq -r '.[]' <<< "$MODULES")
+          # Each job lists every mutant; only its own module's have been tested.
+          for module in "${modules[@]}"; do
+            grep -F " $module." "$RUNNER_TEMP/modules/mutation-of-$module/results.txt" || true
+          done > results.txt
+          python3 scripts/mutation_floor.py results.txt "${modules[@]}" | tee scores.md
+      - name: Show the scores
         if: ${{ !cancelled() }}
+        run: if [ -f scores.md ]; then cat scores.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Keep the scores and the survivors
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-results
+          path: |
+            results.txt
+            scores.md
+          if-no-files-found: ignore
+          retention-days: 30
+
+  publish:
+    name: Refresh the survivors issue
+    needs: floors
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'onyks-os/TransparentTorProxy' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # Refresh the "Mutation survivors" issue
+    steps:
+      - name: Download the scores
+        continue-on-error: true # no scores: the issue says so
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: mutation-results
+      - name: Refresh the issue
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -63,7 +166,6 @@ jobs:
             echo
             echo "Survivors: the \`mutation-results\` artifact of the run. Handle each one by a test on observable behaviour that kills it, \`# pragma: no mutate\` with the reason if it is equivalent, or deleting dead code (\`scripts/mutation_floor.py\`)."
           } > body.md
-          cat body.md >> "$GITHUB_STEP_SUMMARY"
           number=$(gh issue list -R "$REPO" --state open --search 'in:title "Mutation survivors"' --json number,title \
             --jq '[.[] | select(.title == "Mutation survivors")][0].number // empty')
           if [ -n "$number" ]; then
@@ -71,12 +173,3 @@ jobs:
           else
             gh issue create -R "$REPO" --title "Mutation survivors" --label quality --body-file body.md
           fi
-
-      - name: Keep the survivors
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mutation-results
-          path: mutants/results.txt
-          if-no-files-found: ignore
-          retention-days: 30
