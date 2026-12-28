@@ -37,13 +37,13 @@ session, traffic is blocked instead of leaving in cleartext.
 </p>
 
 > [!WARNING]
-> **If your safety depends on anonymity, use [Tails](https://tails.net/) or
-> [Tor Browser](https://www.torproject.org/) instead.** TTP hides your IP address,
-> not your identity: accounts you sign in to, cookies and your browser's
-> fingerprint still identify you.
->
-> TTP's code is written by AI agents under a human maintainer:
-> see [AI policy](#ai-policy).
+> **If your safety depends on anonymity, use another solution, such as
+> [Tails](https://tails.net/), [Tor Browser](https://www.torproject.org/) or
+> [Whonix](https://www.whonix.org/), which also runs on
+> [Qubes OS](https://www.qubes-os.org/).** TTP hides your IP address, not your
+> identity: accounts you sign in to, cookies and your browser's fingerprint still
+> identify you. To choose, see
+> [Privacy Guides on Tor](https://www.privacyguides.org/en/tor/).
 
 ## Install
 
