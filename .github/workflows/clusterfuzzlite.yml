@@ -19,6 +19,12 @@ jobs:
         with:
           language: python
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          # Leaving out the fuzzers a change does not touch needs a coverage
+          # report, which this repository does not store, so nothing was ever left
+          # out. Looking for the report reads every artifact until their number
+          # reaches GitHub's total, and never ends when that total counts one more
+          # than the API returns.
+          keep-unaffected-fuzz-targets: true
           sanitizer: address
       - name: Run fuzzers
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
