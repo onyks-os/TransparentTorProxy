@@ -258,12 +258,16 @@ def test_bypass_refuses_an_empty_sudo_identity(mock_run, mock_which, mock_read, 
     assert mock_run.call_count == 0
 
 
-def test_the_old_command_name_still_works_and_says_what_replaces_it():
+def test_the_old_command_name_still_works_and_says_what_replaces_it(capsys):
     """On stderr: a script may be reading the command's own output."""
+    from ttp.commands.admin import bypass_command
+
     with patch("ttp.commands.admin.split_tunnel_command") as run:
-        result = runner.invoke(app, ["bypass", "curl", "https://example.org"])
-    assert result.exit_code == 0
-    run.assert_called_once_with(["curl", "https://example.org"])
-    assert result.stdout == ""
-    assert "use ttp split-tunnel" in result.stderr
-    assert "0.8.0" in result.stderr
+        assert runner.invoke(app, ["bypass", "curl", "https://example.org"]).exit_code == 0
+        run.assert_called_once_with(["curl", "https://example.org"])
+        # Called directly: older versions of click's runner put both streams in stdout.
+        bypass_command(["curl"])
+    streams = capsys.readouterr()
+    assert streams.out == ""
+    assert "use ttp split-tunnel" in streams.err
+    assert "0.8.0" in streams.err
