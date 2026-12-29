@@ -168,6 +168,15 @@ def _build_ruleset(
     )
 
     ipv6_leak_prevention = "" if ipv6_avail else "meta nfproto ipv6 drop"
+    # Neighbour discovery (#406). The kernel's own packets have a socket but no owner, so
+    # skuid does not match them; every program's socket has one, and none is 2^32-1.
+    neighbour_discovery = (
+        """icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } meta skuid != 4294967295 counter name "cleartext_rejected" reject
+            ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
+            ip6 hoplimit 255 ip6 daddr ff02::2 icmpv6 type nd-router-solicit accept"""
+        if ipv6_avail
+        else ""
+    )
     loopback_in_ipv6 = 'iifname != "lo" ip6 daddr ::1 drop' if ipv6_avail else ""
 
     # DNS that reaches filter_out without having been redirected (#29). Keyed on
@@ -317,6 +326,13 @@ def _build_ruleset(
 
             # 2. Allow root processes if explicitly requested (e.g. system updates/Tor bootstrapping).
             {root_rule}
+
+            # 2-. IPv6 neighbour discovery, only when IPv6 is on: how the host finds its gateway,
+            # and is found, as ARP does for IPv4 outside this table. Without it, exempt IPv6
+            # traffic stops once the kernel forgets the gateway (#406). Only the kernel's own
+            # messages: a program could write data into one. A network manager sends its router
+            # solicitation itself; ff02::2 is on this link and no router forwards it.
+            {neighbour_discovery}
 
             # 2a. Un-redirected DNS: a query whose original destination was port 53
             # but which is not headed for Tor's DNSPort on loopback. Unreachable

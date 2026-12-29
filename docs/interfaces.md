@@ -213,6 +213,7 @@ TTP creates a dedicated, isolated nftables table that does not interfere with an
 3. Exempt bypass users/groups (`meta skuid`/`meta skgid`) and the `ttp bypass` cgroup
 4. Drop every packet from `systemd-resolved`'s UID not addressed to loopback (when resolved is active)
 5. Exempt root processes (if `--allow-root` is set)
+5b. IPv6 neighbour discovery, only with `--ipv6`: accept the neighbour solicitations and advertisements that the kernel itself sends, and router solicitations to `ff02::2`, all with hop limit 255. A neighbour message written by a program, even root's, is rejected (`cleartext_rejected`)
 6. Reject DNS whose original destination was port 53 but that is not headed for Tor's DNSPort - a foreign NAT chain redirected it first. Counted as `dns_unredirected_rejected`; must precede the LAN bypass. DNS on a connection the kernel knew before `ttp start` (`ct status confirmed`) is refused just before, whatever its state, and counted as `cleartext_rejected`: it never passes the redirect, so it says nothing about it. A packet to port 53 in no connection (`ct state invalid` or `untracked`) is dropped
 7. LAN bypass (only with `--lan-bypass`): accept RFC 1918, link-local and IPv6 unique-local/link-local destinations
 8. Accept loopback destinations, and destinations that are the host's own addresses (`fib daddr type local`)

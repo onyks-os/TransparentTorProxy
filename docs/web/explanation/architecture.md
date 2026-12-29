@@ -92,6 +92,7 @@ table inet ttp {
         # IPv6 not selected (no --ipv6) / no IPv6 loopback: drop all IPv6 here, before any exemption
         # bypass users, groups and the ttp bypass cgroup accept here
         meta skuid <resolved> ip daddr != 127.0.0.1 drop
+        # with --ipv6: the kernel's own neighbour discovery accept, a program's reject
         # DNS whose original destination was port 53 but that is not headed
         # for Tor's DNSPort (a foreign NAT chain got to it first, or the
         # connection is older than the session): reject

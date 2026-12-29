@@ -27,7 +27,7 @@ from collections import Counter
 from collections.abc import Collection
 
 FLOORS = {
-    "ttp.firewall.builder": 78.0,
+    "ttp.firewall.builder": 90.5,
     "ttp.firewall.redirected": 86.2,
     "ttp.firewall.emergency": 83.9,
     "ttp.firewall.runner": 58.5,
