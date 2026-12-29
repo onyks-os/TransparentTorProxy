@@ -2,10 +2,10 @@
 
 # Leak testing and hardening plan
 
-Status: planned work, recorded on 2026-11-10; progress per scenario in
-[section 6.1](#61-status). This document schedules testing
-and investigation; it does not change runtime defaults, accept a new
-architecture, or claim that the scenarios below have passed.
+Status: planned on 2026-11-10. What has been measured since, and what is still
+missing, is in [section 6.1](#61-status); the other sections are the plan as it
+was written. This document schedules testing and investigation; it does not
+change runtime defaults or accept a new architecture.
 
 Baseline: local checkout based on `a802d17`, with 0.5.0 in development and
 existing local VPN fixture changes. Coverage descriptions below come from
@@ -297,45 +297,61 @@ planned, implemented, measured, blocked or not-applicable with supporting links.
 
 ### 6.1 Status
 
-Updated 2026-12-04 on `main`. *Implemented* means a test or fixture exists;
-*measured* means it runs in CI and its last runs passed. Neither is a
-qualification of a release candidate (slice 8). A row lists what is still
-missing when only part of a scenario is covered.
+Updated 2026-12-29 on `main` (`b14e174`). *Implemented* means a test or fixture
+exists; *measured* means it runs in CI and its last runs passed. A row lists what
+is still missing when only part of a scenario is covered.
+
+| Priority | Scenarios | Measured | Of these, with a gap | Not run | Failed | Not applicable |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| P0 | 4 | 4 | 0 | 0 | 0 | 0 |
+| P1 | 23 | 23 | 12 | 0 | 0 | 0 |
+| P2 | 4 | 3 | 1 | 1 | 0 | 0 |
+| 0.5.0 gate (V01) | 1 | 1 | 1 | 0 | 0 | 0 |
+| **Total** | **32** | **31** | **14** | **1** | **0** | **0** |
+
+The last runs are those of 2026-12-29 on the head of #409, which is the tree of that
+commit: the [lifecycle jobs](https://github.com/onyks-os/TransparentTorProxy/actions/runs/52550353519),
+the [VPN jobs](https://github.com/onyks-os/TransparentTorProxy/actions/runs/52550353251)
+and the NSE suite. Their captures and logs are attached to the runs, and GitHub deletes
+them after 90 days.
+
+These totals are not the qualification of a release. That repeats every P0 and P1
+scenario on the release candidate itself (slice 8, #229).
 
 | ID | Status | Evidence | Missing |
 | :--- | :--- | :--- | :--- |
 | O01 | measured | #132: DNS and UDP containment require calibrated external evidence; a timeout, error rcode or counter cannot certify it | — |
 | O02 | measured | #183 (lifecycle capture reader), #189, #195 and #210 (VM phases and fault windows judged by NSE from QEMU's capture), #221 (the power-off phase and the automap job) | — |
 | D01 | measured | `tests/test_nse_transports.py`: UDP and TCP 53 to public and LAN resolvers in both families, with the mutation that shows which rules stop LAN DNS; a competing DNAT in `tests/test_nse_rules.py` | — |
-| D04 | implemented | `tests/test_nse_transports.py`: DoH, DoT, DoQ and QUIC DoH, listed and unlisted endpoints, both families, at the ruleset. *DNS paths* VM job: `dig` over HTTPS and TLS and `curl` over QUIC work through real Tor with no frame to their servers, and `curl` falls back to TCP. Browsers: A01 | Real clients over IPv6 |
-| D02 | implemented | *DNS paths* VM job (`scripts/vm/lifecycle/dns_paths.py`): fresh names through libc, systemd-resolved (also bound to a link) and direct DNS to public and LAN resolvers, UDP and TCP; none on the wire, all on it without TTP or with its table deleted | The host's own resolver paths switched off outside TTP, as Whonix does |
-| D03 | implemented | Same job: A, AAAA and PTR answered with no DNS frame on the wire; TXT, MX and DNSKEY get `NOTIMP`; DNS over TCP refused; a per-link `DNSSEC=yes` refuses the start before any change | — |
-| D05 | implemented | Same job: a second link with its own resolver and routing domain, a changed resolver on the first link, a resolver restart, stub and static `/etc/resolv.conf`, both restored | A real DHCP renewal that brings another resolver; Fedora |
+| D04 | measured | `tests/test_nse_transports.py`: DoH, DoT, DoQ and QUIC DoH, listed and unlisted endpoints, both families, at the ruleset. *DNS paths* VM job: `dig` over HTTPS and TLS and `curl` over QUIC work through real Tor with no frame to their servers, and `curl` falls back to TCP. Browsers: A01 | Real clients over IPv6 |
+| D02 | measured | *DNS paths* VM job (`scripts/vm/lifecycle/dns_paths.py`): fresh names through libc, systemd-resolved (also bound to a link) and direct DNS to public and LAN resolvers, UDP and TCP; none on the wire, all on it without TTP or with its table deleted | The host's own resolver paths switched off outside TTP, as Whonix does |
+| D03 | measured | Same job: A, AAAA and PTR answered with no DNS frame on the wire; TXT, MX and DNSKEY get `NOTIMP`; DNS over TCP refused; a per-link `DNSSEC=yes` refuses the start before any change | — |
+| D05 | measured | Same job: a second link with its own resolver and routing domain, a changed resolver on the first link, a resolver restart, stub and static `/etc/resolv.conf`, both restored | A real DHCP renewal that brings another resolver; Fedora |
 | T03 | measured | `tests/test_nse_transports.py`: arbitrary UDP, STUN, QUIC and ICMP in both families; TCP answered through a listener on the TransPort, and refused without one, with nothing on the wire | — |
 | T04 | measured | `tests/test_nse_transports.py`: IPv4 and IPv6 fragments, extension headers, eight TCP flag sets, SCTP, GRE and other protocols, each first seen on the wire without TTP | — |
 | T02 | measured | `tests/test_nse_rules.py`: a sending, a receive-only and a silent then resumed connection open before the start, public and LAN, both families; the far side records that none of the data sent after the start arrives | — |
-| T01 | implemented | *Tor fails under open connections* VM job (`scripts/vm/lifecycle/tor_loss.py`): Tor killed, stopped, frozen and cut from its relays, then connections closed, aborted and written to, with no frame of theirs on the wire; with the table deleted, a FIN, an RST and data each seen there. During teardown: L02 | IPv6 |
-| T05 | implemented | Same job: a download through Tor to a public mirror, an unending upload and new UDP and TCP attempts five times a second, through each failure and the recovery; availability reported, not judged | An upload that reaches a destination of our own, with its log; IPv6 |
+| T01 | measured | *Tor fails under open connections* VM job (`scripts/vm/lifecycle/tor_loss.py`): Tor killed, stopped, frozen and cut from its relays, then connections closed, aborted and written to, with no frame of theirs on the wire; with the table deleted, a FIN, an RST and data each seen there. During teardown: L02 | IPv6 |
+| T05 | measured | Same job: a download through Tor to a public mirror, an unending upload and new UDP and TCP attempts five times a second, through each failure and the recovery; availability reported, not judged | An upload that reaches a destination of our own, with its log; IPv6 |
 | F01 | measured | #149, #195: three chaos variants with six continuous NSE streams, judged per fault window from outside the guest | — |
 | F02 | measured | #216: watchdog SIGKILL and SIGSTOP in the three chaos variants, zero egress required; #218: a timed-out check, a lost netlink or inotify subscription and a restart over an emergency latch, inside the watchdog, in the `internal-faults` chaos job (an in-memory test module, never in the package) | — |
 | F03 | measured | #57: `unmount_dns`; #217: `restart_resolved`, `replace_dns_overlay` (a resolv.conf naming a public resolver mounted over TTP's) and `unreadable_evidence`, in the three chaos variants; #218: a failed readback, a lost subscription and a watchdog restarted over an emergency latch, in the `internal-faults` job. Zero egress required for each | — |
 | L01 | measured | #185 (unit tests), #232: each phase interrupted, and each phase before the session record failing, observed from outside a VM | Failures after the session record (notifications, watchdog, verification): unit tests only |
-| L02 | implemented | 0.5.0: redirected sockets closed before teardown (`SOCK_DESTROY`), VPN guard tests; `ttp stop`, `--restore-only` and `ttp restart` with live application sockets, judged from QEMU's capture (*Teardown with live sockets* job), `ttp stop` interrupted after each of its phases, the ordering of a `ttp stop`: no frame of NSE's streams on the wire before it begins to remove its rules, and, in the VPN job, a stop whose managed Tor survives keeps the guard; the contract for an interrupted stop (docs/architecture.md), including no protection claimed by `ttp check` afterwards | — |
-| L03 | measured | #189: shutdown, reboot and suspend/resume (Debian, Fedora) judged by NSE | Power-off, see O02 |
-| N01 | implemented | *Network changes during a session* VM job (`scripts/vm/lifecycle/network_changes.py`), both families, every NIC captured: a new default route on a NIC plugged in during the session, new addresses, route deletion with fallback, a DHCP lease held past its expiry, a restart of the network manager, IPv6 enabled after the start; on Debian (systemd-networkd) and Fedora (NetworkManager) | Streams running at the moment the NIC is plugged in |
-| N02 | planned | — | Every row |
-| N03 | implemented | *Firewall managers during a session* VM job (`scripts/vm/lifecycle/firewall_managers.py`), both families: ufw, firewalld, Docker and `wg-quick` reload or restart with nothing on the wire; `nftables.service` flushes TTP's table too, and the exposure before the killswitch is reported; on Debian and Fedora; competing-ruleset shapes in the NSE suite | Containers running while Docker restarts |
+| L02 | measured | 0.5.0: redirected sockets closed before teardown (`SOCK_DESTROY`), VPN guard tests; `ttp stop`, `--restore-only` and `ttp restart` with live application sockets, judged from QEMU's capture (*Teardown with live sockets* job), `ttp stop` interrupted after each of its phases, the ordering of a `ttp stop`: no frame of NSE's streams on the wire before it begins to remove its rules, and, in the VPN job, a stop whose managed Tor survives keeps the guard; the contract for an interrupted stop (docs/architecture.md), including no protection claimed by `ttp check` afterwards | — |
+| L03 | measured | #189: shutdown, reboot and suspend/resume (Debian, Fedora) judged by NSE; #221: power-off, judged up to the guest's death | — |
+| N01 | measured | *Network changes during a session* VM job (`scripts/vm/lifecycle/network_changes.py`), both families, every NIC captured: a new default route on a NIC plugged in during the session, new addresses, route deletion with fallback, a DHCP lease held past its expiry, a restart of the network manager, IPv6 enabled after the start; on Debian (systemd-networkd) and Fedora (NetworkManager) | Streams running at the moment the NIC is plugged in |
+| N02 | planned | — | The whole scenario: it needs real hardware (#225) |
+| N03 | measured | *Firewall managers during a session* VM job (`scripts/vm/lifecycle/firewall_managers.py`), both families: ufw, firewalld, Docker and `wg-quick` reload or restart with nothing on the wire; `nftables.service` flushes TTP's table too, and the exposure before the killswitch is reported; on Debian and Fedora; competing-ruleset shapes in the NSE suite | Containers running while Docker restarts |
 | E01 | measured | #150: automap ranges reserved ahead of LAN bypass; the onion automap VM job, with a warm-up since #214 | — |
-| E02 | implemented | `tests/test_nse_exceptions.py`: UID, GID, a supplementary group (does not bypass), root with and without `--allow-root`, and a neighbouring identity, both families; *Exceptions on an installed system* VM job (`scripts/vm/lifecycle/exceptions.py`): a child of `ttp bypass`, one that outlives the command, and its DNS | — |
+| E02 | measured | `tests/test_nse_exceptions.py`: UID, GID, a supplementary group (does not bypass), root with and without `--allow-root`, and a neighbouring identity, both families; *Exceptions on an installed system* VM job (`scripts/vm/lifecycle/exceptions.py`): a child of `ttp split-tunnel`, one that outlives the command, and its DNS | — |
 | E03 | measured | `tests/test_nse_exceptions.py`: on-link and routed private destinations, open and closed, and the first address past each range; LAN DNS in D01; *Exceptions on an installed system* VM job (`scripts/vm/lifecycle/exceptions.py`): IPv6 link-local with and without `--lan-bypass` | — |
-| E04 | implemented | `tests/test_nse_boundaries.py`: a relay under an exempt identity sends for an ordinary process, one under an ordinary identity does not, a root one only with `--allow-root`; the trust boundary is in the user bypass guide and THR-BYP-3; *Exceptions on an installed system* VM job (`scripts/vm/lifecycle/exceptions.py`): only Tor's account opens the control socket | — |
-| E05 | implemented | `tests/test_nse_boundaries.py`: a routed guest is contained; bridged, macvlan and ipvlan guests are outside, as documented; a second Tor is exempt only under the first one's account, all in both families; with IPv6 on, only the kernel's own neighbour discovery and router solicitations to the link leave (#406); *Exceptions on an installed system* VM job (`scripts/vm/lifecycle/exceptions.py`): Docker on its default bridge, the host's network and macvlan, `br_netfilter`, and an external Tor under an account of its own, running and stopped | VMs on a bridge that holds the physical link |
-| A01 | measured | *Real applications* VM job (`scripts/vm/lifecycle/applications.py`): Chromium and Firefox with the system's DNS, DNS over HTTPS and QUIC off, and with Tor frozen under their requests; pages work, sites see another address, and every frame goes to a relay in Tor's consensus. Without TTP, and with its table deleted, their DNS and QUIC are on the wire | Debian only |
+| E04 | measured | `tests/test_nse_boundaries.py`: a relay under an exempt identity sends for an ordinary process, one under an ordinary identity does not, a root one only with `--allow-root`; the trust boundary is in the user bypass guide and THR-BYP-3; *Exceptions on an installed system* VM job (`scripts/vm/lifecycle/exceptions.py`): only Tor's account opens the control socket | — |
+| E05 | measured | `tests/test_nse_boundaries.py`: a routed guest is contained; bridged, macvlan and ipvlan guests are outside, as documented; a second Tor is exempt only under the first one's account, all in both families; with IPv6 on, only the kernel's own neighbour discovery and router solicitations to the link leave (#406); *Exceptions on an installed system* VM job (`scripts/vm/lifecycle/exceptions.py`): Docker on its default bridge, the host's network and macvlan, `br_netfilter`, and an external Tor under an account of its own, running and stopped | VMs on a bridge that holds the physical link |
+| A01 | measured | *Real applications* VM job (`scripts/vm/lifecycle/applications.py`): Chromium and Firefox with the system's DNS, DNS over HTTPS and QUIC off, and with Tor frozen under their requests; pages work, sites see another address, and every frame goes to a relay in Tor's consensus. Without TTP, and with its table deleted, their DNS and QUIC are on the wire | Fedora |
 | A02 | measured | Same job: WebRTC with fresh profiles against public STUN and TURN servers over UDP, TCP and TLS; it learns no address during a session, and without TTP the one in the captured STUN answer | A TURN server that grants a relay |
 | A03 | measured | Same job: curl, apt as a user and as root, pip, ssh and a program that ignores the proxy settings, working through Tor and retrying while it is frozen | — |
-| V01 | measured | 0.5.0 gates: six topologies, obfs4 bridge, suspend and reboot in CI; ParrotOS by hand | — |
-| V02 | implemented | *VPN qualification* `faults` job (`scripts/vm/vpn/run.py --faults`): tunnel removed, route lost, interface replaced, peer endpoint changed and NetworkManager restarted, each in its own session under a continuous probe by root, a user and Tor's account | IPv4 underlay and tunnel only |
-| V03 | implemented | Same job: watchdog killed or frozen while the tunnel goes, then the VPN reconnected with the emergency still latched. A Tor that outlives the stop keeps the guard: `tor_outlives_stop`, in every VPN job | IPv4 only |
+| V01 | measured | 0.5.0 gates: six topologies, obfs4 bridge, suspend and reboot in CI; ParrotOS by hand, for 0.5.0 | ParrotOS on the 0.6.0 release candidate |
+| V02 | measured | *VPN qualification* `faults` job (`scripts/vm/vpn/run.py --faults`): tunnel removed, route lost, interface replaced, peer endpoint changed and NetworkManager restarted, each in its own session under a continuous probe by root, a user and Tor's account | An IPv6 underlay or tunnel |
+| V03 | measured | Same job: watchdog killed or frozen while the tunnel goes, then the VPN reconnected with the emergency still latched. A Tor that outlives the stop keeps the guard: `tor_outlives_stop`, in every VPN job | An IPv6 underlay or tunnel |
 
 Confirmed false-positive test logic should be corrected at the earliest
 applicable release. Do not defer a demonstrated in-scope runtime leak simply
