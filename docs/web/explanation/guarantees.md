@@ -32,7 +32,7 @@ All of these are off unless you ask for them.
 | `--bypass-user`, `--bypass-group` | Those users or groups skip Tor | What they send shows your IP address, DNS queries they send themselves included |
 | `sudo ttp bypass COMMAND` | One command and its children skip Tor | The same, for that command |
 | `--allow-root` | Root's programs skip Tor | The same, for every service that runs as root |
-| `--ipv6` | IPv6 goes through Tor instead of being blocked | A second address family that the rules have to get right |
+| `--ipv6` | IPv6 goes through Tor instead of being blocked | A second address family that the rules have to get right. Your local network [sees the machine](../tutorials/ipv6-policy.md#what-your-local-network-can-see) look for its router, as it does with IPv4 |
 | `--external-daemon` | You supply the Tor process | TTP's own Tor and the watchdog |
 | `--use-bridges`, `--bridge`, `--bridge-file` | Tor connects through bridges | Nothing in the rules. You trust the bridge as you would a guard |
 | `--require-vpn` | Tor may connect only through the VPN you name | Nothing in the rules. It refuses `--lan-bypass`, `--bypass-user`, `--bypass-group`, `--allow-root` and `--external-daemon` |

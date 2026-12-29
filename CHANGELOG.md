@@ -233,6 +233,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   suggested `obfs4proxy` on Arch and openSUSE and `snowflake-client` on Fedora, Arch and
   openSUSE, which their repositories do not have. Where there is no package it says so,
   and it links to TTP's bridges guide.
+- With `--ipv6`, IPv6 traffic kept outside Tor (exempt users and commands,
+  `--lan-bypass`, an external Tor) no longer stops when the system forgets its router's
+  address. TTP blocked neighbour discovery, the IPv6 counterpart of ARP. It now allows
+  the system's own messages, which stay on the local network and show it that the
+  machine is there; one written by a program is still blocked. Nothing changes without
+  `--ipv6` (#406).
 - `ttp start` zeroes the firewall's counters right after loading the rules. A connection
   opened at the very moment they are loaded could count as a failed redirect, and one
   such count makes the watchdog cut the network. On a host opening about 200,000

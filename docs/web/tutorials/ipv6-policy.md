@@ -19,6 +19,24 @@ In dual-stack mode:
 * IPv6 TCP traffic is redirected to Tor `[::1]:9041`.
 * DNS queries over IPv4 and IPv6 are bound to Tor DNSPort.
 
+### What your local network can see
+
+With `--ipv6`, one kind of IPv6 message leaves outside Tor: neighbour discovery, which
+finds the router on your local network. IPv4 has the same thing, ARP, and it is visible
+in every session.
+
+* **What it shows:** devices on the same local network can see that your machine is
+  there, and which neighbour it is looking for. It never contains the sites you visit,
+  and routers do not forward it to the Internet.
+* **What is allowed:** only the messages the system itself sends, plus the question "is
+  there a router?" to the local network. A program that writes its own neighbour message
+  is blocked, even as root.
+* **Why it is needed:** traffic you keep outside Tor, such as a bypassed user or
+  `--lan-bypass`, stops over IPv6 as soon as the system forgets the router's address.
+
+Without `--ipv6` none of this leaves. Multicast listener reports, which some switches
+use to decide where to send multicast, stay blocked in both cases.
+
 ---
 
 ## 2. Default Outbound IPv6 Drop Policy

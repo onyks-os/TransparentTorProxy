@@ -11,13 +11,16 @@ from __future__ import annotations
 import importlib
 import json
 import logging
+import re
 import subprocess
+from collections import Counter
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from ttp.exceptions import FirewallError
 from ttp.firewall import apply_rules, destroy_rules, emergency, read_counters
+from ttp.firewall.builder import BYPASS_MATCH
 from ttp.paths import resolve
 
 
@@ -530,6 +533,44 @@ def _base_kwargs(**overrides) -> dict:
     return defaults
 
 
+LAN_RULES = ["ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } accept"]
+
+
+def _rules(**options) -> Counter[str]:
+    """The ruleset's lines without comments, and how often each one occurs."""
+    lines = (line.strip() for line in _build_ruleset(**_base_kwargs(**{"lan_bypass": False, **options})).splitlines())
+    return Counter(line for line in lines if line and not line.startswith("#"))
+
+
+@pytest.mark.parametrize(
+    ("option", "added"),
+    [
+        ({"allow_root": True}, ["meta skuid 0 ip daddr != 127.0.0.1 accept", "meta skuid 0 accept"]),
+        ({"bypass_uids": [1001]}, ["meta skuid 1001 ip daddr != 127.0.0.1 accept", "meta skuid 1001 accept"]),
+        ({"bypass_gids": [1002]}, ["meta skgid 1002 ip daddr != 127.0.0.1 accept", "meta skgid 1002 accept"]),
+        ({"cgroup_bypass": True}, [f"{BYPASS_MATCH} ip daddr != 127.0.0.1 accept", f"{BYPASS_MATCH} accept"]),
+        ({"resolved_uid": 105}, ["meta skuid 105 ip daddr != 127.0.0.1 drop"]),
+        ({"vpn_transport": "meta oif 2 accept"}, ["meta oif 2 accept"]),
+        ({"lan_bypass": True}, LAN_RULES * 3),  # prerouting, nat output, filter_out
+    ],
+    ids=lambda value: next(iter(value)) if isinstance(value, dict) else "",
+)
+def test_an_option_adds_its_own_rules_and_nothing_else(option: dict, added: list[str]) -> None:
+    assert _rules(**option) - _rules() == Counter(added)
+    assert not _rules() - _rules(**option), "a rule is there only while the option is off"
+
+
+def test_the_lan_bypass_covers_ipv6_only_when_ipv6_is_on() -> None:
+    added = _rules(lan_bypass=True, ipv6_avail=True) - _rules(ipv6_avail=True)
+    assert set(added) == {*LAN_RULES, "ip6 daddr { fc00::/7, fe80::/10 } accept"}
+
+
+def test_ipv6_replaces_one_drop_with_rules_that_are_all_about_ipv6() -> None:
+    off, on = _rules(ipv6_avail=False), _rules(ipv6_avail=True)
+    assert off - on == Counter(["meta nfproto ipv6 drop"])
+    assert [rule for rule in on - off if not re.search(r"\bip6\b|\bicmpv6\b", rule)] == []
+
+
 class TestBuildRuleset:
     """Verify _build_ruleset() returns correct nftables rule strings."""
 
@@ -571,6 +612,17 @@ class TestBuildRuleset:
     def test_no_ipv6_leak_prevention_when_enabled(self):
         result = _build_ruleset(**_base_kwargs(ipv6_avail=True))
         assert "meta nfproto ipv6 drop" not in result
+
+    def test_neighbour_discovery_is_the_kernel_s_and_only_with_ipv6(self):
+        """Order matters: a program's own message is refused before the kernel's is accepted (#406)."""
+        messages = "icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert }"
+        rules = [line.strip() for line in _build_ruleset(**_base_kwargs(ipv6_avail=True)).splitlines()]
+        assert [rule for rule in rules if "icmpv6" in rule] == [
+            f'{messages} meta skuid != 4294967295 counter name "cleartext_rejected" reject',
+            f"ip6 hoplimit 255 {messages} accept",
+            "ip6 hoplimit 255 ip6 daddr ff02::2 icmpv6 type nd-router-solicit accept",
+        ]
+        assert "icmpv6" not in _build_ruleset(**_base_kwargs(ipv6_avail=False))
 
     def test_allow_root_adds_root_rule(self):
         result = _build_ruleset(**_base_kwargs(allow_root=True))

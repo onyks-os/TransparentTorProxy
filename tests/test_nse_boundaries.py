@@ -4,7 +4,8 @@
 
 Scenarios E04 and E05 of docs/security/leak-testing-plan.md at the ruleset, in
 both address families: a local program that relays for others, a container or VM
-routed through this host, and one attached to the link beside it.
+routed through this host, and one attached to the link beside it. Then the one
+exception made for the link itself: IPv6 neighbour discovery (#406).
 
 Three namespaces: a guest, the host with TTP's rules, and the WAN. The WAN
 counts the packets that arrive, before its own routing and with no listener, so
@@ -18,11 +19,12 @@ import json
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from tests.nse_paths import ruleset
-from tests.test_nse_rules import TOR_UID, _exec_in_ns, _original_subprocess_run
+from tests.test_nse_rules import TOR_UID, _capture_ttp_ruleset, _exec_in_ns, _original_subprocess_run
 
 pytestmark = [pytest.mark.nse, pytest.mark.real_binary_lookup]
 
@@ -273,3 +275,92 @@ def test_a_guest_is_contained_only_when_the_host_routes_for_it(sites, how: str, 
     for protocol in ("udp", "tcp"):
         probe = lambda: _run(GUEST, _DIRECT, ORDINARY, protocol, host, PORT)  # noqa: B023, E731
         assert _leaves(probe, rules) is outside, protocol
+
+
+# ---------------------------------------------------------------------------
+# IPv6 neighbour discovery (#406): how the host finds its gateway
+# ---------------------------------------------------------------------------
+
+_ND_COUNTER = """
+table inet ttpb_seen {
+    counter probes { }
+    chain arriving {
+        type filter hook prerouting priority -300; policy accept;
+        meta l4proto ipv6-icmp @th,64,128 0x20010db8000500000000000000000bad counter name probes
+        icmpv6 type nd-router-solicit counter name probes
+    }
+}
+"""
+
+#: A neighbour discovery message written by a program, as any root process can. The
+#: target is what it could smuggle out: sixteen bytes of its choice.
+_FORGED = """
+import os, socket, struct, sys
+uid, kind, host, iface = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4]
+with socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_ICMPV6) as s:
+    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 255)
+    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_UNICAST_HOPS, 255)
+    os.setgroups([]); os.setgid(uid); os.setuid(uid)
+    target = b"" if kind == 133 else socket.inet_pton(socket.AF_INET6, "2001:db8:5::bad")
+    try:
+        s.sendto(struct.pack("!BBHI", kind, 0, 0, 0) + target, (host, 0, 0, socket.if_nametoindex(iface)))
+    except OSError:
+        pass  # refused: what left is counted on the far side
+print("sent")
+"""
+
+
+def _forget_neighbours(ns: str, iface: str) -> None:
+    _ip_in(ns, "-6", "neigh", "flush", "dev", iface)
+
+
+def test_an_exempt_program_still_finds_a_gateway_the_kernel_forgot(sites) -> None:
+    _host_on_uplink()
+
+    def probe(uid: int) -> None:
+        _forget_neighbours(HOST, "up0")
+        _run(HOST, _DIRECT, uid, "tcp", PUBLIC[1], PORT)
+
+    assert _leaves(lambda: probe(EXEMPT), ruleset())
+    assert not _leaves(lambda: probe(ORDINARY), ruleset())
+    with patch("ttp.tor_detect.is_ipv6_supported", return_value=False):
+        blocked = _capture_ttp_ruleset()
+    assert not _leaves(lambda: probe(EXEMPT), blocked), "IPv6 is blocked, and something left"
+
+
+@pytest.mark.parametrize("ipv6", [True, False], ids=["ipv6", "ipv6-blocked"])
+def test_a_neighbour_can_find_the_host_only_when_ipv6_is_on(sites, ipv6: bool) -> None:
+    _host_on_uplink()
+
+    def found() -> bool:
+        _forget_neighbours(WAN, "wan0")
+        _run(WAN, _DIRECT, 0, "udp", "2001:db8:5::5", PORT)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if "lladdr" in _exec_in_ns(WAN, "ip", "-6", "neigh", "show", "2001:db8:5::5").stdout:
+                return True
+            time.sleep(0.05)
+        return False
+
+    assert found(), "POSITIVE CONTROL FAILED: without rules the host does not answer"
+    with patch("ttp.tor_detect.is_ipv6_supported", return_value=ipv6):
+        _nft(HOST, "-f", "-", text=_capture_ttp_ruleset())
+    assert found() is ipv6
+
+
+@pytest.mark.parametrize("uid", [0, ORDINARY], ids=["root", "user"])
+@pytest.mark.parametrize("kind", [135, 136], ids=["solicitation", "advertisement"])
+def test_a_program_cannot_write_its_own_neighbour_message(sites, kind: int, uid: int) -> None:
+    _host_on_uplink()
+    _nft(WAN, "delete", "table", "inet", "ttpb_seen")
+    _nft(WAN, "-f", "-", text=_ND_COUNTER)
+    assert not _leaves(lambda: _run(HOST, _FORGED, uid, kind, "2001:db8:5::1", "up0"), ruleset())
+
+
+@pytest.mark.parametrize(("host", "leaves"), [("ff02::2", True), ("2001:db8:5::1", False)], ids=["link", "address"])
+def test_a_router_solicitation_goes_only_to_the_link(sites, host: str, leaves: bool) -> None:
+    """Network managers send this one from a program, so its destination is what bounds it."""
+    _host_on_uplink()
+    _nft(WAN, "delete", "table", "inet", "ttpb_seen")
+    _nft(WAN, "-f", "-", text=_ND_COUNTER)
+    assert _leaves(lambda: _run(HOST, _FORGED, 0, 133, host, "up0"), ruleset()) is leaves
