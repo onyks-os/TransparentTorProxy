@@ -47,7 +47,7 @@ three outcomes:
 | **Plain DNS over UDP** (UDP/53), to any resolver | Tor answers A, AAAA and PTR, whatever resolver was asked. For any other type, such as TXT, MX, SRV or DNSKEY, it replies `NOTIMP`. | Through Tor; other types are **blocked, not leaking** |
 | **Plain DNS over TCP** (TCP/53) | Redirected to the `DNSPort`, where Tor does not listen on TCP: the connection is refused at once. `dig +tcp`, or a resolver set to use only TCP, gets no answer. | Blocked, not leaking |
 | **DoH over QUIC** (UDP/443) | UDP is not redirected, so the catch-all rejects it; browsers retry over TCP. | Blocked, not leaking; then through Tor |
-| **DoT from an application** (TCP/853) | TCP, so it goes to Tor. The `dot_rejected` rule only fires if that redirect failed. | Through Tor |
+| **DoT from an application** (TCP/853) | TCP, so it goes to Tor. | Through Tor |
 | **`systemd-resolved`, global settings** | TTP's volatile drop-in sets `DNS=127.0.0.1:<DNSPort>`, `Domains=~.` and `DNSOverTLS=no`, so the global path goes to Tor. | Through Tor |
 | **`systemd-resolved`, per-link DNS or DoT** (set by NetworkManager, a VPN, `resolvectl dns <link>`) | resolved may still send some queries to a link's own server. TTP drops every packet from resolved's UID that is not addressed to loopback ([ADR 0009](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0009-systemd-resolved-bypass.md)), so those lookups fail. | Blocked, not leaking |
 | **A bypassed user, group or `ttp bypass` command** | Accepted before any redirect: DoH, DoT and plain DNS to a server the program chose all leave directly, by request. Only names asked through `/etc/resolv.conf` still go to Tor. | Outside TTP |
@@ -108,10 +108,10 @@ never fire while the NAT redirect works:
 sudo nft list counters table inet ttp
 ```
 
-A non-zero `dot_rejected`, `doh_rejected` or `dns_unredirected_rejected` means a
-query reached the filter chain without being redirected. That is an alarm about
+A non-zero `tcp_unredirected_rejected` or `dns_unredirected_rejected` means a new
+connection or a query reached the filter chain without being redirected. That is an alarm about
 TTP, not about your applications, and the watchdog treats it as one. Only the first
-packet of a new connection counts there: a query repeated on a socket opened before
+packet of a new connection counts there: a packet on a socket opened before
 `ttp start` is refused too, but under `cleartext_rejected`.
 
 ---

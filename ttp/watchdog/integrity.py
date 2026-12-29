@@ -130,21 +130,18 @@ def check_system_integrity() -> tuple[Optional[str], Optional[str]]:  # noqa: C9
     if current != recorded:
         return "firewall", "nftables 'inet ttp' table differs from the one this session applied"
 
-    # 2b. The DoH/DoT rejects must be unreachable, so a non-zero count is an alarm
-    # about TTP itself rather than about the user's DNS habits. Per ADR 0012,
-    # `nat output` has already rewritten a non-bypassed process's destination to
-    # 127.0.0.1 before filter_out runs, so `ip daddr { ... }` cannot match; and a
-    # bypassed process is accepted above these rules. The only way either fires
-    # is that the redirect the whole design rests on did not happen. The
-    # un-redirected DNS reject is the same case for plain port 53, e.g. a foreign
-    # nat chain that DNATed the query before TTP's redirect could (#29).
+    # 2b. The un-redirected rejects must be unreachable, so a non-zero count is an
+    # alarm about TTP itself. `nat output` has already rewritten a non-bypassed
+    # process's destination to 127.0.0.1 before filter_out runs, and a bypassed
+    # process is accepted above these rules. The only way either fires is that the
+    # redirect the whole design rests on did not happen, e.g. a foreign nat chain
+    # that bound the connection before TTP's could (#29).
     # Alarm on what is new since the previous check, not on the running total;
     # see _counter_baseline. An empty reading is skipped without touching the
     # baseline, so it is neither an alarm nor a reason to re-report old packets.
     counters = firewall.read_counters()
     for name, what in (
-        ("doh_rejected", "DoH"),
-        ("dot_rejected", "DoT"),
+        ("tcp_unredirected_rejected", "Un-redirected TCP"),
         ("dns_unredirected_rejected", "Un-redirected DNS"),
     ):
         if name not in counters:

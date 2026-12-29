@@ -254,6 +254,10 @@ def apply_rules(
 
     try:
         _apply_table_atomically(ruleset)
+        # A new connection's packet already past nat output when the table appears meets
+        # filter_out un-redirected. That is no failed redirect, but one packet on an alarm
+        # counter cuts the session off; a real failure counts again at the next connection.
+        _run_nft(["reset", "counters", "table", "inet", "ttp"])
         logger.info(f"Stateless rules applied. Tor user ({tor_user}, UID {tor_uid}) is exempt.")
     except Exception as e:
         logger.error(f"Firewall injection failed: {e}. Rolling back...")

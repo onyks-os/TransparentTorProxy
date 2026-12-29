@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 
@@ -20,10 +21,11 @@ import pytest
 
 from tests.nse_paths import ruleset, without
 from tests.test_nse_boundaries import HOST, ORDINARY, WAN, _host_on_uplink, _ip_in, _nft, sites  # noqa: F401
+from tests.test_nse_rules import TOR_UID
 
 pytestmark = [pytest.mark.nse, pytest.mark.real_binary_lookup]
 
-ALARMS = ("dns_unredirected_rejected", "dot_rejected", "doh_rejected")
+ALARMS = ("dns_unredirected_rejected", "tcp_unredirected_rejected")
 
 #: What ufw or firewalld do to every host: a rule on the connection's state.
 _TRACKING = "table inet other { chain out { type filter hook output priority 0; ct state established accept; }; }"
@@ -72,6 +74,8 @@ QUESTIONS = [
     pytest.param("tcp", "2001:db8:80::80", 853, id="dot-ipv6"),
     pytest.param("tcp", "8.8.8.8", 443, id="doh"),
     pytest.param("tcp", "2001:4860:4860::8888", 443, id="doh-ipv6"),
+    pytest.param("tcp", "198.51.100.80", 8443, id="any-tcp"),
+    pytest.param("tcp", "2001:db8:80::80", 8443, id="any-tcp-ipv6"),
 ]
 
 
@@ -194,6 +198,42 @@ def test_a_new_question_that_is_not_redirected_is_still_an_alarm(
         assert asker.stdout is not None and asker.stdout.readline() == "asked\n"
         assert _packets(WAN, "silent")["arrived"] == before
         assert sum(_packets(HOST, "ttp")[name] for name in ALARMS) > 0
+
+
+NO_ALARM = [
+    pytest.param(ORDINARY, {}, "198.51.100.80", False, id="redirected"),
+    pytest.param(ORDINARY, {}, "2001:db8:80::80", False, id="redirected-ipv6"),
+    pytest.param(ORDINARY, {}, "203.0.113.5", False, id="own-address"),
+    pytest.param(ORDINARY, {}, "127.0.0.1", False, id="loopback"),
+    pytest.param(ORDINARY, {"lan_bypass": True}, "10.9.9.9", True, id="lan"),
+    pytest.param(ORDINARY, {"lan_bypass": True}, "fd00:9::9", True, id="lan-ipv6"),
+    pytest.param(TOR_UID, {}, "198.51.100.80", True, id="tor"),
+    pytest.param(1000, {"bypass": True}, "198.51.100.80", True, id="bypass-user"),
+    pytest.param(1000, {"bypass": True}, "2001:db8:80::80", True, id="bypass-user-ipv6"),
+    pytest.param(0, {"allow_root": True}, "198.51.100.80", True, id="allow-root"),
+]
+
+
+@pytest.mark.parametrize(("uid", "options", "host", "leaves"), NO_ALARM)
+def test_a_connection_that_is_redirected_or_exempt_is_no_alarm(
+    silent_wan, uid: int, options: dict[str, bool], host: str, leaves: bool
+) -> None:
+    """The alarm on un-redirected TCP sits below every exemption: none of them may reach it."""
+
+    def arrives(wait: float) -> bool:
+        before = _packets(WAN, "silent")["arrived"]
+        with _started(HOST, _ASK_TWICE, uid, "tcp", host, 8443) as asker:
+            assert asker.stdout is not None and asker.stdout.readline() == "asked\n"
+            deadline = time.monotonic() + wait
+            while (left := _packets(WAN, "silent")["arrived"] - before) == 0 and time.monotonic() < deadline:
+                time.sleep(0.05)
+        return left > 0
+
+    # Without rules first: a control, and the kernel learns the gateway's address.
+    assert arrives(5) is (host not in ("203.0.113.5", "127.0.0.1")), "POSITIVE CONTROL FAILED"
+    _nft(HOST, "-f", "-", text=ruleset(**{"lan_bypass": False, "bypass": False, **options}))
+    assert arrives(1) is leaves
+    assert {name: _packets(HOST, "ttp")[name] for name in ALARMS} == dict.fromkeys(ALARMS, 0)
 
 
 #: One TCP segment the kernel cannot place in any connection, sent past the socket layer.

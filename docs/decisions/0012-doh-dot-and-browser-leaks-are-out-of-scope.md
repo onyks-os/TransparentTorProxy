@@ -4,7 +4,7 @@ Date: 2026-09-14
 
 ## Status
 
-Accepted.
+Accepted. Amended in 0.6.0: the DoH and DoT rules are removed (see [Amendment](#amendment-060)).
 
 ## Context
 
@@ -101,6 +101,24 @@ should be building.
 **Removing the rules entirely.** Rejected: the failed-NAT case is real, and the
 rules are cheap. They are kept with an honest label instead.
 
+## Amendment (0.6.0)
+
+The DoH and DoT rules are gone, and so is the list of resolvers (#338). One rule
+replaces them: a new TCP connection that reaches `filter_out` past every exemption
+is rejected and counted as `tcp_unredirected_rejected`.
+
+- The rules never contained anything the catch-all would not have rejected. Their
+  use was the alarm, and it covered sixteen addresses and one port. The new rule
+  covers a failed redirect whatever the destination.
+- A wider alarm is also easier to trip. A packet that has passed `nat output` when
+  the table is loaded meets `filter_out` without having been redirected. With about
+  200,000 new connections a second, 28 of 203 loads raised the alarm that way, and
+  one alarm cuts the session off. `ttp start` therefore zeroes the counters right
+  after the load: none of 339 did. A redirect that really fails counts again at the
+  next connection.
+
+The guarantee above does not change.
+
 ## Verified by
 
-**acceptance**: `.github/workflows/lifecycle.yml#chaos`; integration: `tests/test_nse_rules.py::test_dns_is_not_allowed_to_escape`, `tests/test_nse_rules.py::test_tcp_is_not_allowed_to_escape`
+**acceptance**: `.github/workflows/lifecycle.yml#chaos`; integration: `tests/test_nse_presession.py::test_a_new_question_that_is_not_redirected_is_still_an_alarm`, `tests/test_nse_rules.py::test_dns_is_not_allowed_to_escape`, `tests/test_nse_rules.py::test_tcp_is_not_allowed_to_escape`

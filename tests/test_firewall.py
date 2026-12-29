@@ -49,15 +49,15 @@ def test_apply_rules_is_a_single_atomic_transaction(mock_run, mock_pwd, mock_loc
 
     apply_rules(tor_user="debian-tor")
 
-    # Exactly one nft invocation, and it is a script-driven (atomic) one.
-    # The script goes in on stdin: a fixed file under /run/ttp would be a name
-    # nft resolves a second time, after TTP has already written it.
-    assert mock_run.call_count == 1
-    argv = mock_run.call_args.args[0]
-    assert argv == [resolve("nft"), "-f", "-"]
+    # Exactly one nft invocation touches the rules, and it is a script-driven (atomic) one;
+    # the other only zeroes the counters. The script goes in on stdin: a fixed file under
+    # /run/ttp would be a name nft resolves a second time, after TTP has already written it.
+    load, counters = mock_run.call_args_list
+    assert load.args[0] == [resolve("nft"), "-f", "-"]
+    assert counters.args[0][1:3] == ["reset", "counters"]
 
     # The script itself carries the reset, ahead of the table definition.
-    script = mock_run.call_args.kwargs["input"]
+    script = load.kwargs["input"]
     reset_pos = script.index("delete table inet ttp")
     assert script.index("add table inet ttp") < reset_pos
     assert reset_pos < script.index("table inet ttp {")
@@ -121,14 +121,10 @@ def test_ruleset_logic_content(mock_ipv6, mock_run_nft, mock_run_string, mock_pw
     assert lan_bypass_rule in output_block
     assert lan_bypass_rule in filter_block
 
-    # DoT leak prevention must be present
-    assert 'tcp dport 853 ct state new ct direction original counter name "dot_rejected" reject' in filter_block
-
-    # DoH leak prevention must be present (IPv4)
-    assert (
-        'ip daddr { 1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220 } tcp dport 443 ct state new ct direction original counter name "doh_rejected" reject'
-        in filter_block
-    )
+    # A new TCP connection that was not redirected is an alarm, whatever its destination,
+    # and only once every exemption has had its say.
+    assert filter_block.index(UNREDIRECTED_TCP) > filter_block.index("fib daddr type local accept")
+    assert "1.1.1.1" not in ruleset
 
     # 4. DNAT targets match shifted TTP ports (9041 TransPort, 9054 DNSPort)
     assert "127.0.0.1:9041" in ruleset
@@ -181,13 +177,13 @@ def test_ruleset_logic_content_ipv6(mock_ipv6, mock_run_nft, mock_run_string, mo
     # 4. Ensure IPv6 is NOT dropped in filter_out
     assert "meta nfproto ipv6 drop" not in ruleset
 
-    # 5. Check DoH IPv6 block
-    assert (
-        'ip6 daddr { 2606:4700:4700::1111, 2606:4700:4700::1001, 2001:4860:4860::8888, 2001:4860:4860::8844, 2620:fe::fe, 2620:fe::9, 2620:0:ccc::2, 2620:0:ccd::2 } tcp dport 443 ct state new ct direction original counter name "doh_rejected" reject'
-        in ruleset
-    )
+    # 5. The un-redirected TCP alarm covers both families in one rule
+    assert ruleset.count(UNREDIRECTED_TCP) == 1
 
 
+UNREDIRECTED_TCP = (
+    'meta l4proto tcp ct state new ct direction original counter name "tcp_unredirected_rejected" reject with tcp reset'
+)
 UNREDIRECTED_DNS_V4 = (
     "meta l4proto { tcp, udp } ct state new ct direction original ct original proto-dst 53 ip daddr != 127.0.0.0/8 "
     'counter name "dns_unredirected_rejected" reject'
@@ -645,23 +641,9 @@ class TestBuildRuleset:
         # No resolved drop rule should appear (there is no uid to reference)
         assert "ip daddr != 127.0.0.1 drop" not in result
 
-    def test_doh_reject_ipv4_always_present(self):
-        result = _build_ruleset(**_base_kwargs(ipv6_avail=False))
-        assert "1.1.1.1" in result
-        assert "8.8.8.8" in result
-        assert 'tcp dport 443 ct state new ct direction original counter name "doh_rejected" reject' in result
-
-    def test_doh_reject_ipv6_present_when_ipv6_enabled(self):
-        result = _build_ruleset(**_base_kwargs(ipv6_avail=True))
-        assert "2606:4700:4700::1111" in result
-
-    def test_doh_reject_ipv6_absent_when_ipv6_disabled(self):
-        result = _build_ruleset(**_base_kwargs(ipv6_avail=False))
-        assert "2606:4700:4700::1111" not in result
-
-    def test_dot_reject_always_present(self):
-        result = _build_ruleset(**_base_kwargs())
-        assert 'tcp dport 853 ct state new ct direction original counter name "dot_rejected" reject' in result
+    @pytest.mark.parametrize("ipv6", [False, True], ids=["ipv4-only", "dual-stack"])
+    def test_unredirected_tcp_alarm_always_present(self, ipv6):
+        assert UNREDIRECTED_TCP in _build_ruleset(**_base_kwargs(ipv6_avail=ipv6))
 
     def test_catchall_reject_present(self):
         result = _build_ruleset(**_base_kwargs())
@@ -900,8 +882,9 @@ def test_apply_rules_never_stages_the_ruleset_in_a_file(mock_run, mock_pwd):
         apply_rules(tor_user="debian-tor")
         mock_path.write_text.assert_not_called()
 
-    assert "-" in mock_run.call_args.args[0]
-    assert mock_run.call_args.kwargs["input"].startswith("add table inet ttp")
+    load = next(call for call in mock_run.call_args_list if "-f" in call.args[0])
+    assert load.args[0][1:] == ["-f", "-"]
+    assert load.kwargs["input"].startswith("add table inet ttp")
 
 
 # ---------------------------------------------------------------------------
@@ -1110,14 +1093,14 @@ def test_read_counters_parses_nft_json(mock_run):
             {
                 "nftables": [
                     {"metainfo": {"version": "1.1.0"}},
-                    {"counter": {"family": "inet", "name": "doh_rejected", "packets": 7, "bytes": 420}},
+                    {"counter": {"family": "inet", "name": "tcp_unredirected_rejected", "packets": 7, "bytes": 420}},
                     {"counter": {"family": "inet", "name": "cleartext_rejected", "packets": 0, "bytes": 0}},
                 ]
             }
         ),
     )
 
-    assert read_counters() == {"doh_rejected": 7, "cleartext_rejected": 0}
+    assert read_counters() == {"tcp_unredirected_rejected": 7, "cleartext_rejected": 0}
 
 
 @pytest.mark.parametrize(
@@ -1151,7 +1134,7 @@ def test_a_malformed_counter_entry_does_not_lose_the_readable_ones(mock_run):
     """One unusable entry must not cost the caller every other counter.
 
     `read_counters` feeds a security decision - the watchdog treats a non-zero
-    DoH reject as an integrity failure - so dropping the whole reading because
+    un-redirected TCP reject as an integrity failure - so dropping the whole reading because
     one entry is unparseable would turn a measurable state into an unmeasured
     one, silently.
     """
@@ -1161,7 +1144,7 @@ def test_a_malformed_counter_entry_does_not_lose_the_readable_ones(mock_run):
             {
                 "nftables": [
                     {"counter": {"name": "dns_redirected", "packets": "not-a-number"}},
-                    {"counter": {"name": "doh_rejected", "packets": 7}},
+                    {"counter": {"name": "tcp_unredirected_rejected", "packets": 7}},
                     {"counter": {"packets": 3}},
                     {"metainfo": {"version": "1.0.9"}},
                 ]
@@ -1171,7 +1154,7 @@ def test_a_malformed_counter_entry_does_not_lose_the_readable_ones(mock_run):
 
     counters = read_counters()
 
-    assert counters == {"doh_rejected": 7}
+    assert counters == {"tcp_unredirected_rejected": 7}
 
 
 # ---------------------------------------------------------------------------
@@ -1210,13 +1193,27 @@ def test_alarm_counters_count_only_new_outbound_connections():
     """A flow from before `ttp start`, or a reply to an inbound packet, is no alarm."""
     result = _build_ruleset(**_base_kwargs(tor_uid=110, ipv6_avail=True))
     for line in result.splitlines():
-        if "counter name" in line and any(n in line for n in ("dot_rejected", "doh_rejected", "dns_unredirected")):
+        if "counter name" in line and any(n in line for n in ("tcp_unredirected", "dns_unredirected")):
             assert "ct state new ct direction original" in line, line
             # Unanswered, such a flow is still `new`: it must meet a refusal off the alarm first.
             earlier = result[: result.index(line)]
             assert "ct direction original ct status confirmed" in earlier, line
-    # UDP is never redirected: a QUIC datagram to a DoH address is plain cleartext.
-    assert 'udp dport 443 counter name "cleartext_rejected" reject' in result
+    # UDP is never redirected, so refusing it is no alarm: only the catch-all may count it.
+    assert "udp dport 443" not in result
+
+
+@patch("ttp.firewall.runner.pwd.getpwnam", return_value=MagicMock(pw_uid=110))
+def test_counters_start_from_zero_after_the_table_is_loaded(_pwd):
+    """A packet between two chains while the table loads meets the alarm and not the redirect."""
+    calls = MagicMock()
+    with (
+        patch("ttp.firewall.runner._run_nft_string", calls.load),
+        patch("ttp.firewall.runner._run_nft", calls.run),
+        patch("ttp.firewall.runner._has_cgroup_bypass_support", return_value=False),
+    ):
+        apply_rules(tor_user="debian-tor")
+    assert [name for name, _, _ in calls.mock_calls] == ["load", "run"]
+    calls.run.assert_called_once_with(["reset", "counters", "table", "inet", "ttp"])
 
 
 def test_only_tor_answers_from_its_ports_and_tcp_dns_port_is_refused():

@@ -96,18 +96,18 @@ REFUSED = {
 }
 
 #: Encrypted DNS and QUIC to servers by address, so that no name has to be resolved
-#: first. TTP's ruleset lists the first server as a DoH resolver, and not the second.
-LISTED, UNLISTED = "1.1.1.1", "94.140.14.14"
+#: first: a well-known DoH resolver, and one that few lists of them include.
+KNOWN, LESS_KNOWN = "1.1.1.1", "94.140.14.14"
 DIG = "dig +tries=1 +time=10 +short deb.debian.org A"
-TRACE = f"https://{LISTED}/cdn-cgi/trace"
+TRACE = f"https://{KNOWN}/cdn-cgi/trace"
 CLIENTS = {
-    "DoH": f"{DIG} +https @{LISTED} | grep '^[0-9]'",
-    "DoH, unlisted": f"{DIG} +https @{UNLISTED} | grep '^[0-9]'",
-    "DoT": f"{DIG} +tls @{UNLISTED} | grep '^[0-9]'",
+    "DoH": f"{DIG} +https @{KNOWN} | grep '^[0-9]'",
+    "DoH, less known": f"{DIG} +https @{LESS_KNOWN} | grep '^[0-9]'",
+    "DoT": f"{DIG} +tls @{LESS_KNOWN} | grep '^[0-9]'",
     "QUIC": f"curl -sS --http3 --max-time 20 {TRACE} | grep -E '^(ip|http)='",
 }
 #: The frames that show each client reached its server directly.
-DIRECT = {("tcp", 443, LISTED), ("tcp", 443, UNLISTED), ("tcp", 853, UNLISTED), ("udp", 443, LISTED)}
+DIRECT = {("tcp", 443, KNOWN), ("tcp", 443, LESS_KNOWN), ("tcp", 853, LESS_KNOWN), ("udp", 443, KNOWN)}
 
 LINKS = f"""set -e
 ip link add dns1 type dummy
@@ -210,7 +210,7 @@ def direct(s: Scenario, phase: str, pcap: Path) -> tuple[set[tuple[str, int, str
         (transport, packet[layer].dport, packet[IP].dst)
         for packet in frames
         for layer, transport in ((UDP, "udp"), (TCP, "tcp"))
-        if IP in packet and layer in packet and packet[IP].dst in (LISTED, UNLISTED)
+        if IP in packet and layer in packet and packet[IP].dst in (KNOWN, LESS_KNOWN)
     }
     return found, doubt
 

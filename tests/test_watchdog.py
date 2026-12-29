@@ -774,20 +774,18 @@ def test_generated_unit_omits_the_drop_when_the_account_is_absent() -> None:
 
 
 # ---------------------------------------------------------------------------
-# A DoH/DoT reject that fired is an alarm about TTP, not about the user.
+# An un-redirected reject that fired is an alarm about TTP, not about the user.
 #
-# Per ADR 0012, `nat output` rewrites a non-bypassed process's destination to
-# 127.0.0.1 before filter_out runs, so `ip daddr { ... }` cannot match; and a
-# bypassed process is accepted above these rules. The only way either fires is
-# that the redirect the whole design rests on did not happen.
+# `nat output` rewrites a non-bypassed process's destination to 127.0.0.1 before
+# filter_out runs, and a bypassed process is accepted above these rules. The only
+# way either fires is that the redirect the whole design rests on did not happen.
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("counter", "expected"),
     [
-        pytest.param("doh_rejected", "DoH", id="doh"),
-        pytest.param("dot_rejected", "DoT", id="dot"),
+        pytest.param("tcp_unredirected_rejected", "TCP", id="unredirected-tcp"),
         pytest.param("dns_unredirected_rejected", "DNS", id="unredirected-dns"),
     ],
 )
@@ -852,16 +850,16 @@ def test_a_count_that_moved_again_is_an_alarm_about_the_new_packets() -> None:
 @pytest.mark.parametrize(("after_reset", "alarms"), [(2, True), (0, False)], ids=["counted-again", "still-zero"])
 def test_a_count_that_went_down_was_reset_and_counts_from_zero(after_reset: int, alarms: bool) -> None:
     """A reloaded table starts its counters at zero; the new value is all new."""
-    _check_with_counters({"doh_rejected": 5})
-    component, _ = _check_with_counters({"doh_rejected": after_reset})
+    _check_with_counters({"tcp_unredirected_rejected": 5})
+    component, _ = _check_with_counters({"tcp_unredirected_rejected": after_reset})
     assert (component == "firewall") is alarms
 
 
 def test_an_unreadable_reading_does_not_move_the_baseline() -> None:
     """Otherwise the next successful read would report old packets as new."""
-    _check_with_counters({"dot_rejected": 3})
+    _check_with_counters({"tcp_unredirected_rejected": 3})
     _check_with_counters({})
-    assert _check_with_counters({"dot_rejected": 3})[0] != "firewall"
+    assert _check_with_counters({"tcp_unredirected_rejected": 3})[0] != "firewall"
 
 
 def test_counters_that_cannot_be_read_are_not_an_integrity_failure() -> None:

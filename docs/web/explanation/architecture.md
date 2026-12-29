@@ -98,8 +98,7 @@ table inet ttp {
         ip daddr { LAN ranges } accept
         ip daddr 127.0.0.0/8 accept
         fib daddr type local accept
-        tcp dport 853 reject                      # defence in depth, see below
-        ip daddr { known DoH resolvers } tcp dport 443 reject
+        meta l4proto tcp ct state new reject with tcp reset    # alarm, see below
         meta l4proto tcp reject with tcp reset    # catch-all: TCP gets a reset
         reject                                    # catch-all: everything else
     }
@@ -137,11 +136,11 @@ comments included.
 6. **Forwarding**: `filter_forward` drops all forwarded traffic, so routed
    containers and VMs cannot reach the Internet around Tor.
 
-The DoT and DoH rejects are **not** how TTP handles DoH and DoT: by the time
-`filter_out` runs, `nat output` has already rewritten a non-bypassed TCP connection
-to `127.0.0.1`, so those rules only fire if the redirect failed. Each carries a
-named counter, and the watchdog treats any new packet on one as an integrity
-failure ([ADR 0012](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0012-doh-dot-and-browser-leaks-are-out-of-scope.md)).
+By the time `filter_out` runs, `nat output` has already rewritten a non-bypassed TCP
+connection to `127.0.0.1`. A new one that still has another destination means that the
+redirect failed. It is rejected under a counter of its own, like DNS that was not
+redirected, and the watchdog treats any new packet on either as an integrity failure.
+DoH and DoT need no rule of their own: they are TCP, or UDP that is rejected ([ADR 0012](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0012-doh-dot-and-browser-leaks-are-out-of-scope.md)).
 
 ---
 

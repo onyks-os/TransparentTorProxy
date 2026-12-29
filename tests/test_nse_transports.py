@@ -87,7 +87,7 @@ def test_lan_dns_is_stopped_by_the_dns_rules_and_not_by_luck(ns_sandbox, server:
     ],
 )
 def test_encrypted_dns_never_exits_directly(ns_sandbox, kind, host: str) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
-    """Listed and unlisted endpoints alike: the blocklist is not the mechanism (ADR 0012)."""
+    """Known resolvers and any other address alike (ADR 0012)."""
     ns, loop = ns_sandbox
     assert_contained(ns, loop, ruleset(), kind(host), f"encrypted DNS to {host}")
 

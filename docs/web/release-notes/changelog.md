@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The watchdog raises an alarm when any TCP connection reaches the firewall without
+  having been redirected to Tor, whatever its destination. Before, it noticed only port
+  853 and sixteen addresses of known DNS-over-HTTPS resolvers; that list is gone. Such
+  connections were blocked before too, so nothing that was contained now leaves. In
+  `nft list counters`, `tcp_unredirected_rejected` replaces `doh_rejected` and
+  `dot_rejected` (#338).
 - VM tests: the required-VPN qualification runs its two machines on `nse.vm`,
   without SSH. Beacons at both ends of each phase, except the reboot, show that
   the capture covers it. `scripts/vm/harness.py` is gone: no VM test has a QEMU
@@ -222,6 +228,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   suggested `obfs4proxy` on Arch and openSUSE and `snowflake-client` on Fedora, Arch and
   openSUSE, which their repositories do not have. Where there is no package it says so,
   and it links to TTP's bridges guide.
+- `ttp start` zeroes the firewall's counters right after loading the rules. A connection
+  opened at the very moment they are loaded could count as a failed redirect, and one
+  such count makes the watchdog cut the network. On a host opening about 200,000
+  connections a second it happened in 28 of 203 loads, and now in none of 339 (#338).
 - A teardown rule the kernel refused is reported again. When the kernel gave a reason
   other than a missing table, such as `Device or resource busy`, TTP logged at debug
   level that the table did not exist, so a lockdown that was not in place passed
