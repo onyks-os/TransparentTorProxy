@@ -122,7 +122,11 @@ jobs:
           mapfile -t modules < <(jq -r '.[]' <<< "$MODULES")
           # Each job lists every mutant; only its own module's have been tested.
           for module in "${modules[@]}"; do
-            grep -F " $module." "$RUNNER_TEMP/modules/mutation-of-$module/results.txt" || true
+            results="$RUNNER_TEMP/modules/mutation-of-$module/results.txt"
+            # download-artifact gives a single artifact no folder of its own.
+            [ -f "$results" ] || results="$RUNNER_TEMP/modules/results.txt"
+            test -f "$results"
+            grep -F " $module." "$results" || true
           done > results.txt
           python3 scripts/mutation_floor.py results.txt "${modules[@]}" | tee scores.md
       - name: Show the scores

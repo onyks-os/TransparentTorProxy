@@ -18,6 +18,8 @@ says so and exits with `1`, before it changes the network.
 
 Install it before you need it: where Tor is blocked, the download may be too.
 
+- **On openSUSE**, `sudo zypper install obfs4` installs `obfs4proxy`. There is no package
+  with a program named `snowflake-client`.
 - **WebTunnel is not supported.** `ttp start` refuses a `webtunnel` line, so ask for
   `obfs4` instead.
 - **On Arch, do not install the AUR package `snowflake-client`.** It is the client of

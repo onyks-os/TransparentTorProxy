@@ -25,27 +25,29 @@ TOR_CACHE_DIR = Path("/var/lib/tor/ttp")
 
 logger = logging.getLogger("ttp")
 
+# The package that installs each helper. Empty: the distribution's repositories have
+# no package with that program (checked 2026-12-28).
 PT_MAP = {
     "obfs4": {
         "binary": "obfs4proxy",
         "apt-get": "obfs4proxy",
         "dnf": "obfs4",
-        "pacman": "obfs4proxy",
-        "zypper": "obfs4proxy",
+        "pacman": "",
+        "zypper": "obfs4",
     },
     "meek_lite": {
         "binary": "obfs4proxy",
         "apt-get": "obfs4proxy",
         "dnf": "obfs4",
-        "pacman": "obfs4proxy",
-        "zypper": "obfs4proxy",
+        "pacman": "",
+        "zypper": "obfs4",
     },
     "snowflake": {
         "binary": "snowflake-client",
         "apt-get": "snowflake-client",
-        "dnf": "snowflake-client",
-        "pacman": "snowflake-client",
-        "zypper": "snowflake-client",
+        "dnf": "",
+        "pacman": "",
+        "zypper": "",
     },
 }
 
