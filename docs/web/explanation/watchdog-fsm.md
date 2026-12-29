@@ -1,6 +1,6 @@
 # Explanation: the session watchdog
 
-The watchdog is an optional background service that checks, while a session is
+The watchdog is a background service that checks, while a session is
 running, that the session is still the one `ttp start` built, and contains it
 when it is not. It is part of TTP's core and starts with every session that uses
 the managed Tor service; a [required-VPN session](../how-to/vpn.md) cannot turn it

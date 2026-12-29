@@ -1,65 +1,75 @@
 # Connecting in Censored Networks (Bridges)
 
-This tutorial guides you through configuring Tor bridges in TTP to bypass network censorship, protocol filtering, and blocked Tor relays.
+This tutorial takes you from a network that blocks Tor to a working TTP session,
+through an `obfs4` bridge. For other transports and the details, see
+[Tor bridges and pluggable transports](../how-to/bridges.md).
 
 ---
 
-## 1. Acquiring Tor Bridges
+## 1. Check that you need a bridge
 
-Before configuring TTP, obtain valid bridge lines from official Tor Project channels:
+```bash
+sudo ttp start
+```
 
-* **Web**: Visit [Tor Project Bridges](https://bridges.torproject.org/)
-* **Email**: Send an email from a Gmail or Riseup address to `bridges@torproject.org` with `get transport obfs4` or `get transport snowflake` in the body.
-* **Telegram**: Contact `@GetBridgesBot` on Telegram.
+If the exit code is `0`, you do not. If Tor cannot connect, TTP says that the check is
+inconclusive and exits with `3`. The session stays up and the network is blocked, so
+end it before you go on:
+
+```bash
+sudo ttp stop
+```
+
+You are then in cleartext until the next start.
 
 ---
 
-## 2. Using Inline Bridge Lines (`--bridge`)
+## 2. Install the obfs4 helper
 
-Pass bridge configuration lines directly to `sudo ttp start` using the `--bridge` option:
+=== "Debian / Ubuntu"
+
+    ```bash
+    sudo apt install obfs4proxy
+    ```
+
+=== "Fedora"
+
+    ```bash
+    sudo dnf install obfs4
+    ```
+
+=== "Arch Linux (AUR)"
+
+    ```bash
+    yay -S obfs4proxy
+    ```
+
+---
+
+## 3. Get bridges and save them
+
+Open [bridges.torproject.org](https://bridges.torproject.org/) and ask for `obfs4`
+bridges. If the site is blocked, write to `bridges@torproject.org` from a Gmail or
+Riseup address, with `get transport obfs4` in the body.
+
+Save the lines you receive, one per line, in a file only you can read:
 
 ```bash
-# Start TTP with an obfs4 bridge
-sudo ttp start --bridge "obfs4 192.0.2.1:443 74A91DF57D70E69D037D770D6C31D89F0A311494 cert=EXAMPLE fingerprint=EXAMPLE"
-```
-
-For multiple bridges, specify `--bridge` multiple times:
-
-```bash
-sudo ttp start \
-  --bridge "obfs4 192.0.2.1:443 74A91DF57D70E69D037D770D6C31D89F0A311494 cert=ABC..." \
-  --bridge "obfs4 198.51.100.2:8443 A91DF57D70E69D037D770D6C31D89F0A311494 cert=XYZ..."
+install -m 600 /dev/null ~/bridges.txt
+nano ~/bridges.txt
 ```
 
 ---
 
-## 3. Using a Bridge File (`--bridge-file`)
-
-Store multiple bridge lines in a plain text file:
+## 4. Start TTP with them
 
 ```bash
-# Save bridge lines to a file
-cat << 'EOF' > /tmp/my_bridges.txt
-obfs4 192.0.2.1:443 74A91DF57D70E69D037D770D6C31D89F0A311494 cert=ABC...
-obfs4 198.51.100.2:8443 A91DF57D70E69D037D770D6C31D89F0A311494 cert=XYZ...
-EOF
-
-# Start TTP pointing to the bridge file
-sudo ttp start --bridge-file /tmp/my_bridges.txt
+sudo ttp start --bridge-file ~/bridges.txt
+sudo ttp check
 ```
 
----
+`ttp check` confirms that your traffic exits through Tor. If Tor still does not
+connect, read its messages with `sudo journalctl -u ttp-tor -n 50 --no-pager`, run
+`sudo ttp stop`, and try other bridges.
 
-## 4. Monitoring Bootstrap and Troubleshooting
-
-If bootstrapping stalls on restricted networks:
-
-```bash
-# View real-time TTP and Tor logs
-sudo ttp logs
-
-# Run diagnostic check to verify Tor control socket connectivity
-sudo ttp diagnose
-```
-
-If an obfs4 bridge is unreachable, replace it with fresh bridge lines or switch to Snowflake transports.
+The options are not remembered: pass `--bridge-file` each time you start.

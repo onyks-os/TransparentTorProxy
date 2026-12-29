@@ -1,17 +1,16 @@
 # Dynamic Analysis Policy
 
-TTP utilizes **Hypothesis**, a property-based testing framework, for dynamic fuzzing and code analysis.
+TTP fuzzes its parsers with **Hypothesis** and with **ClusterFuzzLite/Atheris**. Both run the same properties, in `fuzzing/parsers.py`, on the production code.
 
 ## Scope
 
 The fuzzer exercises the following attack surfaces:
 
-- JSON lock file parsing (`state.py`)
-- Tor version regex extraction (`tor_detect.py`)
-- Torrc configuration validation regexes (`tor_detect.py`)
-- OS family detection string matching (`tor_detect.py`)
-- `/proc/mounts` line parsing (`dns.py`)
-- SELinux module detection regex (`tor_detect.py`)
+- bridge lines
+- DNS tool output
+- replies of the external Tor check
+- the settings snapshot of a session
+- serialized diagnostics
 
 ## Process for Vulnerabilities Found by the Fuzzer
 
@@ -26,9 +25,4 @@ Python assertions (`assert`) are enabled during all test and fuzzing runs. The `
 
 ## Automation
 
-The fuzzing workflow (`.github/workflows/fuzzing.yml`) runs automatically:
-
-- On every pull request targeting `main`.
-- Weekly (every Sunday at midnight UTC) via scheduled cron.
-
-This policy applies to all findings from the `fuzzing.yml` GitHub Action.
+`.github/workflows/fuzzing.yml` (Hypothesis) and `.github/workflows/clusterfuzzlite.yml` (Atheris) run on pull requests and weekly. This policy applies to the findings of both.

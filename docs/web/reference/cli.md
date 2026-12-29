@@ -62,7 +62,7 @@ Usage: ttp start [OPTIONS]
 | Option | Short | Type | Default | Description |
 |---|---|---|---|---|
 | `--interface` | `-i` | String | The default route's | Interface recorded in the session, for diagnostics only. TTP applies to every interface. |
-| `--bootstrap-timeout` | | Integer | `180` | Seconds to wait for Tor to bootstrap. |
+| `--bootstrap-timeout` | | Integer | `180` | Seconds to wait for Tor to connect. If it does not, the session stays up with the network blocked, and the exit code is `3`. |
 | `--transport-port` | `-t` | Integer | `9041` | Port for Tor's TransPort redirect. |
 | `--dns-port` | `-d` | Integer | `9054` | Port for Tor's DNSPort redirect. |
 | `--allow-root` | | Flag | `False` | Let root's processes bypass Tor (increases leak risk). |

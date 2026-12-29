@@ -110,6 +110,7 @@ nav:
       - Security and Quality Findings: how-to/security-quality.md
   - Explanation:
       - Architecture & Flow: explanation/architecture.md
+      - Always On and Optional: explanation/guarantees.md
       - Startup Phases & Failures: explanation/startup.md
       - Session Watchdog: explanation/watchdog-fsm.md
       - Zero-Leak Verification: explanation/verification.md

@@ -39,7 +39,7 @@ These are required only for building package distributions (`.deb`, `.rpm`, whee
 | [twine](https://pypi.org/project/twine/)                                   | `dev` | `>=7.0.0`           | Apache-2.0 | Checking and publishing distributions. 7.0.0 is the first to accept Metadata-Version 2.5.  |
 | [bump-my-version](https://pypi.org/project/bump-my-version/)               | `dev` | `>=1.4.1`           | MIT        | Version management tool to automate release numbering.                                      |
 | [cyclonedx-python-lib](https://pypi.org/project/cyclonedx-python-lib/)     | `dev` | `>=11.0.0`          | Apache-2.0 | Validates each release SBOM against the official CycloneDX schema (`packaging/validate_sbom.py`). |
-| [network-sandbox-engine](https://pypi.org/project/network-sandbox-engine/) | `nse` | `>=3.2.0,<4`        | MIT        | Isolated netns/Scapy nftables rules validation engine for `tests/test_nse_rules.py`. The floor is a correctness requirement, not a preference: see `pyproject.toml`. |
+| [network-sandbox-engine](https://pypi.org/project/network-sandbox-engine/) | `nse` | `>=3.5.0,<4`        | MIT        | Isolated netns/Scapy nftables rules validation engine for `tests/test_nse_rules.py`. The floor is a correctness requirement, not a preference: see `pyproject.toml`. |
 | [pyroute2](https://pypi.org/project/pyroute2/)                             | `nse` | unpinned            | Apache-2.0 | Netlink-based route management inside network namespaces (avoids `/sys` mount in Docker).   |
 
 ### 1.2 System-Level Dependencies
@@ -49,7 +49,7 @@ Because TTP performs low-level routing and networking modifications, it relies o
 | Package/Binary                     | Requirement | Purpose                                                                                                    |
 | :--------------------------------- | :---------- | :--------------------------------------------------------------------------------------------------------- |
 | **Python**                         | `>=3.12`    | The primary runtime interpreter.                                                                           |
-| **systemd**                        | Required    | Managing the lifecycle of the dedicated `ttp-tor.service` and `ttp-watchdog.service` units (not required in BYOD/external-daemon mode). |
+| **systemd**                        | Required    | Managing the lifecycle of the dedicated `ttp-tor.service` and `ttp-watchdog.service` units. `ttp start` needs it in every mode, `--external-daemon` included. |
 | **nftables** (`nft`)               | Required    | Atomic firewall rule application, redirecting TCP and DNS traffic, and enforcing the emergency killswitch. |
 | **tor**                            | Required    | The Tor network routing daemon. (TTP checks binary presence and displays distro installation guidance if missing). |
 | **util-linux** (`mount`, `umount`) | Required    | Performing stateless bind-mounting overlays on `/etc/resolv.conf` to prevent DNS leaks.                    |
@@ -74,7 +74,7 @@ See [the VPN guide](docs/web/how-to/vpn.md) for the restricted backend contract.
 Depending on your distribution's configuration and active features, additional dependencies may be required:
 
 * **SELinux Build Tools** (`checkpolicy`, `policycoreutils`): Required on Red Hat, Fedora, or CentOS systems where SELinux is in `Enforcing` mode to compile and load the custom `ttp_tor_policy.te` module allowing Tor to bind to non-standard ports.
-* **Pluggable Transports** (`obfs4proxy`, `snowflake-client`): Required when using Tor bridges. TTP will detect if helper binaries are missing and display distro-specific package installation guidance.
+* **Pluggable Transports** (`obfs4proxy`, `snowflake-client`): Required by the bridges that use them. TTP detects a missing helper and names it. For the package of each distribution, see the [bridges guide](docs/web/how-to/bridges.md#1-install-the-transport-helper).
 * **Network Utilities** (`dig` from bind-utils/dnsutils, `curl`): Used for leak detection, diagnostics, and testing scripts.
 
 ---
@@ -108,19 +108,7 @@ checks a clean locked runtime as well as the separate compatibility-floor profil
 We proactively scan and monitor our dependency graph:
 
 * **Dependabot:** Weekly version updates, with related Pydantic and wcmatch packages grouped. Automatic updates exclude the oldest-dependency compatibility fixtures; their pins remain audited and must match supported distribution floors. See the [lock and audit workflow](docs/web/how-to/security-quality.md). Security alerts are handled separately from this version-update schedule.
-* **Vulnerability Scanning (`pip-audit`):** Developers should run `pip-audit` scoped to the **project directory only** to avoid false positives from unrelated system-level Python packages:
-
-    ```bash
-    pip install pip-audit
-
-    # Audit only TTP's declared dependencies (correct)
-    pip-audit --path /path/to/TransparentTorProxy
-
-    # Or from within the project's venv
-    source venv/bin/activate && pip-audit
-    ```
-
-    > **Note:** Running `pip-audit` without arguments from a global Python environment will scan *all* system packages (e.g., DNF, SETools, system utilities), producing false positives unrelated to TTP. Always use `--path` or scope to the project venv.
+* **Vulnerability Scanning (`pip-audit`):** `make audit` scans the dependencies `pyproject.toml` declares, and `scripts/audit_dependency_locks.py` the versions pinned in `requirements/`. CI does it too (`.github/workflows/security-scan.yml`). Do not run `pip-audit` with no arguments outside a virtual environment: it then scans every Python package of the system.
 * **Remediation SLA:** High and critical vulnerability updates identified in dependencies are addressed and released within 7 days of advisory publication.
 
 ### 2.4 Upgrading Dependencies

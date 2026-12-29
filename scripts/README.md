@@ -15,6 +15,13 @@ Operational shell scripts. Everything here is linted by `make lint-shell` (Shell
 | `uninstall.sh` | Removes the installed files, the `ttp-watchdog` system user and group, and the Polkit rule. |
 | `release_stats.py` | Estimated human downloads of each release (package counts minus the release's automated floor) and repository traffic. Run with `GH_TOKEN=$(gh auth token)` for traffic; `.github/workflows/stats.yml` records it weekly on the `stats` branch. Python, standard library only. |
 | `restore-network.sh` | Emergency recovery when `ttp` itself cannot run: stops `ttp-tor` and the watchdog, closes the connections the session redirected (or keeps the rules if one stays open), deletes TTP's nftables tables, unmounts the DNS overlay and deletes the lock. |
-| `vm/`, `vms/` | QEMU helpers for the manual multi-distro test matrix (not run by `make`). |
+| `verify-release.sh` | Checks a published release: signatures, provenance, checksums and PyPI ([guide](../docs/verification.md)). |
+| `check-reproducible.sh` | Builds the packages twice and requires identical bytes. |
+| `check-session-services.sh`, `check-vpn.sh` | Watchdog, notification and required-VPN tests in disposable systemd containers. |
+| `traceability.py` | Checks that every security objective and control names a test that exists. |
+| `coverage_floor.py`, `mutation_floor.py`, `ci_health.py`, `explain.py` | Test quality: coverage and mutation floors, CI failure rates, and `make explain` / `make debt`. |
+| `install_locked.sh`, `update_dependency_locks.sh`, `audit_dependency_locks.py` | Install, refresh and audit the hash-pinned locks in `requirements/`. |
+| `install-permissions.sh` | Permissions of an installed tree; used by `install.sh`. |
+| `vm/` | The VM scenarios CI runs, and QEMU helpers for a long-lived VM ([guide](../docs/web/how-to/vm-testing.md)). |
 
 Both `install.sh` and `uninstall.sh` modify the host system and require root.

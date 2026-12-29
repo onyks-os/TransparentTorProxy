@@ -32,8 +32,10 @@ nothing: every dependency comes from the distribution.
 | `dev` | [cyclonedx-python-lib](https://pypi.org/project/cyclonedx-python-lib/) | `>=11.0.0` | Validates each release SBOM against the CycloneDX schema. |
 | `dev` | [ruff](https://pypi.org/project/ruff/) | `>=0.1.0` | Python linter and code formatter. |
 | `dev` | [mypy](https://pypi.org/project/mypy/) | `>=1.10.0` | Static type checker. |
-| docs (CI) | [mkdocs-material](https://pypi.org/project/mkdocs-material/) | unpinned | Documentation site generation. Installed by `.github/workflows/docs.yml`, not by an extra. |
-| docs (CI) | [mkdocstrings](https://pypi.org/project/mkdocstrings/) | unpinned | Automatic docstring extraction for the API reference. Same. |
+| `dev` | [build](https://pypi.org/project/build/), [twine](https://pypi.org/project/twine/) | `>=1.0.0`, `>=7.0.0` | Build and check the wheel and sdist. |
+| `dev` | [bump-my-version](https://pypi.org/project/bump-my-version/) | `>=1.4.1` | Version bumps. |
+| docs (CI) | [mkdocs-material](https://pypi.org/project/mkdocs-material/) | locked in `requirements/docs.txt` | Documentation site generation. Installed by `.github/workflows/docs.yml`, not by an extra. |
+| docs (CI) | [mkdocstrings](https://pypi.org/project/mkdocstrings/) | same | Automatic docstring extraction for the API reference. Same. |
 
 ---
 
@@ -56,19 +58,20 @@ nothing: every dependency comes from the distribution.
 | Binary | Package Name | Purpose |
 |---|---|---|
 | `dig` | `bind-utils` / `dnsutils` | DNS leak verification in `ttp check-leak`. |
-| `semodule` | `policycoreutils` | Loading the `ttp_tor_policy` SELinux module on Fedora/RHEL. |
+| `conntrack` | `conntrack` / `conntrack-tools` | Clears the kernel's connection table at `ttp stop`. Without it that step is skipped. |
+| `checkmodule`, `semodule` | `checkpolicy`, `policycoreutils` | Building and loading the `ttp_tor_policy` SELinux module on Fedora/RHEL. |
 | `apparmor_parser` | `apparmor` | Required for managed Tor when AppArmor is active; see [confinement and limits](../how-to/apparmor.md). |
 | NetworkManager | `network-manager` / `NetworkManager` | Only for `--require-vpn`: TTP reads the WireGuard profile over the system bus and never changes it; see [VPN before Tor](../how-to/vpn.md). The packages suggest it, with `wireguard-tools`. |
 | `loginctl`, `busctl` and a desktop notification server | `systemd`, your desktop | Only for `--notifications`: TTP finds the recipient's graphical session and an unprivileged agent calls `org.freedesktop.Notifications`. |
 
 ### Pluggable Transport Binaries (Censorship Circumvention)
 
-TTP enforces a **Strict No Auto-Install Policy**. Pluggable transport helpers are checked dynamically when `--bridge` or `--bridge-file` flags are used:
+TTP enforces a **Strict No Auto-Install Policy**. It checks the helper a bridge needs when you pass `--bridge` or `--bridge-file`. See [Bridges](../how-to/bridges.md#1-install-the-transport-helper):
 
 | Transport | Binary | Debian / Ubuntu | Fedora / RHEL | Arch Linux |
 |---|---|---|---|---|
-| `obfs4` | `obfs4proxy` | `apt install obfs4proxy` | `dnf install obfs4proxy` | `pacman -S obfs4proxy` |
-| `snowflake` | `snowflake-client` | `apt install snowflake-client` | `dnf install snowflake-client` | `pacman -S snowflake` |
+| `obfs4`, `meek_lite` | `obfs4proxy` | `obfs4proxy` | `obfs4` | `obfs4proxy` (AUR) |
+| `snowflake` | `snowflake-client` | `snowflake-client` | Not packaged | Not packaged under that name |
 
 ---
 

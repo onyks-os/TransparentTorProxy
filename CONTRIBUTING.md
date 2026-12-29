@@ -135,10 +135,10 @@ module, and again after, to check the tests you expected to go red actually did.
   - lint: ruff (check and format), mypy, ShellCheck, markdownlint, secret scan
   - unit tests on Python 3.12 and 3.13, with the coverage floor
   - the zero-leak ruleset suite (`make test-nse`) in a network namespace
-  - integration tests in privileged Docker containers: Debian, Fedora, Arch
+  - integration tests in privileged containers inside a VM: Debian, Fedora, Arch
   - a release rehearsal (`make packages`)
   - plus DCO sign-off, CodeQL, dependency review, a vulnerability scan and property-based fuzzing in their own workflows
-- **Pull requests that touch the firewall, commands, DNS or watchdog code, weekly, and on demand** (`.github/workflows/lifecycle.yml`): the lifecycle transitions and the watchdog chaos sweep, in disposable VMs.
+- **Pull requests that touch the firewall, commands, DNS or watchdog code, weekly, and on demand** (`.github/workflows/lifecycle.yml`): the lifecycle, DNS, network-change, firewall-manager, real-application and watchdog chaos scenarios, in disposable VMs. `vpn-vm.yml` does the same for the required VPN.
 - **Locally**: `make verify` before every push (lint, unit tests, dependency audit). The other targets are [below](#make-targets).
 
 ### Make Targets

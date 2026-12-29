@@ -31,7 +31,7 @@ Most commands require root privileges (`sudo`). Exceptions are noted in the tabl
 
 | Command               | Requires Root | Description                                                                                                                                                  |
 | :-------------------- | :-----------: | :----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ttp start`           |       ✅       | Activates the transparent Tor proxy: checks that Tor and any needed pluggable transport are installed (it never installs them; exit 1 if missing), applies the nftables rules, mounts the DNS overlay, waits for Tor bootstrap, starts the watchdog if required, and verifies Tor from a non-exempt process. |
+| `ttp start`           |       ✅       | Activates the transparent Tor proxy: checks that Tor and any needed pluggable transport are installed (it never installs them; exit 1 if missing), applies the nftables rules, mounts the DNS overlay, starts the watchdog, waits for Tor to connect, and verifies Tor from a non-exempt process. |
 | `ttp stop`            |       ✅       | Zero-leak teardown: stops watchdog, resolves Tor UID, applies teardown lockdown, sends `SHUTDOWN` to Tor, stops Tor service, applies active socket slaughter (TCP RST & reject), waits 300ms, destroys and verifies closed every redirected TCP socket (exit 8 and nothing removed if one remains), flushes connection tracking via `conntrack -F`, removes nftables rules, unmounts DNS overlay, and deletes the session lock. `--restore-only` forces restoration without a session and releases a retained VPN guard. |
 | `ttp restart`         |       ✅       | `ttp stop` followed by `ttp start`, with the DNSSEC and settings checks done before stopping. Accepts the `start` options except `--require-vpn`; refuses a required-VPN session (exit 10) and a latched emergency (exit 7). |
 | `ttp refresh`         |       ✅       | Requests a new Tor circuit via `NEWNYM` signal. All active streams are rotated for a new exit IP.                                                            |
@@ -54,13 +54,13 @@ Most commands require root privileges (`sudo`). Exceptions are noted in the tabl
 | Option                | Type  | Default     | Description                                                                                   |
 | :-------------------- | :---- | :---------- | :-------------------------------------------------------------------------------------------- |
 | `--interface`, `-i`   | `str` | Auto-detect | Interface recorded in the session for diagnostics only; TTP applies to every interface.        |
-| `--bootstrap-timeout` | `int` | `180`       | Seconds to wait for Tor to reach 100% bootstrap before aborting.                              |
+| `--bootstrap-timeout` | `int` | `180`       | Seconds to wait for Tor to connect. After that the session stays up, with the network blocked, and the exit code is 3. |
 | `--transport-port`, `-t` | `int` | `9041`   | Tor TransPort.                                                                                |
 | `--dns-port`, `-d`    | `int` | `9054`      | Tor DNSPort.                                                                                  |
 | `--allow-root`        | flag  | off         | Exempt root (`uid 0`) processes from Tor routing (allows direct internet for system updates). |
 | `--lan-bypass`        | flag  | off         | Leave RFC 1918 and link-local traffic out of Tor, in cleartext. `--no-lan-bypass` is deprecated. |
 | `--ipv6`/`--no-ipv6`  | flag  | blocked     | IPv6 is dropped by default; `--ipv6` routes it through Tor. `--no-ipv6` is deprecated.        |
-| `--watchdog/--no-watchdog`, `-w` | flag | config (off) | Require useful-progress supervision and startup readiness. |
+| `--watchdog/--no-watchdog`, `-w` | flag | config (on) | The watchdog must become ready, or the start fails. `--no-watchdog` is for debugging; `--watchdog` is deprecated. |
 | `--bypass-user`       | `str` | —           | System users whose traffic bypasses Tor; repeat the option or separate names with commas.     |
 | `--bypass-group`      | `str` | —           | System groups whose traffic bypasses Tor (processes running under the group; membership is not enough); repeat the option or separate names with commas. |
 | `--use-bridges`       | flag  | off         | Enable Tor bridges support.                                                                   |
@@ -133,8 +133,8 @@ TTP manages a **dedicated, isolated Tor instance** via a volatile systemd servic
 
 | Port            | Protocol    | Role                                                                                                      | Default                     | Configurable                      |
 | :-------------- | :---------- | :-------------------------------------------------------------------------------------------------------- | :-------------------------- | :-------------------------------- |
-| `TransPort`     | TCP         | Transparent proxy: receives redirected application traffic from nftables                                  | `9041`                      | Via `--transport-port` (internal) |
-| `DNSPort`       | UDP         | Tor's internal DNS resolver: receives DNS queries redirected from port 53                                 | `9054`                      | Via `--dns-port` (internal)       |
+| `TransPort`     | TCP         | Transparent proxy: receives redirected application traffic from nftables                                  | `9041`                      | Via `--transport-port` |
+| `DNSPort`       | UDP         | Tor's internal DNS resolver: receives DNS queries redirected from port 53                                 | `9054`                      | Via `--dns-port` |
 | `ControlSocket` | Unix socket | Authenticated control interface used by `stem` for bootstrap monitoring, `NEWNYM`, and `SHUTDOWN` signals | `/run/tor/ttp/control.sock` | No                                |
 
 > **Note:** Ports `9041` and `9054` are intentionally non-standard to avoid conflicts with existing Tor service instances that may use the default ports `9040` and `5353`.
@@ -170,9 +170,9 @@ When bridges are configured, TTP supports pluggable transports via external help
 | Transport             | Binary             | Package (Debian)   | Package (Fedora)   |
 | :-------------------- | :----------------- | :----------------- | :----------------- |
 | `obfs4` / `meek_lite` | `obfs4proxy`       | `obfs4proxy`       | `obfs4`            |
-| `snowflake`           | `snowflake-client` | `snowflake-client` | `snowflake-client` |
+| `snowflake`           | `snowflake-client` | `snowflake-client` | Not packaged       |
 
-If missing, TTP displays distro-specific installation guidance. For a detailed guide on obtaining and configuring bridges, see the [Bridges & Pluggable Transports Guide](bridges.md).
+If missing, TTP displays distro-specific installation guidance. For a detailed guide on obtaining and configuring bridges, see the [bridges guide](web/how-to/bridges.md).
 
 ---
 
@@ -202,6 +202,7 @@ TTP creates a dedicated, isolated nftables table that does not interfere with an
 | `output`     | `output`     | `nat`    | Redirects local TCP and DNS to Tor ports                  |
 | `filter_out` | `output`     | `filter` | Kill-switch: drops/rejects traffic that bypasses Tor      |
 | `filter_forward` | `forward` | `filter` | `policy drop`: no traffic is forwarded around Tor     |
+| `filter_in`  | `input`      | `filter` | Drops packets from other interfaces addressed to loopback |
 
 **Rule execution order within `filter_out`:**
 
@@ -238,8 +239,8 @@ TTP manages two volatile systemd service units, written to `/run/systemd/system/
 
 | Unit                   | Path                                       | Purpose                                                                                  |
 | :--------------------- | :----------------------------------------- | :--------------------------------------------------------------------------------------- |
-| `ttp-tor.service`      | `/run/systemd/system/ttp-tor.service`      | Dedicated Tor instance. Runs with a custom volatile `torrc`, no sandboxing restrictions. |
-| `ttp-watchdog.service` | `/run/systemd/system/ttp-watchdog.service` | Session integrity watchdog (`--watchdog`). A long-running `ttp watchdog run`, woken by nftables and inotify events with a 15-second heartbeat. Runs as `ttp-watchdog` with only `CAP_NET_ADMIN`, and `Wants=` rather than `Requires=` `ttp-tor.service`, so stopping Tor does not stop it. |
+| `ttp-tor.service`      | `/run/systemd/system/ttp-tor.service`      | Dedicated Tor instance. Runs with a volatile `torrc`, as Tor's own account, with no capabilities and systemd's sandbox (`ProtectSystem=strict`, `NoNewPrivileges` and others). |
+| `ttp-watchdog.service` | `/run/systemd/system/ttp-watchdog.service` | Session integrity watchdog, on by default. A long-running `ttp watchdog run`, woken by nftables and inotify events with a 15-second heartbeat. Runs as `ttp-watchdog` with only `CAP_NET_ADMIN`, and `Wants=` rather than `Requires=` `ttp-tor.service`, so stopping Tor does not stop it. |
 
 Both units are registered via `systemctl daemon-reload` and removed on `ttp stop`.
 

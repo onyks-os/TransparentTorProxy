@@ -1,44 +1,50 @@
 # TTP – Alternative Installation Methods (Fallback)
 
-This document describes fallback installation methods for Transparent Tor Proxy (TTP) using Python-specific tools like `pipx` or `pip`.
+Use these methods only if there is no native package for your distribution and
+`scripts/install.sh` does not suit you. They install TTP's Python code and nothing
+else, so with them:
 
-> [!WARNING]
-> **Important Note on Linux Distributions (PEP 668)**  
-> Recent versions of Ubuntu, Debian, and other major distributions prevent global `pip install` to protect system stability. Using Python package managers directly bypasses TTP's kernel-level optimizations (such as SELinux module compilation on Fedora/RHEL) and will not install or manage system dependencies (`tor`, `nftables`, `conntrack`) automatically.
->
-> Therefore, these methods are **not recommended** for general use and should only be used as a fallback if native packages or source script installation are not possible.
+- **You install the system dependencies yourself:** `tor`, `nftables` and `iproute2`.
+  See the [full list](web/reference/dependencies.md#2-system-level-dependencies).
+- **The watchdog runs as root**, because no `ttp-watchdog` account is created.
+- **There is no `ttp.service`, manual page or polkit rule.**
+- **On Fedora with SELinux enforcing**, also install `checkpolicy` and
+  `policycoreutils`: TTP uses them to build its policy module at the first start.
+
+TTP runs as root, so install it where only root can write. A plain
+`pipx install` puts it in your home directory, where `sudo ttp` does not find it and
+any program you run could change code that root then executes.
 
 ---
 
-## 1. pipx (Recommended Fallback)
+## 1. pipx 1.5 or later
 
-`pipx` installs TTP in an isolated, dedicated virtual environment but exposes the `ttp` command globally.
+Debian 13 has it. Ubuntu 24.04 has 1.4.3, which lacks `--global`: use the next method.
 
 ```bash
-pipx install transparent-tor-proxy
+sudo pipx install --global transparent-tor-proxy
 ```
 
----
-
-## 2. Standard pip with venv
-
-If you prefer standard `pip`, install TTP inside a dedicated virtual environment to avoid the `externally-managed-environment` error.
+## 2. A virtual environment
 
 ```bash
-# 1. Create the virtual environment
-python3 -m venv ~/.local/share/ttp-venv
-
-# 2. Install the package
-~/.local/share/ttp-venv/bin/pip install transparent-tor-proxy
-
-# 3. Create a symbolic link to make 'ttp' available system-wide
-sudo ln -s ~/.local/share/ttp-venv/bin/ttp /usr/local/bin/ttp
+sudo python3 -m venv /opt/ttp-venv
+sudo /opt/ttp-venv/bin/pip install transparent-tor-proxy
+sudo ln -s /opt/ttp-venv/bin/ttp /usr/local/bin/ttp
 ```
+
+On Debian and Ubuntu, `python3 -m venv` needs the `python3-venv` package.
 
 ---
 
-## Uninstallation Warning
+## Uninstall
 
-Running `pipx uninstall` or deleting the virtual environment directory **only removes the Python code**. If TTP is active, your firewall rules and DNS overlay will remain hijacked.
+Removing the Python code does not end a session: the firewall rules and the DNS
+overlay would stay. Run `ttp uninstall` first, which stops any session:
 
-**Always run `sudo ttp stop` before uninstalling** via `pip`/`pipx` to restore your network to its default state.
+```bash
+sudo ttp uninstall
+sudo pipx uninstall --global transparent-tor-proxy
+# or, for the virtual environment:
+sudo rm -r /opt/ttp-venv /usr/local/bin/ttp
+```

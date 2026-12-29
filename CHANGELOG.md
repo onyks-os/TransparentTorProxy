@@ -360,6 +360,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- All the documentation was checked against the code, the packages and the
+  distributions. Instructions that did not work are fixed:
+  - `pipx install` puts `ttp` where `sudo` does not find it. The guide now installs it
+    system-wide, owned by root.
+  - Bridges: Fedora packages `obfs4proxy` as `obfs4` and has no Snowflake package; Arch
+    has `obfs4proxy` only in the AUR. The Snowflake example used servers that are gone:
+    the guide now fetches the current lines from the Tor Project.
+  - Automation: use the packaged `ttp.service`. The old unit was marked as failed when
+    the Tor check was inconclusive, and the NetworkManager script ended the session
+    when one interface went down.
+  - Exit code `9` means that the session is up, not that the host is in cleartext. If
+    Tor cannot connect, the session stays up with the network blocked (code `3`).
+  - `scripts/vm/snapshot.sh` restores with `load`, not `restore`.
+  - After a crash, run `ttp stop`: `ttp start` refuses to run over a crashed session.
+  - `--external-daemon` still needs systemd, so it does not make TTP run in a container
+    without it.
+- `SUPPORT.md` still listed 0.4.x as the supported version.
+- New page, *What is always on, what is optional*:
+  the four parts of a session's protection, what removes each one, what every option
+  costs, and what is kept in memory or on disk (#324, in part).
+- The README and the architecture page said that logs stay in memory. TTP's own log
+  does, but systemd's journal, often on disk, may keep the messages of Tor and the
+  watchdog. The new page says how to keep the journal in memory.
+- `docs/profiles.md` described `ttp start` as before 0.6.0, without the watchdog and
+  with the LAN reachable. It also did not say that `--external-daemon` runs without
+  the watchdog.
+- The security assessment covers 0.6.0: the watchdog and IPv6 defaults, and what is
+  measured with real browsers and WebRTC.
 - The guide on applications with their own DNS says that DNS over TCP gets no
   answer during a session, because Tor's DNSPort listens on UDP only, and which
   record types Tor answers. Nothing leaks in either case (#223).

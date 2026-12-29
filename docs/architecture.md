@@ -5,9 +5,7 @@ SPDX-License-Identifier: MIT
 
 # TTP - Technical Architecture & Design
 
-**MVP Language:** Python 3  
-
-* **Target OS:** Any systemd-based Linux distribution *(Debian, Ubuntu, Fedora, Arch, etc.)*
+Python 3.12 or later, on any systemd-based Linux distribution (Debian, Ubuntu, Fedora, Arch and others).
 
 ---
 
@@ -64,8 +62,18 @@ The project is divided into independent Python modules. Each module has a single
 | `ux.py`          | **UX**           | Manages one-time user engagement flags and persistent sentinels (persistent).    |
 | `tor_control.py` | **Control**      | Encapsulates Tor interaction (Stem, Bootstrap, IP Check).                        |
 | `system_info.py` | **Diagnostic**   | Gathers system state (torrc, rules, logs, OS detection) for debugging.           |
-| `selinux.py`     | **SELinux**      | Compiles, installs/removes custom SELinux policy, and labels/unlabels custom ports. |
-| `watchdog/`      | **Watchdog**     | Package managing session background watchdog, auto-healing (`integrity.py`, `inotify.py`), service configuration (`service.py`), the supervision loop (`supervisor.py`) and the emergency request (`alerts.py`). |
+| `selinux.py`     | **SELinux**      | Compiles, installs and removes the SELinux policy module; checks port labels without changing them. |
+| `apparmor.py`    | **AppArmor**     | Loads the `ttp-tor` profile and verifies that Tor runs confined by it. |
+| `vpn.py` / `vpn_guard.py` | **VPN** | Checks the required WireGuard path and installs its independent guard table. |
+| `netprobe.py` / `probe.py` | **Verification** | Ask an outside service whether traffic exits through Tor, from an unprivileged process. |
+| `session_report.py` / `monitor.py` / `evidence.py` | **Observation** | Collect and show what is known about the session, without network requests. |
+| `session_safety.py` / `runtime_records.py` | **Containment** | Emergency latch and the bounded records the watchdog publishes. |
+| `settings.py`    | **Settings**     | Validates `/etc/ttp/ttp.conf`. |
+| `notifications/` | **Notifications** | Optional desktop delivery through an unprivileged agent. |
+| `remote_session.py` | **Preflight** | Refuses a start that would cut the SSH session it runs in. |
+| `virtual_addresses.py` | **Tor names** | The address ranges reserved for onion names. |
+| `redact.py`      | **Privacy**      | Removes bridge addresses from `ttp diagnose` and from Tor messages TTP quotes. |
+| `watchdog/`      | **Watchdog**     | Session watchdog: checks (`integrity.py`), event subscriptions (`subscriptions.py`), service configuration (`service.py`), the supervision loop (`supervisor.py`) and the emergency request (`alerts.py`). |
 | `cli.py` / `commands/` | **Interface**    | Typer entry point orchestrator (`cli.py`) and command modules (`start`, `stop`, etc.). |
 
 ### 2.1 Execution Flow - `start`
@@ -77,8 +85,8 @@ The project is divided into independent Python modules. Each module has a single
 5. **firewall**: Generates and atomically applies rules in isolated `inet ttp` table via `ttp/firewall/`.
 6. **dns**: Clears any stale overlays (idempotency guard), then modifies active interface DNS using `mount --bind` overlay on `/etc/resolv.conf`.
 7. **state**: Initializes volatile runtime in `/run/ttp` and writes lock file.
-8. **cli**: Waits for Tor bootstrap via ControlSocket.
-9. **watchdog**: Starts the volatile systemd watchdog service (`ttp-watchdog.service`) if it is required, and waits for its first healthy observation.
+8. **watchdog**: Starts the volatile systemd watchdog service (`ttp-watchdog.service`), unless `--no-watchdog`, and waits for its first healthy observation.
+9. **cli**: Waits for Tor to connect, through its control socket.
 10. **verification**: Verifies Tor from a non-exempt process; a valid negative answer requests containment.
 11. **cli**: Returns to the prompt.
 
@@ -86,7 +94,7 @@ The project is divided into independent Python modules. Each module has a single
 
 When started in Bring Your Own Daemon (BYOD) mode, TTP delegates Tor lifecycle management to the host OS and focuses strictly on routing/firewall interception:
 
-1. **cli**: Checks for conflicting `--watchdog` option (raises fatal error if active).
+1. **cli**: Turns the watchdog off and says so; refuses an explicit `--watchdog`.
 2. **cli**: Performs **Passive Health Checks** to verify the external Tor daemon is listening on target TCP/UDP ports.
 3. **cli**: Resolves the Tor process owner's numeric UID using a hierarchical resolution strategy:
    * Override via `--tor-uid`.
@@ -135,7 +143,7 @@ Module functionality:
 
 ### 3.2 `tor_install.py` / `tor_config.py` / `tor_service.py`
 
-Orchestrates Tor readiness and native systemd service configuration. Enforces a strict **No Auto-Install policy**: TTP will never attempt or suggest automated package installation.
+Orchestrates Tor readiness and native systemd service configuration. Enforces a strict **No Auto-Install policy**: TTP names the packages to install and never installs them.
 
 1. **`tor_install.py`**: Verifies Tor presence and required Pluggable Transport binaries. If missing, displays distro package guidance (`apt`, `dnf`, `pacman`, `zypper`), official Tor Project documentation links, and exits with status code `1`.
 2. **SELinux Optimization**: If on Fedora and enforcing, compiles the custom SELinux policy on-the-fly via `selinux.py`. The policy source (`.te`) is stored as an internal package resource and accessed via `importlib.resources`.
@@ -346,12 +354,12 @@ graph TD
     STATE["state.py<br/>Lock & Recovery"]:::module
     DETECT["tor_detect.py<br/>Inspection (Read-Only)"]:::module
     INSTALL["tor_install.py<br/>System Mod (Read/Write)"]:::module
-    FIREWALL["firewall.py<br/>nftables"]:::module
+    FIREWALL["firewall/<br/>nftables"]:::module
     DNS["dns.py<br/>Routing"]:::module
     CONTROL["tor_control.py<br/>Stem / Tor API"]:::module
     SYSINFO["system_info.py<br/>Diagnostics"]:::module
     WATCHDOG["watchdog/<br/>Session Integrity"]:::module
-    SELINUX["selinux.py<br/>SELinux Port/Policy"]:::module
+    SELINUX["selinux.py<br/>SELinux Policy"]:::module
 
     TOR(("Tor Daemon")):::system
     KERNEL(("Linux Kernel / OS")):::system
@@ -374,12 +382,12 @@ graph TD
     SYSINFO -->|Reads DNS config| DNS
     SYSINFO -->|Checks Bootstrap| CONTROL
     WATCHDOG -->|Reads state lock| STATE
-    WATCHDOG -->|Restores DNS overlay| DNS
-    WATCHDOG -->|Re-applies/isolates firewall| FIREWALL
+    WATCHDOG -->|Checks DNS overlay| DNS
+    WATCHDOG -->|Checks/isolates firewall| FIREWALL
 
     %% System Interactions
     INSTALL -->|Generates volatile torrc & unit| KERNEL
-    SELINUX -->|Compiles/Labels| KERNEL
+    SELINUX -->|Compiles/Loads| KERNEL
     FIREWALL -->|Creates 'inet ttp' table| KERNEL
     DNS -->|mount --bind overlay| KERNEL
     DETECT -->|Scans processes & OS| KERNEL
@@ -414,7 +422,7 @@ Duplicated inline lists are intentionally omitted here to avoid version skew.
 
 ## 6. Project Structure
 
-*(See README.md for full tree. Uses standard `pyproject.toml` distribution).*
+`ttp/` is the package, `tests/` the unit and ruleset tests, `scripts/vm/` the VM scenarios, `packaging/` the native packages, and `docs/web/` the documentation site.
 
 ---
 
@@ -422,13 +430,12 @@ Duplicated inline lists are intentionally omitted here to avoid version skew.
 
 TTP follows a consistent visual identity to ensure professional representation across documentation and web-based platforms.
 
-| Asset            | Path                              | Usage                                                     |
-| :--------------- | :-------------------------------- | :-------------------------------------------------------- |
-| **Project Logo** | `assets/icon.png`                 | Main branding, README header, and social previews.        |
-| **Favicon Set**  | `assets/favicon/`                 | Icons for web documentation and browser-based interfaces. |
-| **Web Manifest** | `assets/favicon/site.webmanifest` | PWA and mobile-friendly metadata.                         |
-
-The brand color palette is primarily **Black (#000000)** and **Cyan (#22d3ee)**, reflecting the tool's focus on privacy and high-performance networking.
+| Asset | Path | Usage |
+| :--- | :--- | :--- |
+| Logo | `assets/logo.svg` | README header |
+| Mark | `assets/mark.svg`, `docs/web/assets/mark.svg` | Site logo and favicon |
+| Social preview | `assets/social-preview.png` | GitHub link preview |
+| Demo | `assets/gif/` | README demo and the tape that records it |
 
 ---
 
@@ -440,21 +447,20 @@ TTP supports multiple installation methods, ranked by their ability to handle sy
 
 1. **Native Packages (`.deb`, `.rpm`, `PKGBUILD`) [Recommended]**: The most robust method. The OS package manager handles `tor` and `nftables` installation and ensures that SELinux policies (on Fedora) are registered at the kernel level.
 2. **Universal Source Script (`scripts/install.sh`)**: An "intelligent" installer that creates an isolated virtual environment in `/opt/ttp`. It detects the host OS and, if SELinux is *Enforcing*, it compiles the `ttp_tor_policy.te` policy module on the fly.
-3. **Python Packaging (`pipx`, `pip`) [Fallback]**: Standard Python distribution. While convenient, this method cannot install system dependencies or compile SELinux policies.
+3. **Python Packaging (`pipx`, `pip`) [Fallback]**: Standard Python distribution. While convenient, this method cannot install system dependencies.
 
 ### 8.2 PEP 668 & System Stability
 
 Modern Linux distributions (Ubuntu 23.04+, Debian 12+) implement **PEP 668** (Externally Managed Environments), which blocks global `pip install`.
 
-* TTP recommends using **pipx** for a clean, isolated Python-only install.
-* Manual venv management is supported for advanced users.
+* `sudo pipx install --global` or a root-owned virtual environment installs the Python code alone. See [alternative installation methods](install-alternatives.md).
 
 ### 8.3 The SELinux Factor
 
 A key architectural feature is the **dynamic SELinux policy**. Because Tor is restricted by default on RHEL/Fedora, it cannot bind to ports like 9041 (TransPort) without specific permissions.
 
 * The **Native RPM** and the **Source Installer** both handle this by compiling a type-enforcement file into a binary policy module.
-* **pip/pipx** installations will likely fail on Fedora unless the user manually handles SELinux or sets it to *Permissive* mode.
+* With **pip/pipx**, `ttp start` compiles and loads the module at the first start, if `checkpolicy` and `policycoreutils` are installed. Do not switch SELinux to *Permissive* instead.
 
 ### 8.4 Uninstallation Safety
 
@@ -462,7 +468,7 @@ Because TTP modifies core network settings (Firewall and DNS), uninstallation re
 
 * **Native packages** stop a session before they are removed (`prerm` in the `.deb`, `%preun` in the RPM, `pre_remove` in the PKGBUILD's install script), with `ttp stop --restore-only`. If it fails, the `.deb` and the RPM refuse the removal, so `ttp` stays to retry; pacman removes the package anyway.
 * **Source uninstaller** (`scripts/uninstall.sh`) stops a session with `ttp stop --restore-only` and removes nothing if that fails.
-* **pipx/pip** users must manually run `ttp stop` before removing the package, as the Python package manager has no hook to restore system state.
+* **pipx/pip** users must run `ttp uninstall` before removing the package, as the Python package manager has no hook to restore system state.
 
 ---
 
@@ -489,7 +495,7 @@ Building system packages is handled by scripts in the `packaging/` directory:
 * **`make verify`**: The gate to run before every push: lint (ruff, mypy, ShellCheck, markdownlint, secret scan), unit tests, dependency audit.
 * **`make test`** / **`make coverage`**: Unit tests, without and with the coverage floor.
 * **`make test-nse`**: The zero-leak ruleset suite in a network namespace (root).
-* **`make integration-<distro>`**: Docker-based integration tests for Debian, Fedora or Arch.
+* **`make integration-<distro>`**: Integration tests for Debian, Fedora or Arch, in a disposable VM.
 * **`make chaos-monkey`**: The watchdog chaos sweep on a disposable host (root).
 * **`make verify-full`**: The pre-release suite: lint, unit, integration and packages.
 * **`make packages`**: Native `.deb` and `.rpm` via `packaging/release.sh`.
@@ -501,7 +507,7 @@ Building system packages is handled by scripts in the `packaging/` directory:
 | :---- | :---------- | :------------------ | :------------ |
 | Unit | Host, fully mocked | Logic, rollback and teardown branches; coverage floor | CI, every push and PR (Python 3.12-3.13) |
 | Zero-leak | Network namespace (NSE), real generated ruleset | Containment, with a positive control per test, alongside competing rulesets | CI, every push and PR |
-| Integration | Privileged Docker (Debian 13, Fedora 41, Arch) | Install, systemd, nftables on a real kernel | CI, every push and PR |
+| Integration | Privileged containers inside a VM (Debian 13, Fedora 44, Arch) | Install, systemd, nftables on a real kernel | CI, every push and PR |
 | Lifecycle | Disposable VM (Debian 13 / systemd-networkd, Fedora 44 / NetworkManager) | Shutdown, reboot, suspend/resume, judged from a capture outside the guest | CI when firewall, lifecycle, DNS or watchdog code changes; weekly |
 | Chaos | Disposable VM | The watchdog under live faults, each audit with a canary | Same as lifecycle |
 
@@ -523,7 +529,7 @@ suites.
 * **`test_cli_*.py`** (`start`, `stop`, `bypass`, `misc`): Verify command orchestration, option injection, UI flow, non-root OSError safety, stop command execution order (lockdown -> shutdown -> conntrack flush -> destroy), and conntrack handling when utility is missing.
 * **`test_tor_control.py`**: Verifies Tor daemon interaction, IP checking logic, and circuit bootstrap/rotation.
 * **`test_tor_install.py`**: Asserts correct PM selection, torrc generation (including DoH blocking mapping), and service management.
-* **`test_watchdog.py`**: Verifies volatile systemd unit generation, watchdog start/stop flow (mocking systemctl commands), integrity check behavior under healthy/failing states, auto-healing routing for DNS/Firewall/Tor, emergency killswitch execution, and watchdog main loop iteration logic.
+* **`test_watchdog.py`**: Verifies volatile systemd unit generation, watchdog start/stop flow (mocking systemctl commands), integrity check behavior under healthy/failing states, the restart of a failed Tor, emergency killswitch execution, and watchdog main loop iteration logic.
 * **`test_nse_rules.py`**: Integration ruleset validation using `network-sandbox-engine`. Resolves dynamic topologies, constructs isolated namespaces, and executes Scapy packet sniffing on host virtual interfaces to assert absolute zero network leaks. (Requires root).
 * **`test_nse_transports.py`**, **`test_nse_exceptions.py`**, **`test_nse_boundaries.py`**: The same instrument on the kernel paths of the leak-testing plan: DNS and encrypted DNS to public and LAN resolvers, datagrams Tor cannot carry, fragments and unusual packets (D01, D04, T03, T04); who bypasses TTP and what the LAN bypass opens (E02, E03); relays, a second Tor, routed and bridged guests (E04, E05). Both address families. (Requires root).
 * **`chaos_monkey.py`**: Destructive sweep, not a unit test. Applies every fault once (Tor stopped, Tor killed behind systemd's back, table flushed, table destroyed, DNS overlay unmounted, link flapped, watchdog killed or frozen, resolved restarted, DNS overlay replaced, session evidence unreadable) and audits containment after each, TCP and UDP, with a canary per audit. Its oracle is unit-tested in `test_chaos_monkey.py`. (Requires root).
