@@ -830,9 +830,11 @@ def test_start_with_bypass_user_and_group(
     )
     mock_grp_nam.return_value = MagicMock(gr_gid=2001)
 
-    result = runner.invoke(app, ["start", "--bypass-user", "user1,user2", "--bypass-group", "group1"])
+    result = runner.invoke(app, ["start", "--split-tunnel-user", "user1,user2", "--split-tunnel-group", "group1"])
     assert result.exit_code == 0, result.output
     assert "Session active" in result.output
+    # The console may wrap the line.
+    assert "traffic of user user1, user user2, group group1 leaves in cleartext" in " ".join(result.output.split())
 
     # Assert ruleset artifact includes bypass user/group UIDs
     ruleset = mock_nft_str.call_args[0][0]
@@ -846,10 +848,24 @@ def test_start_with_bypass_user_and_group(
     assert kwargs_write["bypass_groups"] == ["group1"]
 
 
+@pytest.mark.parametrize("kind", ["user", "group"])
+def test_old_split_tunnel_options_still_work_with_a_notice(kind):
+    from ttp.commands.start import _select_split_tunnel
+
+    with patch("ttp.commands.start.console") as console:
+        assert _select_split_tunnel(kind, ["a"], ["b"]) == ["a", "b"]
+        notice = console.print.call_args[0][0]
+        assert f"--bypass-{kind} is deprecated: use --split-tunnel-{kind}" in notice
+        assert "0.8.0" in notice
+        console.reset_mock()
+        assert _select_split_tunnel(kind, ["a"], None) == ["a"]
+        console.print.assert_not_called()
+
+
 @patch("pwd.getpwnam", side_effect=KeyError)
 def test_start_with_invalid_bypass_user(mock_pwd_nam):
     """Test start command with invalid bypass user returns an error."""
-    result = runner.invoke(app, ["start", "--bypass-user", "nonexistentuser"])
+    result = runner.invoke(app, ["start", "--split-tunnel-user", "nonexistentuser"])
     assert result.exit_code == 1
     assert "User 'nonexistentuser' does not exist" in result.output
     assert mock_pwd_nam.call_count >= 1
@@ -1760,7 +1776,7 @@ class TestRemoteSessionPreflight:
     def test_a_bypass_user_does_not_keep_ssh(self, peer, monkeypatch):
         monkeypatch.setattr("ttp.commands._tor_setup.pwd.getpwnam", lambda name: types.SimpleNamespace(pw_uid=1000))
         peer("203.0.113.7")
-        result = self._start("--bypass-user", "alice")
+        result = self._start("--split-tunnel-user", "alice")
         assert result.exit_code == 1
         assert "Remote Session Would Be Cut" in result.output
 

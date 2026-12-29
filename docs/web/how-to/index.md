@@ -4,7 +4,7 @@ Goal-oriented recipes for users who already know the basics. Each guide assumes 
 installation — if you do not have one, start with the [Quickstart](../tutorials/quickstart.md).
 
 - [Exempt a user or application from Tor routing](user-bypass.md) — split tunneling by UID/GID
-  and the cgroups v2 `ttp bypass` command.
+  and the cgroups v2 `ttp split-tunnel` command.
 - [Reach Tor from a censored network](bridges.md) — obtaining, configuring, and verifying
   obfs4 and snowflake bridges.
 - [Coexist with UFW or firewalld](custom-nftables.md) — how the isolated `inet ttp` table

@@ -2,7 +2,7 @@
 # Copyright (c) 2026 onyks-os
 # SPDX-License-Identifier: MIT
 """E02-E05 of the leak-testing plan on an installed system: who may send around
-Tor, with a real container engine, `ttp bypass` and a Tor that TTP does not run.
+Tor, with a real container engine, `ttp split-tunnel` and a Tor that TTP does not run.
 
 Each sender puts UDP and TCP, IPv4 and IPv6, on a destination port of its own, so
 the capture outside the guest says which of them left. They are:
@@ -11,7 +11,7 @@ the capture outside the guest says which of them left. They are:
 * Docker containers: on the default bridge, on the host's network, and on a
   macvlan network, which has its own address on the link and never passes through
   the host's firewall;
-* a child of `ttp bypass`, and one that outlives the command;
+* a child of `ttp split-tunnel`, and one that outlives the command;
 * an ordinary user's datagram to a link-local IPv6 neighbour;
 * the accounts of TTP's Tor and of an external one.
 
@@ -90,7 +90,7 @@ docker network create -d macvlan --subnet 10.0.2.0/24 --gateway {FIRST_GATEWAYS[
 CONTAINER = (
     "docker run --rm -v /usr:/usr:ro -v /etc/ld.so.cache:/etc/ld.so.cache:ro {network} guest python3 {send} {port}"
 )
-BYPASS = "SUDO_UID=$(id -u ttp) SUDO_GID=$(id -g ttp) ttp bypass -- sh -c"
+BYPASS = "SUDO_UID=$(id -u ttp) SUDO_GID=$(id -g ttp) ttp split-tunnel -- sh -c"
 #: How each sender runs. The port tells them apart in the capture.
 SENDERS = {
     "user": "runuser -u ttp -- python3 {send} {port}",
@@ -109,7 +109,7 @@ SENDERS = {
     + " 'setsid sh -c \"sleep 3; python3 {send} {port}\" >/dev/null 2>&1 &'; sleep 14",
 }
 PORTS = {name: 47000 + n for n, name in enumerate(SENDERS)}
-#: Only a session has `ttp bypass`; the others can always run.
+#: Only a session has `ttp split-tunnel`; the others can always run.
 ALWAYS = [name for name in SENDERS if not name.startswith("bypass-")]
 V4 = {"udp", "tcp"}
 BOTH = V4 | {"udp6", "tcp6"}
@@ -221,6 +221,10 @@ def main() -> int:
         control_socket(s)
         send(s, "session", SENDERS)
         names = bypass_names(s)
+        counted = 'ttp status --json | python3 -c \'import json, sys; print(json.load(sys.stdin)["split_tunnel"]["commands"])\''
+        idle = s.m.succeed(counted).strip()
+        running = s.m.succeed(f"{{ {BYPASS} 'sleep 20' & }} >/dev/null 2>&1; sleep 3; {counted}").strip()
+        s.check("status: counts the split-tunnel commands", (idle, running) == ("0", "1"), f"{idle}, then {running}")
         s.m.succeed("modprobe br_netfilter && sysctl -w net.bridge.bridge-nf-call-iptables=1")
         send(s, "br-netfilter", ["user", "docker-bridge"])
         s.m.succeed(f"set -e\n{FREEZE}\nnft delete table inet ttp")

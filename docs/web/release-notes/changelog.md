@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Split tunneling has its own name. `--split-tunnel-user`, `--split-tunnel-group` and
+  `ttp split-tunnel COMMAND` replace `--bypass-user`, `--bypass-group` and `ttp bypass`,
+  which still work with a notice and are removed in 0.8.0. `ttp start` says whose traffic
+  will leave in cleartext, and `ttp status`, `status --json` and `ttp monitor` always say
+  who is outside Tor: users, groups, root, and commands running now. Before, nothing
+  after the start showed it (#325).
 - The watchdog raises an alarm when any TCP connection reaches the firewall without
   having been redirected to Tor, whatever its destination. Before, it noticed only port
   853 and sixteen addresses of known DNS-over-HTTPS resolvers; that list is gone. Such

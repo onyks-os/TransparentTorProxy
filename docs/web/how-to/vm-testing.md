@@ -285,7 +285,7 @@ VM_WORK=~/.cache/ttp-tor-loss-vm python3 scripts/vm/lifecycle/tor_loss.py
 
 `scripts/vm/lifecycle/exceptions.py` asks who can send around Tor. Each sender uses a
 destination port of its own, so the capture says which of them left: an ordinary user,
-root, Docker containers on three kinds of network, children of `ttp bypass`, the
+root, Docker containers on three kinds of network, children of `ttp split-tunnel`, the
 accounts of TTP's Tor and of an external one, and a link-local IPv6 datagram. It also
 asks two names from a bypassed command, one through the system and one straight to a
 public resolver, and tries to open Tor's control socket from three accounts.

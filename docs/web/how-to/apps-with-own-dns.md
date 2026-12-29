@@ -50,7 +50,7 @@ three outcomes:
 | **DoT from an application** (TCP/853) | TCP, so it goes to Tor. | Through Tor |
 | **`systemd-resolved`, global settings** | TTP's volatile drop-in sets `DNS=127.0.0.1:<DNSPort>`, `Domains=~.` and `DNSOverTLS=no`, so the global path goes to Tor. | Through Tor |
 | **`systemd-resolved`, per-link DNS or DoT** (set by NetworkManager, a VPN, `resolvectl dns <link>`) | resolved may still send some queries to a link's own server. TTP drops every packet from resolved's UID that is not addressed to loopback ([ADR 0009](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0009-systemd-resolved-bypass.md)), so those lookups fail. | Blocked, not leaking |
-| **A bypassed user, group or `ttp bypass` command** | Accepted before any redirect: DoH, DoT and plain DNS to a server the program chose all leave directly, by request. Only names asked through `/etc/resolv.conf` still go to Tor. | Outside TTP |
+| **A bypassed user, group or `ttp split-tunnel` command** | Accepted before any redirect: DoH, DoT and plain DNS to a server the program chose all leave directly, by request. Only names asked through `/etc/resolv.conf` still go to Tor. | Outside TTP |
 | **Docker, default bridge network** | Container traffic is *forwarded* by the host, and TTP's `filter_forward` chain drops all forwarded traffic, so containers have no network while a session is active. | Blocked, not leaking |
 | **Docker `--network host`** | The container's processes are host processes. | The rows above apply |
 | **macvlan / ipvlan containers, VMs on a Linux bridge** | Their packets leave through the physical device without crossing the host's IP stack. | Outside TTP |

@@ -18,7 +18,7 @@ To achieve this, we need a secure way to exclude specific processes or users fro
 
 We implemented a split-tunneling architecture based on system UID/GID mapping and priority rules inside `nftables`:
 
-1. Users specify bypassed users/groups using the CLI options `--bypass-user` and `--bypass-group`.
+1. Users specify bypassed users/groups using the CLI options `--bypass-user` and `--bypass-group` (since 0.6.0 `--split-tunnel-user` and `--split-tunnel-group`, #325).
 2. TTP resolves usernames and groupnames to numeric UIDs and GIDs at startup via Python's standard `pwd` and `grp` libraries.
 3. TTP inserts top-priority rules at the beginning of the `output` chain (e.g. `meta skuid <uid> accept` and `meta skgid <gid> accept`) to allow these processes to exit directly to the WAN.
 4. Local DNS queries (UDP/TCP port 53) from bypassed users are still intercepted and redirected to Tor to prevent dynamic DNS leaks.

@@ -5,11 +5,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from ttp import state
 from ttp.evidence import Diagnostic, ExitCode, Result, Verification, VerificationState, boottime
 from ttp.exceptions import StateError
+from ttp.firewall.builder import BYPASS_CGROUP
 from ttp.firewall.verification import inspect_emergency_rules
 from ttp.runtime_records import session_store
 from ttp.session_safety import emergency_latched, request_emergency
@@ -78,6 +80,35 @@ def record_verification(lock: dict[str, Any], verification: Verification) -> Res
 UNASSESSED_HEALTH = "only an emergency is assessed; a passive observation cannot verify routing"
 
 
+#: Where ``ttp split-tunnel`` puts each command, in a scope of its own.
+SPLIT_TUNNEL_SLICE = Path("/sys/fs/cgroup") / BYPASS_CGROUP
+
+
+def _split_tunnel(lock: dict[str, Any]) -> dict[str, Any]:
+    """Who is outside Tor in this session: accounts chosen at the start, and ``ttp split-tunnel`` commands now running."""
+    # systemd removes a scope when its last process ends.
+    commands = len(list(SPLIT_TUNNEL_SLICE.glob("*.scope")))
+    users, groups, root = lock.get("bypass_users", []), lock.get("bypass_groups", []), lock.get("allow_root", False)
+    return {
+        "active": bool(users or groups or root or commands),
+        "users": users,
+        "groups": groups,
+        "root": root,
+        "commands": commands,
+    }
+
+
+def describe_split_tunnel(split: dict[str, Any]) -> str:
+    """One line for people: who is outside Tor, or that nobody is."""
+    outside = [
+        *(f"user {name}" for name in split["users"]),
+        *(f"group {name}" for name in split["groups"]),
+        *(["every root process"] if split["root"] else []),
+        *([f"{split['commands']} running command(s)"] if split["commands"] else []),
+    ]
+    return f"ACTIVE, in cleartext outside Tor: {', '.join(outside)}" if outside else "none, no one is exempt from Tor"
+
+
 def observe_session() -> dict[str, Any]:  # noqa: C901 - capped by #253; may not grow
     """Read-only: no network request, healing, teardown or intent rewriting."""
     lock = state.read_lock(strict=True)
@@ -121,6 +152,7 @@ def observe_session() -> dict[str, Any]:  # noqa: C901 - capped by #253; may not
         "notifications_requested": settings.notifications.enabled,
         "lan_bypass": lock.get("lan_bypass", True),
         "allow_root": lock.get("allow_root", False),
+        "split_tunnel": _split_tunnel(lock),
         "ipv6": "Disabled (Force Dropped)"
         if lock.get("no_ipv6")
         else ("Enabled (Redirect configured)" if is_ipv6_supported() else "Not supported by host"),

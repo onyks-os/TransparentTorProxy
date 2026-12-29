@@ -348,7 +348,7 @@ def test_only_the_canary_is_bypassed() -> None:
     argv = ttp_start_command()
     assert argv[:2] == ["ttp", "start"]
     assert "--watchdog" in argv
-    bypassed = [argv[i + 1] for i, a in enumerate(argv) if a == "--bypass-user"]
+    bypassed = [argv[i + 1] for i, a in enumerate(argv) if a == "--split-tunnel-user"]
     assert bypassed == [CANARY_USER]
     assert TEST_USER not in argv
 
@@ -382,7 +382,7 @@ def test_without_a_canary_the_pre_session_audit_is_the_positive_control(containm
 
 
 def test_without_bypass_no_user_is_bypassed() -> None:
-    assert "--bypass-user" not in ttp_start_command(bypass=False)
+    assert "--split-tunnel-user" not in ttp_start_command(bypass=False)
     assert "--watchdog" in ttp_start_command(bypass=False)
 
 

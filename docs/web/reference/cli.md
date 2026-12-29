@@ -24,7 +24,7 @@ exits with `1`; it never reports an unreadable session as inactive.
 | [`sudo ttp diagnose`](#sudo-ttp-diagnose) | Root | Run a 7-layer system diagnostic and print a troubleshooting report. |
 | [`sudo ttp uninstall`](#sudo-ttp-uninstall) | Root | Stop any session, remove the SELinux module and TTP's markers; the package itself is removed separately. |
 | [`sudo ttp logs`](#sudo-ttp-logs) | Root | Print the volatile session log, `/run/ttp/ttp.log`. |
-| [`sudo ttp bypass <CMD...>`](#sudo-ttp-bypass-command) | Root (via `sudo`) | Run a command outside Tor in a transient `systemd` scope. |
+| [`sudo ttp split-tunnel <CMD...>`](#sudo-ttp-split-tunnel-command) | Root (via `sudo`) | Run a command outside Tor in a transient `systemd` scope. |
 | [`sudo ttp watchdog <SUBCOMMAND>`](#sudo-ttp-watchdog-subcommand) | Root | Start, stop or inspect the session watchdog. |
 
 Without root, `ttp status` works only when no session has run since boot
@@ -68,8 +68,8 @@ Usage: ttp start [OPTIONS]
 | `--allow-root` | | Flag | `False` | Let root's processes bypass Tor (increases leak risk). |
 | `--lan-bypass` | | Flag | `False` | Leave local RFC 1918 and link-local subnets out of Tor, in cleartext. Off by default; `--no-lan-bypass` is deprecated (removed in 0.8.0). Over SSH, `ttp start` refuses to cut its own session: see [bypass basics](../tutorials/bypass-basics.md). |
 | `--watchdog` / `--no-watchdog` | `-w` | Flag | `watchdog.enabled` (on) | The watchdog is part of the core and on by default: it must become ready, or the start fails. `--no-watchdog` is for debugging only and prints a warning. `--watchdog` is deprecated (removed in 0.8.0). With `--external-daemon` the watchdog cannot run, and `ttp start` says so. |
-| `--bypass-user` | | List[String] | `None` | System user(s) whose traffic bypasses Tor. Repeat the option or separate names with commas. |
-| `--bypass-group` | | List[String] | `None` | System group(s) whose traffic bypasses Tor: processes running under that group, not its members' other processes. Repeat the option or separate names with commas. |
+| `--split-tunnel-user` | | List[String] | `None` | System user(s) whose traffic bypasses Tor. Repeat the option or separate names with commas. `--bypass-user` is deprecated (removed in 0.8.0). |
+| `--split-tunnel-group` | | List[String] | `None` | System group(s) whose traffic bypasses Tor: processes running under that group, not its members' other processes. Repeat the option or separate names with commas. `--bypass-group` is deprecated (removed in 0.8.0). |
 | `--use-bridges` | | Flag | `False` | Enable Tor bridges. |
 | `--bridge-file` | | Path | `None` | Text file with Tor bridge lines. Under `sudo` or `pkexec` it is read with the caller's permissions, not root's. |
 | `--bridge` | | List[String] | `None` | One Tor bridge line; can be repeated. |
@@ -273,16 +273,18 @@ Usage: ttp logs
 
 ---
 
-### `sudo ttp bypass <COMMAND...>`
+### `sudo ttp split-tunnel <COMMAND...>`
 
-Executes a command outside Tor, in a transient `systemd` scope in `ttp-bypass.slice` that TTP's ruleset exempts by cgroup. The command runs as the invoking `SUDO_UID` / `SUDO_GID`, wrapped in `setpriv --init-groups` so that it does not inherit root's supplementary groups. Its connections, and any DNS query it sends to a server itself, leave in cleartext; names it asks of the system are still resolved through Tor. See [what leaves in cleartext](../tutorials/bypass-basics.md#2-executing-single-commands-outside-tor-ttp-bypass).
+Executes a command outside Tor, in a transient `systemd` scope in `ttp-bypass.slice` that TTP's ruleset exempts by cgroup. The command runs as the invoking `SUDO_UID` / `SUDO_GID`, wrapped in `setpriv --init-groups` so that it does not inherit root's supplementary groups. Its connections, and any DNS query it sends to a server itself, leave in cleartext; names it asks of the system are still resolved through Tor. See [what leaves in cleartext](../tutorials/bypass-basics.md#2-executing-single-commands-outside-tor-ttp-split-tunnel).
 
 It must be run through `sudo`: TTP needs `SUDO_UID` and `SUDO_GID` to know whom
 to run the command as.
 
 ```text
-Usage: ttp bypass COMMAND [ARGS...]
+Usage: ttp split-tunnel COMMAND [ARGS...]
 ```
+
+`ttp bypass`, its name before 0.6.0, still works with a notice and is removed in 0.8.0.
 
 ---
 

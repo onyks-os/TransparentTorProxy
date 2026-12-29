@@ -65,7 +65,7 @@ def status_command(json_output: bool = typer.Option(False, "--json", help="Print
     import json
 
     from ttp.exceptions import StateError
-    from ttp.session_report import UNASSESSED_HEALTH, observe_session
+    from ttp.session_report import UNASSESSED_HEALTH, describe_split_tunnel, observe_session
     from ttp.settings import SettingsError
 
     try:
@@ -88,6 +88,7 @@ def status_command(json_output: bool = typer.Option(False, "--json", help="Print
         console.print(f"{_PREFIX} Health {health}: {UNASSESSED_HEALTH}.")
     console.print(f"{_PREFIX} TransPort: {report['transport_port']}; DNSPort: {report['dns_port']}")
     console.print(f"{_PREFIX} LAN Bypass configured: {report['lan_bypass']}; Allow Root: {report['allow_root']}")
+    console.print(f"{_PREFIX} Split tunnel: {escape(describe_split_tunnel(report['split_tunnel']))}")
     console.print(f"{_PREFIX} IPv6 configuration: {report['ipv6']}")
     if report["rejected_packets"] is not None:
         console.print(f"{_PREFIX} Packets rejected by TTP: {report['rejected_packets']}")

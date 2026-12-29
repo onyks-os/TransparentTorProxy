@@ -99,7 +99,10 @@ def restart_command(**options: Any) -> None:
         lan_bypass=options["lan_bypass"],
         ipv6_blocked=options.get("ipv6") is not True,
         root_exempt=bool(options.get("allow_root")),
-        owners_exempt=bool(options.get("allow_root") or options.get("bypass_user") or options.get("bypass_group")),
+        owners_exempt=any(
+            options.get(name)
+            for name in ("allow_root", "split_tunnel_user", "split_tunnel_group", "bypass_user", "bypass_group")
+        ),
     )
     if state.read_lock() is not None:
         console.print(f"{_PREFIX} Stopping current session...")

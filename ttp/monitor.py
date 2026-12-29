@@ -17,7 +17,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from ttp.session_report import UNASSESSED_HEALTH
+from ttp.session_report import UNASSESSED_HEALTH, describe_split_tunnel
 
 
 @dataclass(frozen=True)
@@ -209,6 +209,8 @@ def render_monitor(view: MonitorView) -> Group:
                     f"{vpn.get('state', 'unknown')} · guard verified={vpn.get('guard_verified', False)} · not a remote liveness proof"
                 ),
             )
+
+        current.add_row("Split tunnel", _text(describe_split_tunnel(report["split_tunnel"])))
 
         verification = report.get("verification", {})
         ver_state = str(verification.get("state", "unknown"))

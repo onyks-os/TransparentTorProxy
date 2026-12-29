@@ -1,4 +1,4 @@
-"""Administrative commands: ``ttp diagnose``, ``ttp uninstall``, ``ttp logs`` and ``ttp bypass``."""
+"""Administrative commands: ``ttp diagnose``, ``ttp uninstall``, ``ttp logs`` and ``ttp split-tunnel``."""
 
 from __future__ import annotations
 
@@ -130,13 +130,13 @@ def logs_command() -> None:
     console.print(text)
 
 
-def bypass_command(
+def split_tunnel_command(
     command: list[str] = typer.Argument(
         ...,
-        help="The command and arguments to execute with Tor bypass.",
+        help="The command to run outside Tor, with its arguments.",
     ),
 ) -> None:
-    """Execute a command bypassing the Tor transparent proxy.
+    """Run one command outside Tor, in cleartext.
 
     This command runs the target process and its children inside a systemd transient scope
     configured under 'ttp-bypass.slice', de-escalating privileges to the invoking user.
@@ -168,13 +168,13 @@ def bypass_command(
     if lock is None:
         _print_error(
             "No Active Session",
-            "TTP transparent proxy is not active. Bypass is not required.",
+            "TTP transparent proxy is not active. The command needs no split tunnel.",
         )
         raise typer.Exit(code=1)
 
     # Resolve systemd-run path
     if lock.get("vpn"):
-        _print_error("Bypass Refused", "Bypass is unavailable in required-VPN sessions.")
+        _print_error("Split Tunnel Refused", "Split tunneling is unavailable in required-VPN sessions.")
         raise typer.Exit(code=10)
 
     systemd_run_bin = resolve_optional("systemd-run")
@@ -218,7 +218,16 @@ def bypass_command(
         res = subprocess.run(run_cmd, check=False)
         return_code = res.returncode
     except Exception as e:
-        _print_error("Execution Failure", f"Failed to execute bypass command: {e}")
+        _print_error("Execution Failure", f"Failed to execute the command: {e}")
         raise typer.Exit(code=1)
 
     raise typer.Exit(code=return_code)
+
+
+def bypass_command(
+    command: list[str] = typer.Argument(..., help="The command to run outside Tor, with its arguments."),
+) -> None:
+    """Deprecated: use ttp split-tunnel (removed in 0.8.0)."""
+    # On stderr: a script may read the command's own output.
+    typer.echo("ttp bypass is deprecated: use ttp split-tunnel. It will be removed in 0.8.0.", err=True)
+    split_tunnel_command(command)

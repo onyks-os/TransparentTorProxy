@@ -42,7 +42,7 @@ HEAL_EVERY = float(os.environ.get("TMPFS_HEAL_EVERY", "300"))
 NOTIFY = "--notifications --notification-user ttp"
 BYPASS = [f"tmpfs-bypass{n}" for n in range(8)]
 OPTIONS = f"--lan-bypass --ipv6 --bootstrap-timeout 300 {NOTIFY} " + " ".join(
-    f"--bypass-user {name} --bypass-group {name}" for name in BYPASS
+    f"--split-tunnel-user {name} --split-tunnel-group {name}" for name in BYPASS
 )
 START = f"ttp -v --log-format json start {OPTIONS}"
 #: A desktop for the recipient: a login session that calls itself graphical, which

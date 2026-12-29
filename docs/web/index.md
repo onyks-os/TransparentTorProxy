@@ -45,7 +45,7 @@ TTP is a Linux system utility that transparently routes all TCP and DNS traffic 
 
     ---
 
-    Local networks (RFC 1918 and link-local) go through Tor too by default; `--lan-bypass` leaves them reachable directly. Users, groups or single commands can be exempted (`--bypass-user`, `--bypass-group`, `sudo ttp bypass`).
+    Local networks (RFC 1918 and link-local) go through Tor too by default; `--lan-bypass` leaves them reachable directly. Users, groups or single commands can be exempted (`--split-tunnel-user`, `--split-tunnel-group`, `sudo ttp split-tunnel`).
 
 - **IPv6 Leak Prevention**
 

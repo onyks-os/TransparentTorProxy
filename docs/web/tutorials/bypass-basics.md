@@ -29,26 +29,26 @@ inside an SSH session they would cut, before changing anything:
 - from a LAN address, add `--lan-bypass` (and `--ipv6` for an IPv6 peer) to keep it;
 - from a public address the session cannot be kept: start TTP from a local console;
 - with `--allow-root` the session is not refused: sshd accepts connections as
-  root, so its replies are root's and leave directly. `--bypass-user` and
-  `--bypass-group` do not keep it, whichever account logged in.
+  root, so its replies are root's and leave directly. `--split-tunnel-user` and
+  `--split-tunnel-group` do not keep it, whichever account logged in.
 
 Other inbound TCP connections that the session would cut are listed as a warning.
 
 ---
 
-## 2. Executing Single Commands Outside Tor (`ttp bypass`)
+## 2. Executing Single Commands Outside Tor (`ttp split-tunnel`)
 
-To execute a specific command as an unproxied process without stopping the active TTP session, use `sudo ttp bypass`:
+To execute a specific command as an unproxied process without stopping the active TTP session, use `sudo ttp split-tunnel`:
 
 ```bash
 # Run a network request directly over standard ISP interface
-sudo ttp bypass curl -s https://api.ipify.org
+sudo ttp split-tunnel curl -s https://api.ipify.org
 
 # Launch a local development server unproxied
-sudo ttp bypass python3 -m http.server 8080
+sudo ttp split-tunnel python3 -m http.server 8080
 ```
 
-`sudo ttp bypass` executes the command inside a transient `systemd` scope in `ttp-bypass.slice`, which TTP's ruleset exempts by cgroup. It runs as the invoking user (`SUDO_UID` / `SUDO_GID`) without root's supplementary groups. Its children are outside Tor too, even those that go on after the command ends.
+`sudo ttp split-tunnel` executes the command inside a transient `systemd` scope in `ttp-bypass.slice`, which TTP's ruleset exempts by cgroup. It runs as the invoking user (`SUDO_UID` / `SUDO_GID`) without root's supplementary groups. Its children are outside Tor too, even those that go on after the command ends.
 
 !!! warning "What leaves in cleartext"
     Every connection the command makes shows your real IP address, and your provider
@@ -69,7 +69,7 @@ The command needs an active session. With `--require-vpn` it is refused. Without
 `--ipv6` its IPv6 is blocked like everyone else's.
 
 !!! note "0.5.2 and earlier"
-    `ttp bypass` had no effect: the firewall looked for the command in the wrong
+    The command was called `ttp bypass` and had no effect: the firewall looked for the command in the wrong
     cgroup. Its TCP went through Tor and its UDP was blocked.
 
 ---
@@ -80,10 +80,10 @@ If a specific system service, daemon, or user account must permanently bypass tr
 
 ```bash
 # Exclude a specific system user by username
-sudo ttp start --bypass-user devuser
+sudo ttp start --split-tunnel-user devuser
 
 # Exclude a system group
-sudo ttp start --bypass-group bypass-users
+sudo ttp start --split-tunnel-group bypass-users
 ```
 
 Verify that the process running under the excluded user accesses the network directly:
@@ -94,12 +94,16 @@ sudo -u devuser curl -s https://api.ipify.org
 
 ---
 
-## 4. Session Status Verification
-
-Inspect active bypass rules and excluded entities:
+## 4. See Who Is Outside Tor
 
 ```bash
 sudo ttp status
 ```
 
-The output confirms active session parameters, including registered bypass UIDs, GIDs, and LAN exclusion state.
+The `Split tunnel` line is always there. It says `none`, or names the users and groups
+outside Tor, root if you used `--allow-root`, and how many `ttp split-tunnel` commands
+are running now. `sudo ttp status --json` has the same under `split_tunnel`. The LAN
+bypass has a line of its own.
+
+`--bypass-user`, `--bypass-group` and `ttp bypass` are the names used before 0.6.0. They
+still work, print a notice, and will be removed in 0.8.0.

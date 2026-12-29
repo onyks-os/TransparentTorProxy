@@ -34,7 +34,7 @@ This document details the recommended security and usage profiles for Transparen
 * **Command**:
 
   ```bash
-  sudo ttp start --bypass-user mediauser --bypass-group backup
+  sudo ttp start --split-tunnel-user mediauser --split-tunnel-group backup
   ```
 
 * **Why**: Uses `nftables` exceptions to allow the matching local user IDs or group IDs to communicate directly to the cleartext internet, bypassing redirection. DNS queries they send to a server themselves leave directly too; names they ask of the system still go through Tor. The emergency killswitch does not exempt them: if the watchdog engages it, everything but loopback is dropped, bypassed users included.

@@ -134,7 +134,7 @@ def cleanup_test_user():
 def ttp_start_command(bypass: bool = True) -> list[str]:
     """The session under test: watchdog on, the canary bypassed unless *bypass* is off; TEST_USER never."""
     argv = ["ttp", "start", "--watchdog", "--bootstrap-timeout", "300"]
-    return [*argv, "--bypass-user", CANARY_USER] if bypass else argv
+    return [*argv, "--split-tunnel-user", CANARY_USER] if bypass else argv
 
 
 def is_killswitch_table(nft_listing: str) -> bool:

@@ -24,6 +24,7 @@ def sample() -> dict:
     return {
         "phase": "running",
         "health": "unknown",
+        "split_tunnel": {"active": False, "users": [], "groups": [], "root": False, "commands": 0},
         "session_id": "session-one",
         "watchdog_requested": True,
         "watchdog": {
@@ -201,3 +202,12 @@ def test_an_unknown_health_says_why_it_is_unknown():
     view.accept(sample(), datetime(2026, 11, 6, 10, 0, tzinfo=UTC), boot_now=105.0)
     assert sample()["health"] == "unknown"
     assert "a passive observation cannot verify routing" in " ".join(rendered(view).split())
+
+
+def test_the_monitor_always_says_who_is_outside_tor():
+    view = MonitorView()
+    view.accept(sample(), datetime(2026, 1, 1, tzinfo=UTC), boot_now=101)
+    assert "none, no one is exempt from Tor" in rendered(view)
+    split = {"active": True, "users": ["alice"], "groups": [], "root": False, "commands": 1}
+    view.accept({**sample(), "split_tunnel": split}, datetime(2026, 1, 1, tzinfo=UTC), boot_now=102)
+    assert "user alice, 1 running command(s)" in rendered(view)
