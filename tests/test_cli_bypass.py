@@ -25,7 +25,7 @@ def test_bypass_refuses_required_vpn_session(monkeypatch):
     monkeypatch.setattr("ttp.commands.admin.require_systemd", lambda: None)
     monkeypatch.setattr("ttp.state.read_lock", lambda: {"vpn": {"required": True}})
     with patch("ttp.commands.admin.subprocess.run") as execute:
-        result = runner.invoke(app, ["bypass", "curl", "https://example.org"])
+        result = runner.invoke(app, ["split-tunnel", "curl", "https://example.org"])
     assert result.exit_code == 10
     execute.assert_not_called()
 
@@ -65,7 +65,7 @@ def _mock_root_euid():
 @patch("os.geteuid", return_value=1000)
 def test_bypass_requires_root(mock_euid):
     """bypass without root -> exit code 1."""
-    result = runner.invoke(app, ["bypass", "curl", "http://example.com"])
+    result = runner.invoke(app, ["split-tunnel", "curl", "http://example.com"])
     assert result.exit_code == 1
     assert "must be run with sudo" in result.output
     assert mock_euid.call_count == 1
@@ -82,7 +82,7 @@ def test_bypass_requires_systemd(mock_exists):
     way through - a number that is not ours to predict and that has no bearing
     on whether the guard works.
     """
-    result = runner.invoke(app, ["bypass", "curl"])
+    result = runner.invoke(app, ["split-tunnel", "curl"])
     assert result.exit_code == 1
     assert "requires systemd" in result.output
     assert any(call.args and call.args[0] == "/run/systemd/system" for call in mock_exists.call_args_list)
@@ -93,7 +93,7 @@ def test_bypass_requires_systemd(mock_exists):
 @patch.dict("os.environ", {"SUDO_UID": "1000", "SUDO_GID": "1000"})
 def test_bypass_requires_active_session(mock_read, mock_exists):
     """bypass fails if no TTP session is active."""
-    result = runner.invoke(app, ["bypass", "curl"])
+    result = runner.invoke(app, ["split-tunnel", "curl"])
     assert result.exit_code == 1
     assert "no active session" in result.output.lower()
     assert mock_read.call_count == 1
@@ -104,7 +104,7 @@ def test_bypass_requires_active_session(mock_read, mock_exists):
 @patch.dict("os.environ", {}, clear=True)
 def test_bypass_requires_sudo_env(mock_read, mock_exists):
     """bypass fails if SUDO_UID or SUDO_GID is missing."""
-    result = runner.invoke(app, ["bypass", "curl"])
+    result = runner.invoke(app, ["split-tunnel", "curl"])
     assert result.exit_code == 1
     assert "must be run with sudo" in result.output
 
@@ -115,7 +115,7 @@ def test_bypass_requires_sudo_env(mock_read, mock_exists):
 @patch("ttp.commands.admin.resolve_optional", return_value=None)
 def test_bypass_requires_systemd_run(mock_which, mock_read, mock_exists):
     """bypass fails if systemd-run is missing."""
-    result = runner.invoke(app, ["bypass", "curl"])
+    result = runner.invoke(app, ["split-tunnel", "curl"])
     assert result.exit_code == 1
     assert "systemd-run' command is required" in result.output
     assert mock_which.call_count == 1
@@ -135,7 +135,7 @@ def test_bypass_requires_systemd_run(mock_which, mock_read, mock_exists):
 def test_bypass_happy_path(mock_run, mock_which, mock_read, mock_exists):
     """bypass runs systemd-run and returns its exit code."""
     mock_run.return_value = MagicMock(returncode=42)
-    result = runner.invoke(app, ["bypass", "curl", "http://example.com"])
+    result = runner.invoke(app, ["split-tunnel", "curl", "http://example.com"])
     assert result.exit_code == 42
     assert mock_run.call_count == 1
 
@@ -174,7 +174,7 @@ def test_bypass_resets_the_supplementary_group_vector(mock_run, mock_which, mock
     a member of) on a process the docstring says is de-escalated.
     """
     mock_run.return_value = MagicMock(returncode=0)
-    runner.invoke(app, ["bypass", "id"])
+    runner.invoke(app, ["split-tunnel", "id"])
 
     argv = mock_run.call_args[0][0]
     assert "--init-groups" in argv
@@ -220,7 +220,7 @@ def test_bypass_refuses_a_non_numeric_sudo_identity(mock_run, mock_which, mock_r
     satisfy the exit code and defeat the purpose.
     """
     with patch.dict("os.environ", {"SUDO_UID": uid, "SUDO_GID": gid}):
-        result = runner.invoke(app, ["bypass", "curl"])
+        result = runner.invoke(app, ["split-tunnel", "curl"])
 
     assert result.exit_code == 1, case
     assert "must be numeric" in result.output
@@ -236,7 +236,7 @@ def test_bypass_reports_a_failed_execution_instead_of_reporting_success(mock_run
     """If systemd-run cannot be executed the process never ran under the bypass
     slice. Exiting 0 here would tell the user their command ran unproxied when
     it did not run at all (`admin.py:186-188`)."""
-    result = runner.invoke(app, ["bypass", "curl"])
+    result = runner.invoke(app, ["split-tunnel", "curl"])
     assert result.exit_code == 1
     assert "Execution Failure" in result.output
     assert "Permission denied" in result.output
@@ -252,7 +252,22 @@ def test_bypass_refuses_an_empty_sudo_identity(mock_run, mock_which, mock_read, 
     `admin.py:138`, so it reports the execution context rather than the numeric
     format. Same refusal, different message - asserted separately so the two
     guards stay distinguishable if either one moves."""
-    result = runner.invoke(app, ["bypass", "curl"])
+    result = runner.invoke(app, ["split-tunnel", "curl"])
     assert result.exit_code == 1
     assert "Invalid Execution Context" in result.output
     assert mock_run.call_count == 0
+
+
+def test_the_old_command_name_still_works_and_says_what_replaces_it(capsys):
+    """On stderr: a script may be reading the command's own output."""
+    from ttp.commands.admin import bypass_command
+
+    with patch("ttp.commands.admin.split_tunnel_command") as run:
+        assert runner.invoke(app, ["bypass", "curl", "https://example.org"]).exit_code == 0
+        run.assert_called_once_with(["curl", "https://example.org"])
+        # Called directly: older versions of click's runner put both streams in stdout.
+        bypass_command(["curl"])
+    streams = capsys.readouterr()
+    assert streams.out == ""
+    assert "use ttp split-tunnel" in streams.err
+    assert "0.8.0" in streams.err

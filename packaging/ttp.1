@@ -24,14 +24,10 @@ Log format: 'text' or 'json'. Default: text.
 .SS
 \fBttp bypass\fR \fICOMMAND\fR...
 .PP
-Execute a command bypassing the Tor transparent proxy.
-.PP
-This command runs the target process and its children inside a systemd transient scope configured under 'ttp-bypass.slice', de-escalating privileges to the invoking user.
-.PP
-Its connections leave in CLEARTEXT, with your real IP address, and so do the DNS queries it sends to a server itself. Names it asks of the system are still resolved through Tor, but treat everything it does as visible.
+Deprecated: use ttp split-tunnel (removed in 0.8.0).
 .TP
 \fICOMMAND\fR
-The command and arguments to execute with Tor bypass.
+The command to run outside Tor, with its arguments.
 .SS
 \fBttp check\fR
 .PP
@@ -95,11 +91,17 @@ Deprecated: the LAN bypass is off by default (removed in 0.8.0).
 \fB\-\-watchdog\fR, \fB\-w\fR, \fB\-\-no\-watchdog\fR
 The watchdog is on by default and required. --no-watchdog is for debugging only: no continuous fault detection. --watchdog is deprecated (removed in 0.8.0).
 .TP
+\fB\-\-split\-tunnel\-user\fR \fISPLIT_TUNNEL_USER\fR
+System user(s) kept outside Tor: their traffic leaves in cleartext, with your real address.
+.TP
+\fB\-\-split\-tunnel\-group\fR \fISPLIT_TUNNEL_GROUP\fR
+System group(s) kept outside Tor: what runs under them leaves in cleartext, with your real address.
+.TP
 \fB\-\-bypass\-user\fR \fIBYPASS_USER\fR
-System user(s) to bypass Tor routing.
+Deprecated: use --split-tunnel-user (removed in 0.8.0).
 .TP
 \fB\-\-bypass\-group\fR \fIBYPASS_GROUP\fR
-System group(s) to bypass Tor routing.
+Deprecated: use --split-tunnel-group (removed in 0.8.0).
 .TP
 \fB\-\-use\-bridges\fR
 Globally enable Tor bridges support.
@@ -124,6 +126,17 @@ Enable optional desktop notifications for the initiating user.
 .TP
 \fB\-\-notification\-user\fR \fINOTIFICATION_USER\fR
 Non-root desktop recipient. Default: notifications.user in /etc/ttp/ttp.conf, else the sudo user.
+.SS
+\fBttp split-tunnel\fR \fICOMMAND\fR...
+.PP
+Run one command outside Tor, in cleartext.
+.PP
+This command runs the target process and its children inside a systemd transient scope configured under 'ttp-bypass.slice', de-escalating privileges to the invoking user.
+.PP
+Its connections leave in CLEARTEXT, with your real IP address, and so do the DNS queries it sends to a server itself. Names it asks of the system are still resolved through Tor, but treat everything it does as visible.
+.TP
+\fICOMMAND\fR
+The command to run outside Tor, with its arguments.
 .SS
 \fBttp start\fR [\fIOPTIONS\fR]
 .PP
@@ -155,11 +168,17 @@ Deprecated: the LAN bypass is off by default (removed in 0.8.0).
 \fB\-\-watchdog\fR, \fB\-w\fR, \fB\-\-no\-watchdog\fR
 The watchdog is on by default and required. --no-watchdog is for debugging only: no continuous fault detection. --watchdog is deprecated (removed in 0.8.0).
 .TP
+\fB\-\-split\-tunnel\-user\fR \fISPLIT_TUNNEL_USER\fR
+System user(s) kept outside Tor: their traffic leaves in cleartext, with your real address.
+.TP
+\fB\-\-split\-tunnel\-group\fR \fISPLIT_TUNNEL_GROUP\fR
+System group(s) kept outside Tor: what runs under them leaves in cleartext, with your real address.
+.TP
 \fB\-\-bypass\-user\fR \fIBYPASS_USER\fR
-System user(s) to bypass Tor routing.
+Deprecated: use --split-tunnel-user (removed in 0.8.0).
 .TP
 \fB\-\-bypass\-group\fR \fIBYPASS_GROUP\fR
-System group(s) to bypass Tor routing.
+Deprecated: use --split-tunnel-group (removed in 0.8.0).
 .TP
 \fB\-\-use\-bridges\fR
 Globally enable Tor bridges support.

@@ -221,7 +221,7 @@ the linked DNSSEC guide. A successful HTTPS request with curl's `--resolve` and
 | Network becomes blocked after a short delay | Watchdog journal and reason for emergency containment; capture before clearing it |
 
 If `dig` is already installed, compare the following as your ordinary,
-non-bypassed user (not through `sudo`, not through `ttp bypass`):
+non-bypassed user (not through `sudo`, not through `ttp split-tunnel`):
 
 ```bash
 dig +time=2 +tries=1 @127.0.0.1 -p 9054 example.com A

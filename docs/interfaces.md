@@ -43,7 +43,7 @@ Most commands require root privileges (`sudo`). Exceptions are noted in the tabl
 | `ttp logs`            |       ✅       | Prints the volatile log at `/run/ttp/ttp.log` (mode 0600). Without root it asks for `sudo` and exits 1. |
 | `ttp diagnose`        |       ✅       | Collects full system diagnostics: OS info, Tor service status, active torrc, nftables ruleset, and DNS state.                                                |
 | `ttp uninstall`       |       ✅       | Stops any session, removes the `ttp_tor_policy` SELinux module and TTP's markers in `/var/lib/ttp`. The package is removed with the package manager or `scripts/uninstall.sh`. |
-| `ttp bypass CMD...`   | ✅ (via `sudo`) | Runs `CMD` as the invoking `SUDO_UID`/`SUDO_GID` in a transient scope in `ttp-bypass.slice`, which the ruleset exempts: its connections and the DNS queries it sends to a server itself are in cleartext. Names asked through `/etc/resolv.conf` still go to Tor. |
+| `ttp split-tunnel CMD...`   | ✅ (via `sudo`) | Runs `CMD` as the invoking `SUDO_UID`/`SUDO_GID` in a transient scope in `ttp-bypass.slice`, which the ruleset exempts: its connections and the DNS queries it sends to a server itself are in cleartext. Names asked through `/etc/resolv.conf` still go to Tor. `ttp bypass` is its deprecated name. |
 | `ttp watchdog start`  |       ✅       | Manually starts the background session integrity watchdog as a volatile systemd service.                                                                     |
 | `ttp watchdog stop` | ✅ | Refuses while the active session requires supervision; use explicit `ttp stop`. |
 | `ttp watchdog status` | ✅ (after any session) | Shows whether the watchdog unit is running and its PID, re-probing the unit. Without root it works only before any session since boot. |
@@ -61,8 +61,8 @@ Most commands require root privileges (`sudo`). Exceptions are noted in the tabl
 | `--lan-bypass`        | flag  | off         | Leave RFC 1918 and link-local traffic out of Tor, in cleartext. `--no-lan-bypass` is deprecated. |
 | `--ipv6`/`--no-ipv6`  | flag  | blocked     | IPv6 is dropped by default; `--ipv6` routes it through Tor. `--no-ipv6` is deprecated.        |
 | `--watchdog/--no-watchdog`, `-w` | flag | config (on) | The watchdog must become ready, or the start fails. `--no-watchdog` is for debugging; `--watchdog` is deprecated. |
-| `--bypass-user`       | `str` | —           | System users whose traffic bypasses Tor; repeat the option or separate names with commas.     |
-| `--bypass-group`      | `str` | —           | System groups whose traffic bypasses Tor (processes running under the group; membership is not enough); repeat the option or separate names with commas. |
+| `--split-tunnel-user`       | `str` | —           | System users whose traffic bypasses Tor; repeat the option or separate names with commas. `--bypass-user` is deprecated. |
+| `--split-tunnel-group`      | `str` | —           | System groups whose traffic bypasses Tor (processes running under the group; membership is not enough); repeat the option or separate names with commas. `--bypass-group` is deprecated. |
 | `--use-bridges`       | flag  | off         | Enable Tor bridges support.                                                                   |
 | `--bridge-file`       | `str` | —           | Path to a file containing Tor bridge lines; under sudo/pkexec it is read as the caller.       |
 | `--bridge`            | `str` | —           | Individual Tor bridge line (can be specified multiple times).                                 |
@@ -210,7 +210,7 @@ TTP creates a dedicated, isolated nftables table that does not interfere with an
 0b. **Active Socket Slaughter**: TCP Reset (`meta l4proto tcp counter reject with tcp reset`) and UDP Port Unreachable (`meta l4proto udp counter reject`) rules (inserted dynamically at the start of final ruleset removal)
 1. Exempt the Tor process user (prevents routing loops)
 2. Drop all IPv6 (`meta nfproto ipv6 drop`) if IPv6 loopback is not supported or `--ipv6` is not passed. Placed before every exemption below, because `meta skuid`/`skgid` and `socket cgroupv2` match both families
-3. Exempt bypass users/groups (`meta skuid`/`meta skgid`) and the `ttp bypass` cgroup
+3. Exempt bypass users/groups (`meta skuid`/`meta skgid`) and the `ttp split-tunnel` cgroup
 4. Drop every packet from `systemd-resolved`'s UID not addressed to loopback (when resolved is active)
 5. Exempt root processes (if `--allow-root` is set)
 5b. IPv6 neighbour discovery, only with `--ipv6`: accept the neighbour solicitations and advertisements that the kernel itself sends, and router solicitations to `ff02::2`, all with hop limit 255. A neighbour message written by a program, even root's, is rejected (`cleartext_rejected`)

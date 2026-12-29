@@ -6,9 +6,11 @@ import os
 from unittest.mock import Mock
 
 import pytest
+from typer.testing import CliRunner
 
 from ttp import session_report as report
 from ttp import state
+from ttp.cli import app
 from ttp.evidence import Diagnostic, ExitCode, Result, Verification, VerificationState
 from ttp.exceptions import StateError
 from ttp.firewall.verification import KernelCheck
@@ -234,3 +236,34 @@ def test_check_never_succeeds_on_a_session_being_stopped(recorded, monkeypatch, 
     assert verification.state is VerificationState.NOT_RUN
     assert verification.reason == "session.stopping"
     assert result.exit_code == 1
+
+
+NOBODY = {"active": False, "users": [], "groups": [], "root": False, "commands": 0}
+
+
+@pytest.mark.parametrize(
+    ("session", "scopes", "expected", "line"),
+    [
+        ({}, [], NOBODY, "none, no one is exempt from Tor"),
+        (
+            {"bypass_users": ["alice"], "bypass_groups": ["games"]},
+            [],
+            {**NOBODY, "active": True, "users": ["alice"], "groups": ["games"]},
+            "user alice, group games",
+        ),
+        ({"allow_root": True}, [], {**NOBODY, "active": True, "root": True}, "every root process"),
+        ({}, ["run-1.scope", "run-2.scope"], {**NOBODY, "active": True, "commands": 2}, "2 running command(s)"),
+    ],
+    ids=["nobody", "accounts", "root", "commands"],
+)
+def test_status_always_says_who_is_outside_tor(recorded, tmp_path, monkeypatch, session, scopes, expected, line):
+    _, lock = recorded
+    state.LOCK_PATH.write_text(json.dumps({**lock, **session}))
+    for scope in scopes:
+        (tmp_path / "slice" / scope).mkdir(parents=True)
+    monkeypatch.setattr(report, "SPLIT_TUNNEL_SLICE", tmp_path / "slice")
+    split = report.observe_session()["split_tunnel"]
+    assert split == expected
+    assert line in report.describe_split_tunnel(split)
+    result = CliRunner().invoke(app, ["status"])
+    assert line in " ".join(result.output.split())

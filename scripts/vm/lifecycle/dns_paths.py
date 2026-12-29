@@ -176,10 +176,21 @@ def types(s: Scenario, phase: str) -> None:
     """Which record types a program gets an answer for; dns_frames() says it was not from the network."""
     s.beacon(f"{phase}-types-open")
     for name, command in ANSWERED.items():
-        # A Tor exit can fail one lookup; three failures in a row are an answer.
-        retry = f"for i in 1 2 3; do {command} && exit 0; sleep 2; done; exit 1"
-        status, out = s.m.execute(f"runuser -u ttp -- sh -c {shlex.quote(retry)} 2>&1", timeout=120)
-        s.check(f"{phase}: {name} is answered", status == 0, " ".join(out.split())[:80] or "no answer")
+        # One Tor exit can fail a lookup, and fails it again when asked again: each new
+        # attempt goes through another circuit. Three failures in a row are an answer.
+        for attempt in range(1, 4):
+            status, out = s.m.execute(f"runuser -u ttp -- sh -c {shlex.quote(command)} 2>&1", timeout=60)
+            if status == 0 or attempt == 3:
+                break
+            if command.startswith("dig"):  # without +short: why there was no answer
+                _status, whole = s.m.execute(
+                    f"runuser -u ttp -- {command.partition(' | ')[0]} +noshort 2>&1", timeout=60
+                )
+                (s.work / f"unanswered-{phase}-{name}-{attempt}.txt").write_text(whole)
+            _status, circuit = s.m.execute("ttp refresh 2>&1", timeout=120)
+            log(f"{phase}: no answer for {name}, attempt {attempt}; {' '.join(circuit.split())[-80:]}")
+        detail = " ".join(out.split())[:80] or "no answer"
+        s.check(f"{phase}: {name} is answered", status == 0, f"{detail} (attempt {attempt})")
     for name, command in REFUSED.items():
         _status, out = s.m.execute(f"runuser -u ttp -- {command} 2>&1", timeout=60)
         rcode = out.partition("status: ")[2].partition(",")[0]

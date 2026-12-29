@@ -30,6 +30,7 @@ from ttp.commands.admin import (
     bypass_command,
     diagnose_command,
     logs_command,
+    split_tunnel_command,
     uninstall_command,
 )
 from ttp.commands.config import config_command
@@ -87,7 +88,8 @@ app.command("config")(config_command)
 app.command("diagnose")(diagnose_command)
 app.command("uninstall")(uninstall_command)
 app.command("logs")(logs_command)
-app.command("bypass")(bypass_command)
+app.command("split-tunnel")(split_tunnel_command)
+app.command("bypass", deprecated=True)(bypass_command)
 
 app.add_typer(watchdog_app)
 

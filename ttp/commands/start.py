@@ -129,6 +129,16 @@ def _select_lan_bypass(lan_bypass: bool, no_lan_bypass: bool) -> None:
         )
 
 
+def _select_split_tunnel(kind: str, names: list[str] | None, old_names: list[str] | None) -> list[str]:
+    """The users or groups (*kind*) kept outside Tor; --bypass-user and --bypass-group are deprecated (#325)."""
+    if old_names:
+        console.print(
+            f"{_PREFIX} [yellow]--bypass-{kind} is deprecated: use --split-tunnel-{kind}. "
+            "The option will be removed in 0.8.0.[/]"
+        )
+    return [*(names or []), *(old_names or [])]
+
+
 def refuse_cut_remote_session(
     *, lan_bypass: bool, ipv6_blocked: bool, root_exempt: bool = False, owners_exempt: bool = False
 ) -> None:
@@ -137,7 +147,7 @@ def refuse_cut_remote_session(
     nft's ``meta skuid`` is the owner of the socket's file, fixed when the
     socket is created: sshd accepts as root, so an SSH session survives only
     with --allow-root (*root_exempt*), whatever account logged in. *owners_exempt*
-    (any of --allow-root, --bypass-user, --bypass-group) only softens the list
+    (any of --allow-root, --split-tunnel-user, --split-tunnel-group) only softens the list
     of other inbound connections: their server's account is not known here.
     """
     from ttp import remote_session
@@ -229,15 +239,25 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
             "no continuous fault detection. --watchdog is deprecated (removed in 0.8.0)."
         ),
     ),
+    split_tunnel_user: Optional[list[str]] = typer.Option(
+        None,
+        "--split-tunnel-user",
+        help="System user(s) kept outside Tor: their traffic leaves in cleartext, with your real address.",
+    ),
+    split_tunnel_group: Optional[list[str]] = typer.Option(
+        None,
+        "--split-tunnel-group",
+        help="System group(s) kept outside Tor: what runs under them leaves in cleartext, with your real address.",
+    ),
     bypass_user: Optional[list[str]] = typer.Option(
         None,
         "--bypass-user",
-        help="System user(s) to bypass Tor routing.",
+        help="Deprecated: use --split-tunnel-user (removed in 0.8.0).",
     ),
     bypass_group: Optional[list[str]] = typer.Option(
         None,
         "--bypass-group",
-        help="System group(s) to bypass Tor routing.",
+        help="Deprecated: use --split-tunnel-group (removed in 0.8.0).",
     ),
     use_bridges: bool = typer.Option(
         False,
@@ -296,6 +316,8 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
     require_systemd()
     no_ipv6 = _select_ipv6(ipv6)
     _select_lan_bypass(lan_bypass, no_lan_bypass)
+    split_users = _select_split_tunnel("user", split_tunnel_user, bypass_user)
+    split_groups = _select_split_tunnel("group", split_tunnel_group, bypass_group)
 
     try:
         selected = load_settings().select(watchdog=watchdog, notifications=notifications)
@@ -308,7 +330,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
         from ttp.vpn import GUIDE, VPNError, inspect_profile
 
         try:
-            if not watchdog or external_daemon or allow_root or bypass_user or bypass_group or lan_bypass:
+            if not watchdog or external_daemon or allow_root or split_users or split_groups or lan_bypass:
                 raise VPNError(
                     "VPN requires watchdog and managed Tor; --lan-bypass and root/user/group bypass are forbidden"
                 )
@@ -348,7 +370,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
         raise typer.Exit(code=1)
 
     # --- Input parsing & validation ---
-    users, groups, bypass_uids, bypass_gids = _parse_bypass_users_groups(bypass_user, bypass_group)
+    users, groups, bypass_uids, bypass_gids = _parse_bypass_users_groups(split_users, split_groups)
     cli_state.bypass_users = users
     cli_state.bypass_groups = groups
 
@@ -372,7 +394,7 @@ def start_command(  # noqa: C901 - capped by #253; may not grow
         lan_bypass=lan_bypass,
         ipv6_blocked=no_ipv6,
         root_exempt=allow_root,
-        owners_exempt=bool(allow_root or bypass_user or bypass_group),
+        owners_exempt=bool(allow_root or split_users or split_groups),
     )
     check_session_state()
 

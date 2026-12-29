@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import typer
+from rich.markup import escape
 
 from ttp import tor_install
 from ttp.commands._common import (
@@ -41,7 +42,7 @@ def _parse_bypass_users_groups(
     bypass_user: list[str] | None,
     bypass_group: list[str] | None,
 ) -> tuple[list[str], list[str], list[int], list[int]]:
-    """Parse, validate and resolve bypass users and groups to system UIDs/GIDs."""
+    """Parse, validate and resolve the split tunnel's users and groups to UIDs/GIDs, and say what they expose."""
     users: list[str] = []
     if bypass_user:
         for u in bypass_user:
@@ -78,6 +79,11 @@ def _parse_bypass_users_groups(
             _print_error("Invalid Group", f"Group '{g}' does not exist on this system.")
             raise typer.Exit(code=1)
 
+    outside = [f"{kind} {escape(name)}" for kind, names in (("user", users), ("group", groups)) for name in names]
+    if outside:
+        console.print(
+            f"{_PREFIX} [bold yellow]Split tunnel: traffic of {', '.join(outside)} leaves in cleartext, outside Tor.[/]"
+        )
     return users, groups, bypass_uids, bypass_gids
 
 

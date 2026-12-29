@@ -50,7 +50,7 @@ def test_bypass_refuses_to_run_without_setpriv(monkeypatch):
         patch("ttp.commands.admin.state.read_lock", return_value={"pid": 1}),
         patch("ttp.commands.admin.resolve_optional", side_effect=lambda b: None if b == "setpriv" else f"/usr/bin/{b}"),
     ):
-        result = runner.invoke(app, ["bypass", "true"])
+        result = runner.invoke(app, ["split-tunnel", "true"])
     assert result.exit_code == 1
     assert "setpriv" in result.output
 

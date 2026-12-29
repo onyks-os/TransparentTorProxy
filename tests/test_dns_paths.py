@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 import pytest
 
 pytest.importorskip("nse")
@@ -61,3 +63,29 @@ def test_a_refused_tcp_attempt_to_the_lan_resolver_is_on_the_wire() -> None:
     assert dns_paths.names_on_wire([syn], names) == {"lan-tcp"}
     assert dns_paths.names_on_wire([elsewhere], names) == set()
     assert dns_paths.names_on_wire([syn], NAMES) == set()
+
+
+@pytest.mark.parametrize(
+    ("failures", "answered", "circuits"), [(0, True, 0), (1, True, 1), (2, True, 2), (3, False, 2)]
+)
+def test_a_lookup_is_asked_again_through_another_circuit(
+    tmp_path, failures: int, answered: bool, circuits: int
+) -> None:
+    """An exit that fails a lookup fails it again: three attempts on one circuit are one attempt."""
+    asked: list[str] = []
+
+    def execute(command: str, timeout: float | None = None) -> tuple[int, str]:
+        asked.append(command)
+        if "AAAA" in command and "+noshort" not in command:
+            tries = [c for c in asked if "AAAA" in c and "+noshort" not in c]
+            return (1, "") if len(tries) <= failures else (0, "2001:db8::1")
+        return 0, "status: NOTIMP,"
+
+    s = MagicMock(work=tmp_path)
+    s.m.execute.side_effect = execute
+    dns_paths.types(s, "session")
+    assert len(list(tmp_path.glob("unanswered-session-AAAA-*.txt"))) == circuits
+    verdicts = {call.args[0]: call.args[1] for call in s.check.call_args_list}
+    assert verdicts.pop("session: AAAA is answered") is answered
+    assert all(verdicts.values())
+    assert asked.count("ttp refresh 2>&1") == circuits

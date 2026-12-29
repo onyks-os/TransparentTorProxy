@@ -248,7 +248,7 @@ def test_split_tunneling_flow():
             [
                 "ttp",
                 "start",
-                "--bypass-user",
+                "--split-tunnel-user",
                 bypass_user,
                 "--bootstrap-timeout",
                 "300",

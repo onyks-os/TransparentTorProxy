@@ -78,7 +78,7 @@ table inet ttp {
     chain output {                         # nat: rewrite the destination
         type nat hook output priority -150; policy accept;
         meta skuid <tor> accept                   # Tor itself reaches the Internet
-        # bypass users, groups and the ttp bypass cgroup accept here
+        # bypass users, groups and the ttp split-tunnel cgroup accept here
         udp dport 53 dnat ip to 127.0.0.1:9054    # DNS first, before the LAN bypass
         tcp dport 53 dnat ip to 127.0.0.1:9054
         ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } accept
@@ -90,7 +90,7 @@ table inet ttp {
         type filter hook output priority filter; policy accept;
         meta skuid <tor> accept
         # IPv6 not selected (no --ipv6) / no IPv6 loopback: drop all IPv6 here, before any exemption
-        # bypass users, groups and the ttp bypass cgroup accept here
+        # bypass users, groups and the ttp split-tunnel cgroup accept here
         meta skuid <resolved> ip daddr != 127.0.0.1 drop
         # with --ipv6: the kernel's own neighbour discovery accept, a program's reject
         # DNS whose original destination was port 53 but that is not headed
@@ -120,8 +120,8 @@ comments included.
 
 ### Packet Routing Logic
 
-1. **Exemptions**: Tor's own UID, bypass users and groups (`--bypass-user`,
-   `--bypass-group`) and the `ttp bypass` cgroup are accepted in both chains.
+1. **Exemptions**: Tor's own UID, bypass users and groups (`--split-tunnel-user`,
+   `--split-tunnel-group`) and the `ttp split-tunnel` cgroup are accepted in both chains.
    Root is exempt only with `--allow-root`.
 2. **DNS**: UDP and TCP port 53 are redirected to Tor's DNSPort, *before* the LAN
    bypass, so a LAN resolver cannot receive a cleartext query. A connection the

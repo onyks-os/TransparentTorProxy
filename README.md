@@ -89,8 +89,8 @@ Common variations:
 | To | Run | Guide |
 | --- | --- | --- |
 | Reach printers, NAS and other LAN devices directly | `sudo ttp start --lan-bypass` | [Bypass modes](docs/web/tutorials/bypass-basics.md) |
-| Keep one user outside Tor | `sudo ttp start --bypass-user NAME` | [User bypass](docs/web/how-to/user-bypass.md) |
-| Run one command outside Tor | `sudo ttp bypass COMMAND` | [Bypass modes](docs/web/tutorials/bypass-basics.md) |
+| Keep one user outside Tor | `sudo ttp start --split-tunnel-user NAME` | [User bypass](docs/web/how-to/user-bypass.md) |
+| Run one command outside Tor | `sudo ttp split-tunnel COMMAND` | [Bypass modes](docs/web/tutorials/bypass-basics.md) |
 | Connect where Tor is blocked | `sudo ttp start --use-bridges --bridge-file FILE` | [Bridges](docs/web/how-to/bridges.md) |
 | Send IPv6 through Tor instead of blocking it | `sudo ttp start --ipv6` | [IPv6](docs/web/tutorials/ipv6-policy.md) |
 | Require a WireGuard VPN before Tor | `sudo ttp start --require-vpn UUID` | [VPN before Tor](docs/web/how-to/vpn.md) |
@@ -121,6 +121,10 @@ to relax one:
   only repeat the defaults now. They are deprecated in 0.6.0, where they still
   work and print a notice, and **0.8.0 removes them**: a command that uses one
   will then fail.
+
+- `--bypass-user`, `--bypass-group` and `ttp bypass` are now `--split-tunnel-user`,
+  `--split-tunnel-group` and `ttp split-tunnel`. The old names, the only ones 0.5.2
+  has, also work until 0.8.0.
 
 `--no-watchdog`, `--lan-bypass` and `--ipv6` are not deprecated.
 
