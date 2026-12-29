@@ -22,7 +22,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from ttp import ux
-from ttp.firewall.builder import _has_cgroup_bypass_support
+from ttp.firewall.builder import BYPASS_MATCH, _has_cgroup_bypass_support
 from ttp.paths import resolve
 from ttp.watchdog.inotify import (
     IN_DELETE_SELF,
@@ -216,6 +216,25 @@ def test_cgroup_support_detected_when_nft_accepts_the_rule() -> None:
         assert _has_cgroup_bypass_support() is True
     assert run.call_args[0][0][:2] == [resolve("nft"), "--check"]
     assert "socket cgroupv2" in run.call_args.kwargs["input"]
+
+
+def test_the_cgroup_probe_only_asks_and_with_the_rule_the_session_will_use() -> None:
+    """`--check` is what keeps the probe from loading a table on the host."""
+    with patch("subprocess.run", return_value=MagicMock(returncode=0)) as run, patch("pathlib.Path.mkdir") as mkdir:
+        assert _has_cgroup_bypass_support() is True
+    # nft resolves the cgroup's path when it reads the rule, so the cgroup must exist.
+    mkdir.assert_called_once_with(parents=True, exist_ok=True)
+    run.assert_called_once()
+    assert run.call_args.args == ([resolve("nft"), "--check", "-f", "-"],)
+    options = dict(run.call_args.kwargs)
+    assert (
+        options.pop("input").split()
+        == (
+            "table inet ttp_cgroup_test { chain output { type filter hook output priority filter; "
+            f"{BYPASS_MATCH} accept }} }}"
+        ).split()
+    )
+    assert options == {"capture_output": True, "text": True, "timeout": 10}
 
 
 def test_cgroup_support_absent_when_nft_rejects_the_rule() -> None:

@@ -12,7 +12,7 @@ killed / (killed + survived), as measured in #237; mutants of modules not
 listed here ("not checked") are ignored. Exits 1 when a module is below its
 floor or has no mutant at all.
 
-The floors are the scores measured on 2026-12-28,
+The floors are the scores measured on 2026-12-29,
 rounded down to 0.1. They only ratchet up: when a module's score rises, raise
 its floor to the new score, rounded down, in the same PR.
 
@@ -27,12 +27,12 @@ from collections import Counter
 from collections.abc import Collection
 
 FLOORS = {
-    "ttp.firewall.builder": 66.0,
+    "ttp.firewall.builder": 78.0,
     "ttp.firewall.redirected": 86.2,
     "ttp.firewall.emergency": 83.9,
-    "ttp.firewall.runner": 57.3,
+    "ttp.firewall.runner": 58.5,
     "ttp.firewall.verification": 83.6,
-    "ttp.watchdog.integrity": 68.8,
+    "ttp.watchdog.integrity": 80.5,
     "ttp.watchdog.service": 62.1,
     "ttp.watchdog.supervisor": 48.2,
     "ttp.runtime_records": 78.3,

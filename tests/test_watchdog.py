@@ -210,6 +210,37 @@ def test_check_system_integrity_tor_socket_inactive_service(_lock, mock_get_ctrl
     assert "inactive/stopped" in err
 
 
+_ASKED = {"capture_output": True, "text": True, "check": False, "timeout": 10}
+
+
+@pytest.mark.parametrize("answer", ["active", "inactive", "failed", ""])
+@pytest.mark.parametrize(
+    ("unit", "component", "message"),
+    [
+        ("ttp-tor", "tor", "Tor systemd service is inactive/stopped"),
+        ("systemd-resolved", "dns", "systemd-resolved systemd service is inactive/stopped"),
+    ],
+)
+def test_integrity_asks_systemd_about_the_unit_it_depends_on(unit, component, message, answer) -> None:
+    """Without Tor's control socket, and with resolved in use, each unit is asked by its own name."""
+    others = "active\n"
+    with (
+        patch("ttp.dns.RESOLV_CONF", new="/etc/resolv.conf"),
+        patch("ttp.dns._is_mount_point", return_value=True),
+        patch("ttp.state.read_lock", return_value={"dns_backup": {"systemd_resolved": True}, **SESSION}),
+        patch("ttp.firewall.read_counters", return_value={}),
+        patch("ttp.tor_control.get_controller", return_value=None),
+        patch("pathlib.Path.exists", autospec=True, return_value=True) as exists,
+        patch("subprocess.run") as run,
+    ):
+        run.side_effect = lambda args, **_: MagicMock(stdout=f"{answer}\n" if args[-1] == unit else others)
+        result = wd.check_system_integrity()
+    assert result == ((None, None) if answer == "active" else (component, message))
+    assert Path("/run/systemd/resolved.conf.d/ttp.conf") in [call.args[0] for call in exists.call_args_list]
+    asked = [call for call in run.call_args_list if call.args[0][-1] == unit]
+    assert [(call.args[0], call.kwargs) for call in asked] == [([resolve("systemctl"), "is-active", unit], _ASKED)]
+
+
 @patch("ttp.dns.RESOLV_CONF", new="/etc/resolv.conf")
 @patch("ttp.dns._is_mount_point", return_value=True)
 @patch("subprocess.run")
