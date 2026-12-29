@@ -1,7 +1,7 @@
 # TTP – Security Assessment & Threat Model
 
 **Version:** 1.0  
-**Last Updated:** 2026-12-28  
+**Last Updated:** 2026-12-29  
 **Scope:** Transparent Tor Proxy (TTP) v0.6.0  
 **Methodology:** STRIDE per component
 
