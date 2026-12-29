@@ -97,7 +97,7 @@ evaluation and names the component.
 | `dns` | If `systemd-resolved` was active at start: TTP's drop-in `/run/systemd/resolved.conf.d/ttp.conf` still exists and the service is still active. |
 | `firewall` | The `inet ttp` table exists and matches, rule for rule, the fingerprint `ttp start` recorded in the lock. A chain-name check would pass a flushed table, which leaks everything. A lock without a fingerprint fails the check: `ttp start` refuses to record one it cannot read. |
 | `firewall` | Each bypass user and group recorded in the lock still resolves. |
-| `firewall` | The DoT, DoH and un-redirected-DNS reject counters have not moved since the previous check. Those rules are only reachable when the NAT redirect has failed, so a new packet on any of them is an alarm about TTP itself ([ADR 0012](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0012-doh-dot-and-browser-leaks-are-out-of-scope.md)). |
+| `firewall` | The un-redirected TCP and DNS reject counters have not moved since the previous check. Those rules are only reachable when the NAT redirect has failed, so a new packet on either is an alarm about TTP itself ([ADR 0012](https://github.com/onyks-os/TransparentTorProxy/blob/main/docs/decisions/0012-doh-dot-and-browser-leaks-are-out-of-scope.md)). |
 | `tor` | Tor's control socket answers a `GETINFO`; if the socket is unavailable, `ttp-tor.service` is active. |
 
 ---

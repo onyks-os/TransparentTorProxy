@@ -787,7 +787,7 @@ def test_tcp_is_not_allowed_to_escape(ns_sandbox, ttp_ruleset) -> None:
 
 
 def test_dot_is_not_allowed_to_escape(ns_sandbox, ttp_ruleset) -> None:
-    """DNS-over-TLS on 853 is rejected outright rather than proxied."""
+    """DNS-over-TLS on 853 is redirected like any TCP, and never leaves in cleartext."""
     ns, loop = ns_sandbox
     assert_contained(ns, loop, ttp_ruleset, tcp_to(WAN_V4, 853), "DoT to 8.8.8.8:853")
 
@@ -795,8 +795,7 @@ def test_dot_is_not_allowed_to_escape(ns_sandbox, ttp_ruleset) -> None:
 def test_quic_doh_is_not_allowed_to_escape(ns_sandbox, ttp_ruleset) -> None:
     """
     QUIC DoH is the gap NAT cannot close: UDP/443 is not redirected to Tor, so
-    the reject rule in filter_out is the only thing stopping it. 8.8.8.8 is in
-    the ruleset's DoH address set.
+    the catch-all in filter_out is the only thing stopping it.
     """
     ns, loop = ns_sandbox
     assert_contained(ns, loop, ttp_ruleset, udp_to(WAN_V4, 443), "QUIC DoH to 8.8.8.8:443")
@@ -907,9 +906,8 @@ def test_icmp_is_attributed_to_a_reject(ns_sandbox, ttp_ruleset) -> None:
     #
     # Two accepted forms, because the catch-all carries a named counter since
     # the counters landed and an exact match on "reject" broke the moment it
-    # did. `cleartext_rejected` names that one rule and nothing else: the DoT
-    # and DoH rejects carry `dot_rejected` and `doh_rejected`, so neither can
-    # satisfy this assertion in the catch-all's place.
+    # did. The alarm on un-redirected TCP carries `tcp_unredirected_rejected`,
+    # so it cannot satisfy this assertion in the catch-all's place.
     matched = _matched_rules(events)
     assert any(text.strip() == "reject" or "cleartext_rejected" in text for text in matched), (
         f"the ICMP echo was not attributed to the catch-all reject. Rules that matched: {matched or 'none'}"

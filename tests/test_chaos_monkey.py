@@ -523,7 +523,7 @@ _FILTER_OUT = """table inet ttp {
 \tchain filter_out { # handle 5
 \t\ttype filter hook output priority filter; policy accept;
 \t\tmeta skuid 110 accept # handle 31
-\t\ttcp dport 853 counter name "dot_rejected" reject # handle 58
+\t\tmeta l4proto tcp ct state new counter name "tcp_unredirected_rejected" reject with tcp reset # handle 58
 \t\tcounter name "cleartext_rejected" reject # handle 64
 \t}
 }

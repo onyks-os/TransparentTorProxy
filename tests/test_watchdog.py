@@ -210,6 +210,37 @@ def test_check_system_integrity_tor_socket_inactive_service(_lock, mock_get_ctrl
     assert "inactive/stopped" in err
 
 
+_ASKED = {"capture_output": True, "text": True, "check": False, "timeout": 10}
+
+
+@pytest.mark.parametrize("answer", ["active", "inactive", "failed", ""])
+@pytest.mark.parametrize(
+    ("unit", "component", "message"),
+    [
+        ("ttp-tor", "tor", "Tor systemd service is inactive/stopped"),
+        ("systemd-resolved", "dns", "systemd-resolved systemd service is inactive/stopped"),
+    ],
+)
+def test_integrity_asks_systemd_about_the_unit_it_depends_on(unit, component, message, answer) -> None:
+    """Without Tor's control socket, and with resolved in use, each unit is asked by its own name."""
+    others = "active\n"
+    with (
+        patch("ttp.dns.RESOLV_CONF", new="/etc/resolv.conf"),
+        patch("ttp.dns._is_mount_point", return_value=True),
+        patch("ttp.state.read_lock", return_value={"dns_backup": {"systemd_resolved": True}, **SESSION}),
+        patch("ttp.firewall.read_counters", return_value={}),
+        patch("ttp.tor_control.get_controller", return_value=None),
+        patch("pathlib.Path.exists", autospec=True, return_value=True) as exists,
+        patch("subprocess.run") as run,
+    ):
+        run.side_effect = lambda args, **_: MagicMock(stdout=f"{answer}\n" if args[-1] == unit else others)
+        result = wd.check_system_integrity()
+    assert result == ((None, None) if answer == "active" else (component, message))
+    assert Path("/run/systemd/resolved.conf.d/ttp.conf") in [call.args[0] for call in exists.call_args_list]
+    asked = [call for call in run.call_args_list if call.args[0][-1] == unit]
+    assert [(call.args[0], call.kwargs) for call in asked] == [([resolve("systemctl"), "is-active", unit], _ASKED)]
+
+
 @patch("ttp.dns.RESOLV_CONF", new="/etc/resolv.conf")
 @patch("ttp.dns._is_mount_point", return_value=True)
 @patch("subprocess.run")
@@ -774,20 +805,18 @@ def test_generated_unit_omits_the_drop_when_the_account_is_absent() -> None:
 
 
 # ---------------------------------------------------------------------------
-# A DoH/DoT reject that fired is an alarm about TTP, not about the user.
+# An un-redirected reject that fired is an alarm about TTP, not about the user.
 #
-# Per ADR 0012, `nat output` rewrites a non-bypassed process's destination to
-# 127.0.0.1 before filter_out runs, so `ip daddr { ... }` cannot match; and a
-# bypassed process is accepted above these rules. The only way either fires is
-# that the redirect the whole design rests on did not happen.
+# `nat output` rewrites a non-bypassed process's destination to 127.0.0.1 before
+# filter_out runs, and a bypassed process is accepted above these rules. The only
+# way either fires is that the redirect the whole design rests on did not happen.
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("counter", "expected"),
     [
-        pytest.param("doh_rejected", "DoH", id="doh"),
-        pytest.param("dot_rejected", "DoT", id="dot"),
+        pytest.param("tcp_unredirected_rejected", "TCP", id="unredirected-tcp"),
         pytest.param("dns_unredirected_rejected", "DNS", id="unredirected-dns"),
     ],
 )
@@ -852,16 +881,16 @@ def test_a_count_that_moved_again_is_an_alarm_about_the_new_packets() -> None:
 @pytest.mark.parametrize(("after_reset", "alarms"), [(2, True), (0, False)], ids=["counted-again", "still-zero"])
 def test_a_count_that_went_down_was_reset_and_counts_from_zero(after_reset: int, alarms: bool) -> None:
     """A reloaded table starts its counters at zero; the new value is all new."""
-    _check_with_counters({"doh_rejected": 5})
-    component, _ = _check_with_counters({"doh_rejected": after_reset})
+    _check_with_counters({"tcp_unredirected_rejected": 5})
+    component, _ = _check_with_counters({"tcp_unredirected_rejected": after_reset})
     assert (component == "firewall") is alarms
 
 
 def test_an_unreadable_reading_does_not_move_the_baseline() -> None:
     """Otherwise the next successful read would report old packets as new."""
-    _check_with_counters({"dot_rejected": 3})
+    _check_with_counters({"tcp_unredirected_rejected": 3})
     _check_with_counters({})
-    assert _check_with_counters({"dot_rejected": 3})[0] != "firewall"
+    assert _check_with_counters({"tcp_unredirected_rejected": 3})[0] != "firewall"
 
 
 def test_counters_that_cannot_be_read_are_not_an_integrity_failure() -> None:

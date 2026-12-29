@@ -217,7 +217,7 @@ TTP creates a dedicated, isolated nftables table that does not interfere with an
 7. LAN bypass (only with `--lan-bypass`): accept RFC 1918, link-local and IPv6 unique-local/link-local destinations
 8. Accept loopback destinations, and destinations that are the host's own addresses (`fib daddr type local`)
 8b. Reset any other TCP connection opened before `ttp start`, answered or not, off the alarm counters below. Counted as `cleartext_rejected`
-9. Reject `tcp dport 853` and known DoH resolver IPs on 443 (TCP and UDP). Defence in depth only: a non-bypassed connection has already been redirected to `127.0.0.1` by `nat output`, so these fire only if that redirect failed. Counted as `dot_rejected` / `doh_rejected`
+9. Reset any other new TCP connection, whatever its destination. `nat output` has already redirected a non-bypassed connection to `127.0.0.1`, so this fires only if that redirect failed. Counted as `tcp_unredirected_rejected`
 10. **Kill-Switch**: reject everything else - TCP with a reset, so a connection opened before `ttp start` ends at its next packet; all other protocols with ICMP. Counted as `cleartext_rejected`
 
 ### 3.2 DNS Subsystem

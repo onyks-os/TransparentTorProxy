@@ -203,24 +203,14 @@ def _build_ruleset(
         else ""
     )
 
-    # DoH IP blocks (TCP & QUIC/UDP 443)
-    doh_ips_v4 = "{ 1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220 }"
-    # The alarm counters (doh_rejected, dot_rejected, dns_unredirected_rejected)
+    # The alarm counters (tcp_unredirected_rejected, dns_unredirected_rejected)
     # must be unreachable while the redirect works. Only the first packet of a new
     # connection in its original direction can show that: a flow opened before
     # `ttp start` never passes NAT, and stays `new` until it is answered (the rule
-    # at 4b takes its packets), and the host's reply to an inbound packet from
-    # port 853 or a spoofed DoH address is not a query. UDP is never redirected, so a QUIC
-    # datagram to a DoH address is ordinary blocked cleartext, not an alarm.
+    # at 4b takes its packets), and the host's reply to an inbound packet is not a
+    # connection of its own. UDP is never redirected, so it is ordinary blocked
+    # cleartext, not an alarm.
     new_conn = "ct state new ct direction original"
-    doh_reject_ipv4 = f'ip daddr {doh_ips_v4} tcp dport 443 {new_conn} counter name "doh_rejected" reject'
-    quic_doh_reject_ipv4 = f'ip daddr {doh_ips_v4} udp dport 443 counter name "cleartext_rejected" reject'
-    doh_reject_ipv6 = ""
-    quic_doh_reject_ipv6 = ""
-    if ipv6_avail:
-        doh_ips_v6 = "{ 2606:4700:4700::1111, 2606:4700:4700::1001, 2001:4860:4860::8888, 2001:4860:4860::8844, 2620:fe::fe, 2620:fe::9, 2620:0:ccc::2, 2620:0:ccd::2 }"
-        doh_reject_ipv6 = f'ip6 daddr {doh_ips_v6} tcp dport 443 {new_conn} counter name "doh_rejected" reject'
-        quic_doh_reject_ipv6 = f'ip6 daddr {doh_ips_v6} udp dport 443 counter name "cleartext_rejected" reject'
 
     return f"""
     table inet ttp {{
@@ -230,8 +220,7 @@ def _build_ruleset(
         # should be unreachable ever did.
         counter dns_redirected {{ }}
         counter tcp_redirected {{ }}
-        counter dot_rejected {{ }}
-        counter doh_rejected {{ }}
+        counter tcp_unredirected_rejected {{ }}
         counter cleartext_rejected {{ }}
         counter dns_unredirected_rejected {{ }}
 
@@ -370,23 +359,13 @@ def _build_ruleset(
             # retransmitted SYN would otherwise trip. The reset is the one of rule 8.
             meta l4proto tcp {known_conn} counter name "cleartext_rejected" reject with tcp reset
 
-            # 5. DoT (DNS-over-TLS) Leak Prevention: Block direct connections to port 853.
-            tcp dport 853 {new_conn} counter name "dot_rejected" reject
-
-            # 6. DoH (DNS-over-HTTPS) & QUIC: defence in depth against a failed NAT redirect.
-            #
-            # These are NOT how TTP protects against DoH, and the blocklist is not the mechanism -
-            # see ADR 0012. For a non-bypassed process, nat output (priority -150) has already
-            # rewritten the destination to 127.0.0.1 before filter_out runs, so `ip daddr {{ ... }}`
-            # no longer matches: the rule fires only if that redirect failed, which is the case it
-            # exists for. Bypassed processes are accepted at 1b above, so these rules never apply to
-            # them either - an earlier version of this comment claimed they did, and was wrong.
-            # The UDP rules cover QUIC DoH, which NAT does not redirect; the catch-all at 8 would
-            # reject those anyway, so they buy a more specific rejection rather than a new guarantee.
-            {doh_reject_ipv4}
-            {doh_reject_ipv6}
-            {quic_doh_reject_ipv4}
-            {quic_doh_reject_ipv6}
+            # 5. Un-redirected TCP: for a non-bypassed process nat output (priority -150) has
+            # already rewritten the destination to 127.0.0.1, which rule 4 accepted, and
+            # whoever skips the redirect was accepted above too. So a new connection gets here
+            # only if the redirect failed, whatever its destination: the watchdog treats a
+            # count as an alarm. It would be refused at 8 anyway; this rule says why.
+            # DoH and DoT need no rule of their own (ADR 0012).
+            meta l4proto tcp {new_conn} counter name "tcp_unredirected_rejected" reject with tcp reset
 
             # 7. (The IPv6 kill-switch used to live here, after every exemption above, which
             # meant it never saw a packet from a bypassed principal. It is now at 1a.)
