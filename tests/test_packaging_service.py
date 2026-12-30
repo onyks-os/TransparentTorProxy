@@ -45,7 +45,9 @@ def test_the_session_is_not_stopped_at_shutdown():
     """`ttp stop` opens the host: at shutdown other programs, and the network, are still up."""
     assert _values("DefaultDependencies") == ["no"]
     assert "shutdown.target" not in " ".join(line for line in UNIT.splitlines() if not line.startswith("#"))
-    assert _values("Requires") == ["sysinit.target"], "what DefaultDependencies=no takes away"
+    assert _values("Wants") == ["sysinit.target"], "what DefaultDependencies=no takes away"
+    for passes_the_stop_on in ("Requires", "BindsTo", "PartOf", "Requisite"):
+        assert _values(passes_the_stop_on) == [], "the shutdown stops every target"
 
 
 def test_an_rpm_upgrade_does_not_restart_the_session():

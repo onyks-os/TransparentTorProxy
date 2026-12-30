@@ -16,7 +16,8 @@ After=network.target
 # this line systemd adds a conflict with shutdown.target; the rest of what it adds is
 # written out here.
 DefaultDependencies=no
-Requires=sysinit.target
+# Not Requires=: the shutdown stops this target, and would stop the session with it.
+Wants=sysinit.target
 After=sysinit.target basic.target
 Before=multi-user.target
 
