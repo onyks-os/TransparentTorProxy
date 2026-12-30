@@ -320,3 +320,9 @@ def restore_signal_handlers():
     yield
     for signum, handler in saved.items():
         signal.signal(signum, handler)
+
+
+@pytest.fixture(autouse=True)
+def no_tor_among_the_hosts_processes(monkeypatch: pytest.MonkeyPatch):
+    """The ruleset names the cgroup of Tor's processes: a test sets it, and never finds the host's."""
+    monkeypatch.setattr("ttp.firewall.runner._tor_cgroup", lambda _uid: "")
