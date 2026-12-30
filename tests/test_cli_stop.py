@@ -684,3 +684,30 @@ def test_restore_only_blocks_tor_ports_before_tor_stops():
         result = runner.invoke(app, ["stop", "--restore-only"])
     assert result.exit_code == 0, result.output
     assert order[:4] == ["lockdown 123", "block 9141 9154", "graceful", "stop_tor"]
+
+
+@pytest.mark.parametrize("code", [9, 1], ids=["notification-failed", "dns-not-restored"])
+@patch("ttp.commands.stop_restart.start_command")
+@patch("time.sleep")
+def test_restart_goes_on_when_the_old_session_is_gone(_sleep, mock_start, code):
+    """Ending there left the host in cleartext because a desktop notification had failed."""
+    lock = {"pid": 1234}
+
+    def stop():
+        nonlocal lock
+        lock = None
+        raise typer.Exit(code=code)
+
+    with patch("ttp.state.read_lock", side_effect=lambda **_: lock), patch("ttp.commands.stop_restart._do_stop", stop):
+        result = runner.invoke(app, ["restart"])
+    assert mock_start.call_count == 1
+    assert result.exit_code == 0
+
+
+@patch("ttp.commands.stop_restart.start_command")
+@patch("ttp.commands.stop_restart._do_stop", side_effect=typer.Exit(code=8))
+@patch("ttp.state.read_lock", return_value={"pid": 1234})
+def test_restart_ends_when_the_old_session_was_kept(_read, _stop, mock_start):
+    result = runner.invoke(app, ["restart"])
+    assert result.exit_code == 8
+    assert mock_start.call_count == 0

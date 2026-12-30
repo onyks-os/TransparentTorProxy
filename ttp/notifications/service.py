@@ -311,7 +311,9 @@ def emit(lock: dict[str, Any], event: str, *, wait: bool = True) -> Result:
         )
     except TimeoutError:
         receipt = {"state": "unconfirmed", "reason": "notifications.agent_timeout", "event": event}
-    except (OSError, ValueError, NotificationError):
+    except Exception:
+        # The agent is not root and its answer can be malformed in any way: whatever that
+        # raises here must not stop root's teardown or restart halfway.
         receipt = {"state": "failed", "reason": "notifications.agent_unavailable", "event": event}
     result = Result()
     if wait and receipt["state"] == "pending":

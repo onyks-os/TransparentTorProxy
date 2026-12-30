@@ -1007,3 +1007,41 @@ def test_the_written_unit_and_the_stop_client_agree(temp_watchdog_path):
     assert service._unit_stop_timeout() >= service.DEFAULT_STOP_TIMEOUT
     line = next(x for x in temp_watchdog_path.read_text().splitlines() if x.startswith("TimeoutStopSec="))
     assert service._unit_stop_timeout() == max(float(line.split("=")[1]), service.DEFAULT_STOP_TIMEOUT)
+
+
+@patch("ttp.dns.RESOLV_CONF", new="/etc/resolv.conf")
+@patch("ttp.dns._is_mount_point", return_value=True)
+@patch("subprocess.run")
+@patch("ttp.state.read_lock", return_value=SESSION)
+def test_a_tor_too_busy_to_answer_is_a_failure_of_tor(_lock, mock_run, _mount):
+    """As a timeout of the whole check it cut the host off at once, without a restart of Tor."""
+    import time
+
+    mock_run.return_value = MagicMock(stdout="table inet ttp {\n  chain filter_out {}\n}\n", returncode=0)
+    with (
+        patch("ttp.tor_control.get_controller", side_effect=lambda: time.sleep(5)),
+        patch("ttp.watchdog.integrity.TOR_ANSWER_TIMEOUT", 0.05),
+    ):
+        component, why = wd.check_system_integrity()
+    assert component == "tor"
+    assert "did not answer" in why
+
+
+def test_a_check_inside_another_keeps_the_outer_deadline():
+    import signal
+    import time
+
+    from ttp.watchdog.progress import CheckDeadline, bounded_check
+
+    def outer():
+        with pytest.raises(CheckDeadline):
+            bounded_check(lambda: time.sleep(5), 0.05)
+        time.sleep(5)
+
+    began = time.monotonic()
+    with pytest.raises(CheckDeadline):
+        bounded_check(outer, 0.3)
+    assert 0.25 < time.monotonic() - began < 2
+    with pytest.raises(CheckDeadline):
+        bounded_check(lambda: bounded_check(lambda: time.sleep(5), 60), 0.1)
+    assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)

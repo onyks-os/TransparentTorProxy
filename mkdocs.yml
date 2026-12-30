@@ -70,8 +70,10 @@ markdown_extensions:
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
-          class: mermaid
-          format: !!python/name:pymdownx.superfences.fence_code_format
+          # Not `mermaid`: on that class the theme loads its own copy from a CDN, at a
+          # floating version and without an integrity check.
+          class: ttp-mermaid
+          format: !!python/name:pymdownx.superfences.fence_div_format
   - pymdownx.highlight:
       anchor_linenums: true
       line_spans: __span

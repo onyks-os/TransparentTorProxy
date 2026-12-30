@@ -13,6 +13,7 @@ from typing import Any, Optional
 
 from ttp import apparmor
 from ttp.exceptions import TorError
+from ttp.firewall.builder import TOR_SLICE
 from ttp.paths import resolve, resolve_optional
 from ttp.redact import redact_bridge_data
 from ttp.tor_config import TOR_CACHE_DIR, TOR_RUNTIME_DIR, generate_torrc
@@ -84,6 +85,9 @@ Description=TTP Managed Tor Instance
 After=network.target
 
 [Service]
+# A slice of its own, so that the firewall can tell Tor's sockets from any other
+# program's on the DNSPort. The slice outlives a restart of this unit.
+Slice={TOR_SLICE}
 # Type=notify, not simple: a simple unit reports success the moment the process
 # is forked, so a Tor that dies while parsing its config - an unbindable
 # listener, an unusable DataDirectory - was reported as a successful start and
@@ -100,11 +104,9 @@ Type=notify
 NotifyAccess=all
 # Ensure directories exist and have correct permissions via privileged ExecStartPre
 ExecStartPre=+/bin/mkdir -p {TOR_CACHE_DIR} {TOR_RUNTIME_DIR}
-# Not a recursive chown: the Tor account writes these trees, and a hard link it made
-# there to a root file would hand that file over. Symlinks and files with more
-# than one link keep their owner. Tor's processes are gone at this point (the
-# unit's control group), so nothing swaps an entry between test and chown.
-ExecStartPre=+/usr/bin/find {TOR_CACHE_DIR} {TOR_RUNTIME_DIR} -xdev ! -type l ( -type d -o -links 1 ) -exec /bin/chown {tor_user}:{tor_user} {{}} +
+# Nothing below that directory is changed by name: the Tor account writes there, and
+# another process of that account could swap an entry for a link to a root file.
+# `ttp start` gives it the directories and the torrc through open descriptors.
 ExecStartPre=+/bin/chown {tor_user}:{tor_user} {TOR_CACHE_DIR.parent}
 ExecStartPre=+/bin/chmod 0700 {TOR_CACHE_DIR.parent}
 

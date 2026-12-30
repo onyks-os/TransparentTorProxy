@@ -13,16 +13,52 @@ from ttp.virtual_addresses import VIRTUAL_IPV4, VIRTUAL_IPV6
 BYPASS_CGROUP = "ttp.slice/ttp-bypass.slice"
 BYPASS_MATCH = f'socket cgroupv2 level 2 "{BYPASS_CGROUP}"'
 
+#: The slice ttp-tor.service runs in, and its cgroup from the cgroup root.
+TOR_SLICE = "ttp-tor.slice"
+TOR_CGROUP = f"ttp.slice/{TOR_SLICE}"
 
-def _has_cgroup_bypass_support() -> bool:
-    """Check if the kernel supports cgroupv2 socket bypass by testing a dummy rule.
+
+def _cgroup_match(cgroup: str) -> str:
+    """The nftables expression for a socket's ancestor at the depth of *cgroup*, with its path."""
+    return f'socket cgroupv2 level {cgroup.count("/") + 1} "{cgroup}"'
+
+
+def _tor_cgroup(tor_uid: int) -> str:
+    """The cgroup that holds every process of the Tor account, or ``""``.
+
+    ttp-tor.service has a slice of its own. An external Tor is a system service
+    on most hosts, and its own cgroup is replaced when it restarts:
+    ``system.slice`` stays, and keeps login sessions out. Anything else (a Tor
+    started by hand, a kernel without cgroup v2) has no stable cgroup to name.
+    """
+    from pathlib import Path
+
+    found = []
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            # Not the owner of the directory: Tor forbids debuggers, and root owns it then.
+            status = (process / "status").read_text()
+            if f"\nUid:\t{tor_uid}\t" not in status:
+                continue
+            found += [ln[4:] for ln in (process / "cgroup").read_text().splitlines() if ln.startswith("0::/")]
+        except OSError:
+            continue  # the process ended meanwhile
+    if any(path.startswith(f"{TOR_CGROUP}/") for path in found):
+        return TOR_CGROUP
+    if found and all(path.startswith("system.slice/") for path in found):
+        return "system.slice"
+    return ""
+
+
+def _has_cgroup_bypass_support(cgroup: str = BYPASS_CGROUP) -> bool:
+    """Check if the kernel supports cgroupv2 socket matching by testing a dummy rule for *cgroup*.
 
     Returns:
         bool: True if ``nft --check`` succeeds for cgroupv2 matching rules, False otherwise.
     """
     from pathlib import Path
 
-    cgroup_path = Path("/sys/fs/cgroup") / BYPASS_CGROUP
+    cgroup_path = Path("/sys/fs/cgroup") / cgroup
     try:
         cgroup_path.mkdir(parents=True, exist_ok=True)
     except Exception:
@@ -32,7 +68,7 @@ def _has_cgroup_bypass_support() -> bool:
     table inet ttp_cgroup_test {{
         chain output {{
             type filter hook output priority filter;
-            {BYPASS_MATCH} accept
+            {_cgroup_match(cgroup)} accept
         }}
     }}
     """
@@ -64,6 +100,7 @@ def _build_ruleset(
     resolved_uid: int | None,
     cgroup_bypass: bool,
     vpn_transport: str = "",
+    tor_cgroup: str = "",
 ) -> str:
     """Build and return the nftables ruleset string for the TTP session.
 
@@ -88,6 +125,8 @@ def _build_ruleset(
         bypass_gids: Optional list of GIDs exempted from transparent proxying.
         resolved_uid: Optional UID of ``systemd-resolved`` to enforce fail-closed DNS drops.
         cgroup_bypass: If True, enables cgroupv2 socket bypass for ``ttp-bypass.slice``.
+        tor_cgroup: The cgroup Tor's sockets belong to; only they receive DNS on the DNSPort.
+            Empty when it is not known: then the rule is left out.
 
     Returns:
         str: Rendered nftables ruleset string ready for ``nft -f``.
@@ -177,6 +216,13 @@ def _build_ruleset(
         if ipv6_avail
         else ""
     )
+    # The sport rule of filter_out stops another listener's answer, but a UDP query is
+    # delivered without one. With no socket at all the rule does not match, and the
+    # sender still gets the kernel's port unreachable.
+    foreign_dns_listener = ""
+    if tor_cgroup:
+        match = _cgroup_match(tor_cgroup).replace(' "', ' != "')
+        foreign_dns_listener = f'iifname "lo" udp dport {dns_port} {match} drop'
     loopback_in_ipv6 = 'iifname != "lo" ip6 daddr ::1 drop' if ipv6_avail else ""
 
     # DNS that reaches filter_out without having been redirected (#29). Keyed on
@@ -410,6 +456,9 @@ def _build_ruleset(
             type filter hook input priority filter; policy accept;
             iifname != "lo" ip daddr 127.0.0.0/8 drop
             {loopback_in_ipv6}
+            # The DNSPort is unprivileged: while Tor does not hold it, a local user can bind
+            # it. DNS queries are delivered to Tor's own sockets only.
+            {foreign_dns_listener}
         }}
     }}
     """

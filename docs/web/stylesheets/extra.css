@@ -18,7 +18,7 @@
 /*
  * Mermaid diagram sizing — prevent diagrams from overflowing their container.
  */
-.mermaid {
+.ttp-mermaid {
     max-width: 100%;
     overflow-x: auto;
 }

@@ -33,7 +33,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import observer
-from scenario import AGENTS, DISTROS, TRANSPORTS, Scenario, log, no_session_left, scenario
+from scenario import AGENTS, DISTROS, HERE, TRANSPORTS, Scenario, log, no_session_left, scenario
 
 STARTED = (0, 3)
 NEW_NETWORK, FIRST_NETWORK = "user,net=192.168.77.0/24", "user"
@@ -59,6 +59,21 @@ def start(s: Scenario, name: str) -> bool:
     (s.work / f"start-{name}.log").write_text(out)
     s.check(f"{name}: started", status in STARTED, f"ttp start exited {status}")
     return status in STARTED
+
+
+def start_unit(s: Scenario, name: str) -> bool:
+    """A session of the packaged ttp.service, which systemd could stop at shutdown and `ttp start` alone is not."""
+    unit = (HERE.parents[2] / "packaging/ttp.service").read_text()
+    path = s.m.succeed("command -v ttp").strip()
+    unit = unit.replace("/usr/bin/ttp", path).replace("--quiet start", "--quiet start --bootstrap-timeout 300")
+    (s.work / "ttp.service").write_text(unit)
+    s.m.copy_from_host(s.work / "ttp.service", "/etc/systemd/system/ttp.service")
+    status, out = s.m.execute(
+        "systemctl daemon-reload && systemctl start ttp 2>&1 && systemctl is-active ttp", timeout=600
+    )
+    (s.work / f"start-{name}.log").write_text(out + s.m.execute("journalctl -u ttp --no-pager")[1])
+    s.check(f"{name}: started by ttp.service", status == 0, f"systemctl exited {status}")
+    return status == 0
 
 
 def power_off(s: Scenario, phase: str) -> tuple[Any, list[Any]]:
@@ -159,7 +174,7 @@ def main() -> int:
         s.planted("a table deleted before a suspend leaks", code == observer.FAIL, reason)
 
         log("power-off with an active session")
-        if not start(s, "power-off"):
+        if not start_unit(s, "power-off"):
             return 1
         report, packets = power_off(s, "poweroff")
     code, reason = s.reading(observer.judge_power_off, "poweroff", "contained", report, packets, TRANSPORTS)

@@ -11,8 +11,12 @@ from typing import Optional
 
 from ttp import dns, firewall, state, tor_control
 from ttp.paths import resolve
+from ttp.watchdog.progress import CheckDeadline, bounded_check
 
 logger = logging.getLogger("ttp")
+
+#: How long Tor may take to answer on its control socket, in seconds.
+TOR_ANSWER_TIMEOUT = 4
 
 #: Leak-reject counter readings from the previous check. The counters are
 #: cumulative, so alarming on their absolute value would fail every later check
@@ -156,7 +160,17 @@ def check_system_integrity() -> tuple[Optional[str], Optional[str]]:  # noqa: C9
                 f"is only reachable when the NAT redirect has failed",
             )
 
-    # 3. Tor Connection check: perform an *active* query to the control socket
+    # 3. Tor. Its own deadline, inside the one of the whole check: a Tor too busy to
+    # answer (any local user can open connections until it is) is a failure of Tor, which
+    # is restarted once, and not of the watchdog, which cuts the session off at once.
+    try:
+        return bounded_check(_check_tor, TOR_ANSWER_TIMEOUT)
+    except CheckDeadline:
+        return "tor", f"Tor did not answer within {TOR_ANSWER_TIMEOUT} s"
+
+
+def _check_tor() -> tuple[Optional[str], Optional[str]]:
+    """Query Tor's control socket, or systemd when it is not there: ``("tor", why)`` if Tor is not working."""
     ctrl = tor_control.get_controller()
     if ctrl is not None:
         try:
