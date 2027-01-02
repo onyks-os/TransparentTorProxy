@@ -1390,13 +1390,17 @@ def test_only_tors_cgroup_receives_dns_on_the_dns_port(cgroup: str, match: str):
 def test_tors_cgroup_is_named_only_when_it_holds_every_tor(tmp_path, processes, expected):
     from ttp.firewall import builder
 
-    for pid, (uid, cgroup) in processes.items():
+    # Another account's process and one that has ended come first: the search goes on after both.
+    for pid, (uid, cgroup) in {"01": (1000, "/user.slice/user-1000.slice/a.scope"), **processes}.items():
         (tmp_path / pid).mkdir()
         (tmp_path / pid / "status").write_text(f"Name:\ttor\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
         (tmp_path / pid / "cgroup").write_text(f"0::{cgroup}\n")
-    (tmp_path / "99").mkdir()  # ended between the listing and the read
-    with patch("pathlib.Path.glob", return_value=sorted(tmp_path.iterdir())):
+    (tmp_path / "00").mkdir()
+    listing = MagicMock(**{"glob.return_value": sorted(tmp_path.iterdir())})
+    with patch("pathlib.Path", return_value=listing) as path:
         assert builder._tor_cgroup(110) == expected
+    path.assert_called_once_with("/proc")
+    listing.glob.assert_called_once_with("[0-9]*")
 
 
 @pytest.mark.parametrize("supported", [True, False])
@@ -1405,8 +1409,12 @@ def test_the_dns_port_rule_needs_the_kernels_support(_pwd, supported):
     with (
         patch("ttp.firewall.runner._run_nft"),
         patch("ttp.firewall.runner._run_nft_string") as load,
-        patch("ttp.firewall.runner._tor_cgroup", return_value="system.slice"),
-        patch("ttp.firewall.runner._has_cgroup_bypass_support", return_value=supported),
+        patch("ttp.firewall.runner._tor_cgroup", return_value="system.slice") as find,
+        patch("ttp.firewall.runner._has_cgroup_bypass_support", return_value=supported) as probe,
     ):
         apply_rules(tor_user="debian-tor")
-    assert ('level 1 != "system.slice" drop' in load.call_args.args[0]) is supported
+    find.assert_called_once_with(110)
+    assert ("system.slice",) in [asked.args for asked in probe.call_args_list]
+    ruleset = load.call_args.args[0]
+    assert ('udp dport 9054 socket cgroupv2 level 1 != "system.slice" drop' in ruleset) is supported
+    assert ("udp dport 9054 socket cgroupv2" in ruleset) is supported

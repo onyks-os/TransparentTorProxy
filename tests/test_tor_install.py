@@ -1027,3 +1027,58 @@ def test_the_torrc_is_given_to_the_tor_account_through_its_descriptor(tmp_path: 
     with patch.object(tor_config.pwd, "getpwnam", return_value=MagicMock(pw_uid=123)):
         tor_config._write_private(torrc, "SocksPort 0\n", "tor")
     assert given == [(torrc.stat().st_ino, 123, -1)]
+
+
+def test_the_torrc_is_utf8_in_any_locale(tmp_path: Path):
+    with patch.object(tor_config.os, "fdopen", wraps=os.fdopen) as opened:
+        tor_config._write_private(tmp_path / "torrc", "# \u00e8\n", "no-such-user")
+    assert opened.call_args.kwargs["encoding"].lower() == "utf-8"
+    assert (tmp_path / "torrc").read_bytes() == b"# \xc3\xa8\n"
+
+
+def test_the_torrc_opens_nothing_a_child_can_inherit_or_a_link_can_redirect(tmp_path: Path):
+    with patch.object(tor_config.os, "open", wraps=os.open) as opened:
+        tor_config._write_private(tmp_path / "torrc", "SocksPort 0\n", "no-such-user")
+    directory, torrc = (opening.args[1] for opening in opened.call_args_list)
+    assert directory == os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    assert torrc == os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+@pytest.mark.parametrize(("with_group", "gid"), [(True, 456), (False, -1)])
+@pytest.mark.parametrize("refused", [None, OSError("read-only")])
+def test_a_directory_is_given_to_tor_through_its_descriptor(
+    tmp_path: Path, _chown_without_root, with_group: bool, gid: int, refused
+):
+    given = []
+
+    def fchown(fd, uid, group):
+        given.append((os.fstat(fd).st_ino, uid, group))
+        if refused:
+            raise refused
+
+    _chown_without_root.side_effect = fchown
+    path = tmp_path / "data"
+    path.mkdir(mode=0o755)
+    with (
+        patch.object(tor_config.pwd, "getpwnam", side_effect={"tor": MagicMock(pw_uid=123)}.__getitem__),
+        patch.object(tor_config.grp, "getgrnam", side_effect={"tor": MagicMock(gr_gid=456)}.__getitem__),
+        patch.object(tor_config.os, "close", wraps=os.close) as close,
+    ):
+        tor_config._give_dir_to_tor(path, "tor", with_group=with_group)
+    assert given == [(path.stat().st_ino, 123, gid)]
+    assert path.stat().st_mode & 0o7777 == 0o700
+    assert close.call_count == 1
+
+
+def test_a_directory_is_not_given_to_an_unknown_account_or_through_a_link(tmp_path: Path, _chown_without_root):
+    with patch.object(tor_config.pwd, "getpwnam", side_effect=KeyError("no-such-user")):
+        tor_config._give_dir_to_tor(tmp_path / "new", "no-such-user", with_group=True)
+    assert (tmp_path / "new").stat().st_mode & 0o7777 == 0o700
+    target = tmp_path / "target"
+    target.mkdir()
+    target.chmod(0o755)
+    (tmp_path / "link").symlink_to(target)
+    with pytest.raises(OSError):
+        tor_config._give_dir_to_tor(tmp_path / "link", "root", with_group=False)
+    assert target.stat().st_mode & 0o7777 == 0o755
+    assert _chown_without_root.call_args_list == []
