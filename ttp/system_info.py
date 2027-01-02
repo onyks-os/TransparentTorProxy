@@ -261,7 +261,8 @@ def collect_diagnostics() -> dict[str, str]:
             ctrl_info = f"Connected but error getting info: {e}"
     else:
         ctrl_info = "Could not connect to Tor ControlSocket or ControlPort."
-    results["control_interface"] = ctrl_info
+    # After a connection problem the bootstrap phase names the relay or bridge.
+    results["control_interface"] = redact_bridge_data(ctrl_info)
 
     # 7. TTP Internal
     from ttp.tor_detect import detect_tor  # local import to avoid circular dependency

@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import signal
 import socket
+import time
 from collections.abc import Callable
 from types import FrameType
 from typing import NoReturn, TypeVar
@@ -34,12 +35,17 @@ def bounded_check(operation: Callable[[], T], timeout: float) -> T:
         raise CheckDeadline()
 
     previous = signal.signal(signal.SIGALRM, expire)
-    timer = signal.setitimer(signal.ITIMER_REAL, timeout)
+    outer, interval = signal.getitimer(signal.ITIMER_REAL)
+    started = time.monotonic()
+    # Inside another bounded check, neither its deadline nor its clock is extended.
+    signal.setitimer(signal.ITIMER_REAL, min(timeout, outer) if outer else timeout)
     try:
         return operation()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, *timer)
+        signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
+        if outer:
+            signal.setitimer(signal.ITIMER_REAL, max(outer - (time.monotonic() - started), 0.001), interval)
 
 
 def notify_progress(*, ready: bool = False) -> None:

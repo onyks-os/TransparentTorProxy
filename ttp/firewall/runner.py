@@ -12,7 +12,7 @@ import subprocess
 from typing import Any
 
 from ttp.exceptions import FirewallError
-from ttp.firewall.builder import _build_ruleset, _has_cgroup_bypass_support
+from ttp.firewall.builder import _build_ruleset, _has_cgroup_bypass_support, _tor_cgroup
 from ttp.paths import resolve
 from ttp.state import LOCK_DIR
 
@@ -238,6 +238,10 @@ def apply_rules(
 
         vpn_rules = transport_rules(VPNPolicy.from_snapshot(vpn))
 
+    tor_cgroup = _tor_cgroup(tor_uid)
+    if tor_cgroup and not _has_cgroup_bypass_support(tor_cgroup):
+        tor_cgroup = ""
+
     ruleset = _build_ruleset(
         tor_uid=tor_uid,
         transport_port=transport_port,
@@ -250,6 +254,7 @@ def apply_rules(
         resolved_uid=resolved_uid,
         cgroup_bypass=False if vpn is not None else _has_cgroup_bypass_support(),
         vpn_transport=vpn_rules,
+        tor_cgroup=tor_cgroup,
     )
 
     try:

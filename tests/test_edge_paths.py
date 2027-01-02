@@ -176,7 +176,7 @@ def test_a_torrc_that_cannot_be_chmodded_is_not_written_and_its_fd_not_leaked(tm
         patch.object(tor_config.os, "close", side_effect=lambda fd: (closed.append(fd), real_close(fd))),
         pytest.raises(OSError, match="EPERM"),
     ):
-        tor_config._write_private(tmp_path / "torrc", "SocksPort 0\n")
+        tor_config._write_private(tmp_path / "torrc", "SocksPort 0\n", "no-such-user")
     assert len(closed) == 2, "the directory and the file descriptor are both closed"
 
 
@@ -223,7 +223,7 @@ def test_write_private_replaces_a_planted_link_instead_of_writing_through_it(tmp
     target.write_text("untouched\n")
     torrc = tmp_path / "torrc"
     torrc.symlink_to(target)
-    _write_private(torrc, "SocksPort 0\n")
+    _write_private(torrc, "SocksPort 0\n", "no-such-user")
     assert target.read_text() == "untouched\n"
     assert not torrc.is_symlink()
     assert torrc.read_text() == "SocksPort 0\n"

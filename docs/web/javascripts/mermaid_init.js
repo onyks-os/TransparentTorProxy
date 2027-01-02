@@ -50,5 +50,5 @@ function render() {
         },
         securityLevel: "loose",
     });
-    mermaid.run({ querySelector: ".mermaid" });
+    mermaid.run({ querySelector: ".ttp-mermaid" });
 }

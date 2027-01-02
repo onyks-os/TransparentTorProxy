@@ -575,6 +575,7 @@ def test_status_displays_vpn_guard_without_claiming_remote_liveness(monkeypatch,
 
 def test_main_firewall_allows_only_specific_vpn_transport_and_disables_cgroup_bypass(monkeypatch):
     from ttp.firewall import runner
+    from ttp.firewall.builder import BYPASS_CGROUP
 
     scripts = []
     monkeypatch.setattr(runner, "_apply_table_atomically", scripts.append)
@@ -585,14 +586,17 @@ def test_main_firewall_allows_only_specific_vpn_transport_and_disables_cgroup_by
 
     monkeypatch.setattr(runner.pwd, "getpwnam", no_account)
 
-    def forbidden_probe():
-        raise AssertionError("Must not enable cgroup bypass in VPN mode")
+    def only_tors_probe(cgroup=BYPASS_CGROUP):
+        assert cgroup != BYPASS_CGROUP, "Must not enable cgroup bypass in VPN mode"
+        return True
 
-    monkeypatch.setattr(runner, "_has_cgroup_bypass_support", forbidden_probe)
+    monkeypatch.setattr(runner, "_has_cgroup_bypass_support", only_tors_probe)
+    monkeypatch.setattr(runner, "_tor_cgroup", lambda _uid: "system.slice")
     runner.apply_rules("100", vpn=policy().snapshot(), lan_bypass=False, disable_ipv6=True)
     assert len(scripts) == 1
     assert "meta mark 51820 ip daddr 192.0.2.1 udp dport 51820 accept" in scripts[0]
     assert "ttp-bypass.slice" not in scripts[0]
+    assert 'level 1 != "system.slice" drop' in scripts[0], "the DNSPort is guarded in VPN mode too"
 
 
 def _nft_text(expression: list[dict]) -> str:

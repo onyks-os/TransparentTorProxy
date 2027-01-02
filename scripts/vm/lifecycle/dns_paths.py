@@ -252,8 +252,38 @@ def dnssec_refused(s: Scenario) -> None:
     s.check("dnssec: no table and no overlay", kept, f"{len(before.split())} words before, {len(after.split())} after")
 
 
+#: A user's program on the DNSPort: the first label of each name it receives.
+LISTENER = """
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("127.0.0.1", 9054))
+log = open("/var/tmp/t-listener.log", "w", buffering=1)
+while True:
+    query = s.recv(512)
+    print(query[13:13 + query[12]].decode(), file=log)
+"""
+
+
 def resolver_file(s: Scenario) -> str:
     return s.m.succeed("readlink /etc/resolv.conf || true; stat -c '%a %U %G' /etc/resolv.conf; cat /etc/resolv.conf")
+
+
+def foreign_listener(s: Scenario) -> None:
+    """Tor is gone and another user holds its DNSPort: redirected names must not reach it."""
+    s.m.succeed("systemctl stop ttp-tor")
+    s.m.succeed(f"systemd-run --quiet --uid=nobody --unit=t-listener python3 -c {shlex.quote(LISTENER)}")
+    s.m.wait_until_succeeds("ss -lnu | grep -q '127.0.0.1:9054 '", 30)
+    asked = "runuser -u ttp -- dig +tries=1 +time=2 %s.example.com @192.0.2.53 >/dev/null 2>&1"
+    s.m.execute(asked % "guarded")
+    s.m.succeed("nft flush chain inet ttp filter_in")
+    s.m.execute(asked % "unguarded")
+    seen = s.m.succeed("cat /var/tmp/t-listener.log")
+    s.m.succeed("systemctl stop t-listener")
+    (s.work / "foreign-listener.log").write_text(seen)
+    s.check(
+        "listener: no name reaches another user", "guarded" not in seen.split(), " ".join(seen.split()) or "nothing"
+    )
+    s.planted("without its rule the listener reads names", "unguarded" in seen.split(), "after flushing filter_in")
 
 
 def main() -> int:
@@ -286,6 +316,12 @@ def main() -> int:
         s.m.execute("ip link del dns1; " + REVERT % (s.iface, s.iface))
         s.check("session: resolv.conf restored", resolver_file(s) == original, "link, mode, owner and content")
         ask(s, "stopped")
+
+        log("another user's listener on the DNSPort")
+        if not session(s, "listener", "--no-watchdog"):
+            return 1
+        foreign_listener(s)
+        s.m.execute("sudo ttp stop --restore-only >/dev/null 2>&1", timeout=300)
 
         log("a session over a static resolv.conf")
         s.m.succeed(STATIC)

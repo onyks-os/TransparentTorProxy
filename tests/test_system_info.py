@@ -273,3 +273,21 @@ def test_diagnose_reads_only_a_root_owned_runtime_torrc(tmp_path, monkeypatch):
 
         monkeypatch.setattr(system_info.os, "fstat", fstat)
         assert system_info._read_runtime_torrc() == expected
+
+
+@patch("ttp.system_info.subprocess.run", return_value=MagicMock(stdout="", returncode=0))
+@patch("ttp.system_info.state.read_lock", return_value=None)
+@patch("ttp.tor_detect.detect_tor", return_value={"is_installed": True, "is_running": True, "is_configured": True})
+def test_the_bootstrap_status_does_not_name_the_bridge(_detect, _lock, _run):
+    """Tor names the relay it could not reach, and users post this report in public."""
+    status = (
+        'WARN BOOTSTRAP PROGRESS=10 TAG=conn_done SUMMARY="Connected to a relay" WARNING="Connection refused" '
+        f'REASON=CONNECTREFUSED COUNT=5 HOSTID="{"AB" * 20}" HOSTADDR="198.51.100.7:4443"'
+    )
+    ctrl = MagicMock()
+    ctrl.get_info.return_value = status
+    ctrl.__enter__.return_value = ctrl
+    with patch("ttp.system_info.tor_control.get_controller", return_value=ctrl):
+        shown = collect_diagnostics()["control_interface"]
+    assert "PROGRESS=10" in shown and "CONNECTREFUSED" in shown
+    assert "198.51.100.7" not in shown and "AB" * 20 not in shown

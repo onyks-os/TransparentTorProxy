@@ -141,7 +141,11 @@ if [ "$1" -eq 0 ]; then
 fi
 
 %postun
-%systemd_postun_with_restart ttp.service
+# Not the restarting variant: a restart runs `ttp stop`, which puts the host in cleartext.
+%systemd_postun ttp.service
+if [ "$1" -ge 1 ] && [ -e /run/ttp/ttp.lock ]; then
+    echo "[TTP] The running session still uses the previous version. To change it: sudo ttp restart"
+fi
 
 %files
 %license LICENSE

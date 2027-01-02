@@ -52,9 +52,9 @@ PT_MAP = {
 }
 
 
-def _write_private(path: Path, content: str) -> None:
+def _write_private(path: Path, content: str, owner: str) -> None:
     """
-    Write *content* to *path* as a new file readable by root only, with no window.
+    Write *content* to *path* as a new file only *owner* can read, with no window.
 
     ``write_text`` followed by ``chmod`` leaves the file world-readable for the
     time between the two calls. A torrc is not innocuous in that window: with
@@ -66,7 +66,9 @@ def _write_private(path: Path, content: str) -> None:
     with a link to any file root may write. So the old name is unlinked and a
     new file created exclusively, without following links, relative to the
     directory opened without following links: a link planted in the gap
-    makes the creation fail instead of redirecting root's write.
+    makes the creation fail instead of redirecting root's write. The owner is
+    set through the descriptor for the same reason, and after the content: an
+    account that does not exist leaves the file to root.
     """
     dir_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
@@ -88,6 +90,9 @@ def _write_private(path: Path, content: str) -> None:
     # fdopen takes ownership of the descriptor; closing the handle closes it.
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(content)
+        handle.flush()
+        with contextlib.suppress(KeyError):
+            os.fchown(handle.fileno(), pwd.getpwnam(owner).pw_uid, -1)
 
 
 def _give_dir_to_tor(path: Path, tor_user: str, *, with_group: bool) -> None:
@@ -291,6 +296,6 @@ def generate_torrc(
     )
 
     torrc_path = TOR_RUNTIME_DIR / "torrc"
-    _write_private(torrc_path, torrc_content)
+    _write_private(torrc_path, torrc_content, tor_user)
     logger.info("Generated runtime torrc at %s", torrc_path)
     return torrc_path

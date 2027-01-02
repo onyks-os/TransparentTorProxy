@@ -136,15 +136,15 @@ def test_apply_dns_failure():
 
 def test_is_mount_point_found():
     """_is_mount_point returns True when target is listed in /proc/mounts."""
-    proc_mounts = "tmpfs /run tmpfs rw 0 0\n/dev/sda1 /etc/resolv.conf ext4 rw 0 0\n"
-    with patch("builtins.open", MagicMock(return_value=__import__("io").StringIO(proc_mounts))):
+    proc_mounts = b"tmpfs /run tmpfs rw 0 0\n/dev/sda1 /etc/resolv.conf ext4 rw 0 0\n"
+    with patch("builtins.open", MagicMock(return_value=__import__("io").BytesIO(proc_mounts))):
         assert dns._is_mount_point("/etc/resolv.conf") is True
 
 
 def test_is_mount_point_not_found():
     """_is_mount_point returns False when target is not in /proc/mounts."""
-    proc_mounts = "tmpfs /run tmpfs rw 0 0\n"
-    with patch("builtins.open", MagicMock(return_value=__import__("io").StringIO(proc_mounts))):
+    proc_mounts = b"tmpfs /run tmpfs rw 0 0\n"
+    with patch("builtins.open", MagicMock(return_value=__import__("io").BytesIO(proc_mounts))):
         assert dns._is_mount_point("/etc/resolv.conf") is False
 
 
@@ -552,8 +552,8 @@ def test_is_ttp_mount_recognises_a_ttp_overlay(tmp_path: Path):
     something else - a VPN client, a container runtime - on teardown.
     """
     mountinfo = (
-        "25 30 0:22 / /proc rw,nosuid shared:5 - proc proc rw\n"
-        "31 30 0:24 /ttp/resolv.conf /etc/resolv.conf rw - tmpfs ttp-run rw\n"
+        b"25 30 0:22 / /proc rw,nosuid shared:5 - proc proc rw\n"
+        b"31 30 0:24 /ttp/resolv.conf /etc/resolv.conf rw - tmpfs ttp-run rw\n"
     )
     with patch("builtins.open", mock_open(read_data=mountinfo)):
         assert dns._is_ttp_mount("/etc/resolv.conf") is True
@@ -797,3 +797,29 @@ def test_restore_dns_without_a_record_removes_a_resolved_drop_in(_mock_resolv_co
     ):
         dns.restore_dns(None)
     restore.assert_called_once()
+
+
+#: Mounts a user can make: a name that is not UTF-8, and one with a space that only text mode splits at.
+_FOREIGN_MOUNTS = b"tmpfs /run/user/1000/\xff\xfe tmpfs rw 0 0\nevil\xc2\xa0/etc/hosts /home/u/m fuse rw 0 0\n"
+
+
+def test_a_users_mount_name_neither_breaks_nor_forges_the_mount_check(tmp_path: Path):
+    """The error left the integrity check, and the watchdog cut the whole host off."""
+    table = tmp_path / "mounts"
+    table.write_bytes(_FOREIGN_MOUNTS + b"tmpfs /etc/resolv.conf tmpfs rw 0 0\n")
+    real_open = open
+    with patch("builtins.open", lambda _path, *a, **k: real_open(table, *a, **k)):
+        assert dns._is_mount_point("/etc/resolv.conf") is True
+        assert dns._is_mount_point("/etc/hosts") is False
+
+
+def test_a_users_mount_name_does_not_hide_the_overlay_from_the_teardown(tmp_path: Path):
+    """Read as "not mounted", `ttp stop` left the overlay in place and reported success."""
+    table = tmp_path / "mountinfo"
+    table.write_bytes(
+        b"40 30 0:50 / /run/user/1000/\xff rw - tmpfs tmpfs rw\n"
+        b"31 30 0:24 /ttp/resolv.conf /etc/resolv.conf rw - tmpfs tmpfs rw\n"
+    )
+    real_open = open
+    with patch("builtins.open", lambda _path, *a, **k: real_open(table, *a, **k)):
+        assert dns._is_ttp_mount("/etc/resolv.conf") is True

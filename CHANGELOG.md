@@ -235,6 +235,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Nine defects found by a security audit:
+  - `ttp restart` starts the new session even when a last step of the stop fails. A desktop
+    notification that could not be delivered left the host stopped, in cleartext.
+  - A session of the packaged `ttp.service` stays up during a shutdown. systemd ran
+    `ttp stop` while the network and other programs were still running. If you copied the
+    unit, copy it again.
+  - An RPM upgrade no longer restarts `ttp.service`, which put the host in cleartext for a
+    moment. The running session keeps the old version until `sudo ttp restart`.
+  - DNS queries are delivered only to Tor. While Tor was not running, another local user
+    could take its DNSPort and read the names everybody looked up. With `--external-daemon`
+    this covers a Tor that is a system service.
+  - Root no longer changes the owner of files by name where the Tor account can write: a
+    compromised Tor account could race it to own any file.
+  - A mount with a name that is not UTF-8, which any user can make, no longer triggers the
+    watchdog's killswitch, nor leaves the DNS overlay behind after `ttp stop`.
+  - A Tor too busy to answer the watchdog is restarted before the network is cut.
+  - `ttp diagnose` no longer shows the address and fingerprint of a bridge that Tor failed
+    to reach.
+  - The documentation site loads Mermaid only at a fixed version, with an integrity check.
 - When a bridge helper is missing, `ttp start` names a package that exists. It
   suggested `obfs4proxy` on Arch and openSUSE and `snowflake-client` on Fedora, Arch and
   openSUSE, which their repositories do not have. Where there is no package it says so,

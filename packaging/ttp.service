@@ -11,6 +11,16 @@ Documentation=https://onyks-os.github.io/ttp/ man:ttp(1)
 # will be started as part of the TTP startup flow.
 After=network.target
 
+# Not stopped at shutdown: `ttp stop` would open the host while the network and other
+# programs still run. The rules, the DNS overlay and /run go with the machine. Without
+# this line systemd adds a conflict with shutdown.target; the rest of what it adds is
+# written out here.
+DefaultDependencies=no
+# Not Requires=: the shutdown stops this target, and would stop the session with it.
+Wants=sysinit.target
+After=sysinit.target basic.target
+Before=multi-user.target
+
 # The [Service] section defines how the program is executed.
 [Service]
 # 'oneshot' means the command runs once and exits.
@@ -33,8 +43,7 @@ ExecStart=/usr/bin/ttp --quiet start
 # then removed nothing. The reason is still in the journal and in 'ttp status'.
 SuccessExitStatus=3 9
 
-# The command to run when the user types 'sudo systemctl stop ttp' or on shutdown.
-# This ensures the network is cleanly restored before the computer turns off.
+# The command to run when the user types 'sudo systemctl stop ttp'.
 ExecStop=/usr/bin/ttp --quiet stop
 
 # `ttp stop` waits, one after the other, for the notifier (15 s by default), the

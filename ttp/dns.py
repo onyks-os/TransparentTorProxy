@@ -51,14 +51,14 @@ def detect_active_interface() -> str | None:
 def _is_ttp_mount(target: str) -> bool:
     """Check if the mount point at *target* is a TTP DNS overlay mount."""
     try:
-        with open("/proc/self/mountinfo") as f:
+        # Bytes: any user can mount something, and its name need not be UTF-8 or
+        # may hold characters that text mode takes for a space or a line end.
+        with open("/proc/self/mountinfo", "rb") as f:
             for line in f:
-                parts = line.split()
-                if len(parts) >= 5:
-                    mount_point = parts[4]
-                    if mount_point == target and "ttp" in line:
-                        return True
-    except Exception:
+                parts = line.split(b" ")
+                if len(parts) >= 5 and parts[4] == os.fsencode(target) and b"ttp" in line:
+                    return True
+    except OSError:
         pass
     return False
 
@@ -66,10 +66,11 @@ def _is_ttp_mount(target: str) -> bool:
 def _is_mount_point(target: str) -> bool:
     """Check if *target* is an active mount point by inspecting ``/proc/mounts``."""
     try:
-        with open("/proc/mounts") as f:
+        # Bytes, for the reason given in _is_ttp_mount.
+        with open("/proc/mounts", "rb") as f:
             for line in f:
-                parts = line.split()
-                if len(parts) >= 2 and parts[1] == target:
+                parts = line.split(b" ")
+                if len(parts) >= 2 and parts[1] == os.fsencode(target):
                     return True
     except OSError:
         pass

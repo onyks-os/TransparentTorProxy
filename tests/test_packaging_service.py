@@ -39,3 +39,19 @@ def test_the_stop_timeout_covers_every_service_ttp_stop_waits_for():
     tor = 90  # systemd's DefaultTimeoutStopSec: ttp-tor.service sets none
     notifier = NotificationSettings().delivery_timeout
     assert float(_values("TimeoutStopSec")[0]) >= notifier + watchdog + tor + 20
+
+
+def test_the_session_is_not_stopped_at_shutdown():
+    """`ttp stop` opens the host: at shutdown other programs, and the network, are still up."""
+    assert _values("DefaultDependencies") == ["no"]
+    assert "shutdown.target" not in " ".join(line for line in UNIT.splitlines() if not line.startswith("#"))
+    assert _values("Wants") == ["sysinit.target"], "what DefaultDependencies=no takes away"
+    for passes_the_stop_on in ("Requires", "BindsTo", "PartOf", "Requisite"):
+        assert _values(passes_the_stop_on) == [], "the shutdown stops every target"
+
+
+def test_an_rpm_upgrade_does_not_restart_the_session():
+    """A restart runs `ttp stop`: the host would be in cleartext during an unattended upgrade."""
+    spec = (Path(__file__).resolve().parent.parent / "packaging/ttp.spec").read_text(encoding="utf-8")
+    assert "with_restart" not in spec
+    assert "%systemd_postun ttp.service" in spec

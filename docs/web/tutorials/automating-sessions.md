@@ -50,12 +50,14 @@ ExecStart=/usr/bin/ttp --quiet start --lan-bypass
 The source installer and pip do not install the unit. Take
 [`packaging/ttp.service`](https://github.com/onyks-os/TransparentTorProxy/blob/main/packaging/ttp.service),
 replace `/usr/bin/ttp` with the path `command -v ttp` prints, and save it as
-`/etc/systemd/system/ttp.service`. Keep its two less obvious lines:
+`/etc/systemd/system/ttp.service`. Keep its three less obvious lines:
 
 * `SuccessExitStatus=3 9`: with these codes the session is up. Without the line,
   systemd marks the unit as failed and `systemctl stop ttp` does nothing.
 * `TimeoutStopSec=180`: `ttp stop` waits for the watchdog and Tor. Cut short, it
   leaves part of the session in place.
+* `DefaultDependencies=no`: without it systemd runs `ttp stop` at shutdown, and
+  programs that are still running send in cleartext until the network is down.
 
 !!! warning "This is not protection from boot"
     TTP has no start-at-boot mode, and enabling the unit does not add one. The

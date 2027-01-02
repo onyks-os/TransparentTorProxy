@@ -106,7 +106,15 @@ def restart_command(**options: Any) -> None:
     )
     if state.read_lock() is not None:
         console.print(f"{_PREFIX} Stopping current session...")
-        _do_stop()
+        try:
+            _do_stop()
+        except typer.Exit:
+            # A stop that kept its record kept the rules too: nothing to replace. One that
+            # removed it left the host in cleartext, and only its last steps (notification,
+            # DNS) failed: ending here would leave it so.
+            if state.read_lock() is not None:
+                raise
+            console.print(f"{_PREFIX} The old session is gone; starting the new one despite the error above.")
         time.sleep(1)
     else:
         console.print(f"{_PREFIX} No active session found, starting a new one...")

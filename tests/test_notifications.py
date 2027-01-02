@@ -564,3 +564,13 @@ def test_protocol_valid_packet_and_invalid_recipient():
     assert protocol.receive(sock)["operation"] == "status"
     with pytest.raises(ValueError):
         protocol.socket_path(0, SESSION)
+
+
+@pytest.mark.parametrize("error", [TypeError("malformed"), OverflowError("too large"), KeyError("state")])
+def test_no_answer_of_the_agent_stops_the_teardown(monkeypatch, error):
+    monkeypatch.setattr(service, "rpc", Mock(side_effect=error))
+    monkeypatch.setattr(service, "stop_agent", Mock())
+    settings = Settings(notifications=NotificationSettings(enabled=True))
+    lock = {"session_id": "a" * 32, "settings": settings.snapshot()}
+    result = service.finish_notifications(lock)
+    assert int(result.exit_code) == 9
